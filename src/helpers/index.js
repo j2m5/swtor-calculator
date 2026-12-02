@@ -51,7 +51,7 @@ export function isEquipped (category) {
 export function isEquippedItem (item) {
   const equippedItems = store.state.equipment.map(x => x.id)
 
-  return equippedItems.includes(item.id)
+  return !!item && equippedItems.includes(item.id)
 }
 
 export function checkAvailableModifications (array, type) {
@@ -77,7 +77,7 @@ export function isAlreadyBusySlot (category) {
 export function isNotAllowedItem (category) {
   const allowedSlots = store.state.modifiableItem.components
 
-  return !allowedSlots.includes(category)
+  return !Array.isArray(allowedSlots) || !allowedSlots.includes(category)
 }
 
 export function hasModifications (item) {

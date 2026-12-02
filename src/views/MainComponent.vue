@@ -17,7 +17,6 @@ export default {
 </script>
 
 <style lang="scss">
-  @import "./../styles/_variables.scss";
   .container {
     display: flex;
     justify-content: center;

@@ -1,7 +1,7 @@
 <template>
-  <div>
+  <div class="builds">
     <the-navigation />
-    <scrolly v-if="builds.length" class="scrollbar" :parentScroll="false" :style="{ width: '800px', height: '700px' }">
+    <scrolly v-if="builds.length" class="scrollbar" :parentScroll="false">
       <scrolly-viewport>
         <div class="scrollable-table">
           <table>
@@ -15,8 +15,8 @@
               <td>{{ build.key }}</td>
               <td>
                 <div class="actions">
-                  <div class="link clickable" @click="loadBuild(build.key)">[Загрузить]</div>
-                  <div class="link clickable" @click="confirmDeletion(build.key)">[Удалить]</div>
+                  <button type="button" class="link" @click="loadBuild(build.key)">[Загрузить]</button>
+                  <button type="button" class="link" @click="confirmDeletion(build.key)">[Удалить]</button>
                 </div>
               </td>
             </tr>
@@ -95,33 +95,45 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+  .builds {
+    width: 800px;
+  }
+  .scrollbar {
+    height: 700px;
+    .scrolly-bar:before {
+      background: #0e3662;
+      width: 30%;
+      right: -15px;
+    }
+  }
   .scrollable-table {
     margin-top: 15px;
     border: 1px solid #444444;
     table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
     }
     th, td {
       border: 1px solid #444444;
-      padding: 5px 50px;
+      padding: 5px 14px;
       text-align: left;
+      overflow-wrap: anywhere;
     }
     th {
       background-color: #0e3662;
     }
     .actions {
       display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
       .link {
         color: #fdd31c;
-        cursor: pointer;
-        margin-right: 5px;
+        background: none;
+        border: 0;
+        padding: 0;
+        font: inherit;
       }
     }
-  }
-  .scrollbar .scrolly-bar:before {
-    background: #0e3662;
-    width: 30%;
-    right: -15px;
   }
 </style>

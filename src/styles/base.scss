@@ -21,7 +21,11 @@
   background-color: rgba(0, 0, 0, 0.8);
   border: 1px solid #64b9d5;
   border-radius: 5px;
+  box-sizing: border-box;
   color: $lightGray;
+  max-width: calc(100% - 12px);
+  max-height: calc(100vh - 12px);
+  overflow: auto;
   padding: 5px;
   p {
     color: $lightGray;

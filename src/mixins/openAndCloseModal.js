@@ -1,12 +1,15 @@
 export default {
   methods: {
     openItemModal (item) {
-      this.$store.commit('updateModifiableItem', item)
-      document.querySelector('.item-modal').classList.add('open')
+      const ownedItem = this.$store.state.ownedItems.find(ownedItem => ownedItem.id === item.id)
+      if (!ownedItem || !Array.isArray(ownedItem.components)) {
+        this.$toast.warning('Этот предмет нельзя модифицировать')
+        return
+      }
+      this.$store.commit('updateModifiableItem', ownedItem)
     },
     closeItemModal () {
       this.$store.commit('updateModifiableItem', {})
-      document.querySelector('.item-modal').classList.remove('open')
     }
   }
 }

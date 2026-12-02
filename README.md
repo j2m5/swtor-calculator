@@ -15,10 +15,12 @@ npm run serve
 npm run build
 ```
 
-### Lints and fixes files
+### Run the calculator regression tests in Electron
 ```
-npm run lint
+npm test
 ```
+
+The tests use an isolated profile and a simulated Gemini response.
 
 ### Customize configuration
 See [Configuration Reference](https://cli.vuejs.org/config/).

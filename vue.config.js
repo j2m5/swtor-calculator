@@ -3,6 +3,8 @@ module.exports = defineConfig({
   transpileDependencies: true,
   pluginOptions: {
     electronBuilder: {
+      // Relative asset URLs keep packaged fonts and images on the existing app://. origin.
+      customFileProtocol: './',
       builderOptions: {
         productName: 'SWTOR Gear calculator',
         appId: 'calculator72.com',

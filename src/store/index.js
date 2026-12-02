@@ -6,8 +6,8 @@ import {
   getBuffValue as buff,
   getItem,
   getRandomVendorComment,
-  hasModifications,
   isEquipable,
+  isEquipped,
   isEquippedItem
 } from '@/helpers'
 import {
@@ -17,6 +17,7 @@ import {
   calculatePercentFromRating as calc
 } from '@/helpers/formulas'
 import { calculateStats } from '@/helpers/calculations'
+import { restoreSavedBuild } from '@/helpers/inventory'
 import { db } from '@/database'
 import modifiers from '@/data/math'
 import classBuffs from '@/data/classBuffs'
@@ -32,7 +33,7 @@ const rows = 12
 const cols = 9
 const numberSlots = rows * cols
 
-export const defaultState = {
+const defaultState = {
   inventory: Array(numberSlots).fill('empty'),
   ownedItems: [],
   modifiableItem: {},
@@ -60,9 +61,14 @@ export const defaultState = {
   disciplineBuffs
 }
 
+function createDefaultState () {
+  // The defaults are plain data, including nested stim values and buff flags.
+  return JSON.parse(JSON.stringify(defaultState))
+}
+
 const basePercents = {
   accuracy: {
-    white: 0,
+    white: 100,
     yellow: 100
   },
   alacrity: 0,
@@ -92,19 +98,19 @@ const bonusDamageOrHealing = {
 }
 
 const store = new Vuex.Store({
-  state: Object.assign({}, defaultState),
+  state: createDefaultState(),
   getters: {
     buffedMastery (state) {
       const datacron = buff(state.datacrons.find(x => x.attribute === 'mastery'))
       const stim = buff(state.stims.find(x => x.attribute === 'mastery')).mastery || 0
-      const classBuff = Math.ceil(state.user.mastery * buff(state.classBuffs.find(x => x.attribute === 'mastery')))
-      return state.user.mastery + datacron + stim + classBuff
+      const classBuff = buff(state.classBuffs.find(x => x.attribute === 'mastery'))
+      return Math.ceil((state.user.mastery + datacron + stim) * (1 + classBuff))
     },
     buffedEndurance (state) {
       const datacron = buff(state.datacrons.find(x => x.attribute === 'endurance'))
       const stim = buff(state.stims.find(x => x.attribute === 'endurance')).endurance || 0
-      const classBuff = Math.ceil(state.user.endurance * buff(state.classBuffs.find(x => x.attribute === 'endurance')))
-      return state.user.endurance + datacron + stim + classBuff
+      const classBuff = buff(state.classBuffs.find(x => x.attribute === 'endurance'))
+      return Math.ceil((state.user.endurance + datacron + stim) * (1 + classBuff))
     },
     buffedAccuracy (state) {
       const stim = buff(state.stims.find(x => x.attribute === 'accuracy')).accuracy || 0
@@ -150,14 +156,14 @@ const store = new Vuex.Store({
       const guildBuff = buff(state.guildBuffs.find(x => x.attribute === 'critical')) * 100
       return basePercents.criticalChance + fromMastery + fromCritical + companionBuff + classBuff + guildBuff
     },
-    criticalMultiplierPercent (state) {
+    criticalMultiplierPercent (state, getters) {
       const critical = modifiers.find(x => x.attribute === 'critical')
       const companionBuff = buff(state.companionBuffs.find(x => x.attribute === 'meleeDps')) * 100
-      return basePercents.criticalMultiplier + calc(state.user.critical, critical.cap, critical.divisor) + companionBuff
+      return basePercents.criticalMultiplier + calc(getters.buffedCritical, critical.cap, critical.divisor) + companionBuff
     },
-    defensePercent (state) {
+    defensePercent (state, getters) {
       const defense = modifiers.find(x => x.attribute === 'defense')
-      return basePercents.defense + calc(state.user.defense, defense.cap, defense.divisor)
+      return basePercents.defense + calc(getters.buffedDefense, defense.cap, defense.divisor)
     },
     shieldPercent (state) {
       const shield = modifiers.find(x => x.attribute === 'shield')
@@ -171,30 +177,23 @@ const store = new Vuex.Store({
       return calcRegen(baseValues.energyRegen, getters.alacrityPercent)
     },
     health (state, getters) {
-      const x = buff(state.classBuffs.find(x => x.attribute === 'endurance'))
-      const y = buff(state.companionBuffs.find(x => x.attribute === 'rangedTank'))
-      const result = calculateHealth(baseValues.health, getters.buffedEndurance, x, y)
+      const healthBonus = buff(state.companionBuffs.find(x => x.attribute === 'rangedTank'))
+      const result = calculateHealth(baseValues.health, getters.buffedEndurance, healthBonus)
       return Math.ceil(result)
     },
     bonusDamageWhite (state, getters) {
-      const x = buff(state.classBuffs.find(x => x.attribute === 'mastery'))
-      const y = 0
-      const z = buff(state.classBuffs.find(x => x.attribute === 'power'))
-      const result = calcBonus(getters.buffedMastery, state.user.power, bonusDamageOrHealing.damage.mastery, bonusDamageOrHealing.damage.power, x, y, z)
+      const bonus = buff(state.classBuffs.find(x => x.attribute === 'power'))
+      const result = calcBonus(getters.buffedMastery, getters.buffedPower, bonusDamageOrHealing.damage.mastery, bonusDamageOrHealing.damage.power, bonus)
       return Math.ceil(result)
     },
     bonusDamageYellow (state, getters) {
-      const x = buff(state.classBuffs.find(x => x.attribute === 'mastery'))
-      const y = 0
-      const z = buff(state.classBuffs.find(x => x.attribute === 'power'))
-      const result = calcBonus(getters.buffedMastery, state.user.power + state.user.ftPower, bonusDamageOrHealing.damage.mastery, bonusDamageOrHealing.damage.power, x, y, z)
+      const bonus = buff(state.classBuffs.find(x => x.attribute === 'power'))
+      const result = calcBonus(getters.buffedMastery, getters.buffedPower, bonusDamageOrHealing.damage.mastery, bonusDamageOrHealing.damage.power, bonus, state.user.ftPower)
       return Math.ceil(result)
     },
     bonusHealing (state, getters) {
-      const x = buff(state.classBuffs.find(x => x.attribute === 'mastery'))
-      const y = 0
-      const z = buff(state.classBuffs.find(x => x.attribute === 'power'))
-      const result = calcBonus(getters.buffedMastery, state.user.power + state.user.ftPower, bonusDamageOrHealing.healing.mastery, bonusDamageOrHealing.healing.power, x, y, z)
+      const bonus = buff(state.classBuffs.find(x => x.attribute === 'power'))
+      const result = calcBonus(getters.buffedMastery, getters.buffedPower, bonusDamageOrHealing.healing.mastery, bonusDamageOrHealing.healing.power, bonus, state.user.ftPower)
       return Math.ceil(result)
     }
   },
@@ -210,32 +209,39 @@ const store = new Vuex.Store({
     },
     updateSlot (state, payload) {
       const index = state.inventory.findIndex(x => x === 'empty')
-      state.inventory.splice(index, 1, payload.id)
+      if (index !== -1 && !state.inventory.includes(payload.id)) state.inventory.splice(index, 1, payload.id)
     },
     clearSlot (state, payload) {
-      const index = state.inventory.findIndex(x => x === payload.id)
-      state.inventory.splice(index, 1, 'empty')
+      const index = state.inventory.indexOf(payload.id)
+      if (index === -1) return
+      if (state.inventory.length > numberSlots) {
+        // Move the last recovered item into the freed cell until the bag is back to its normal size.
+        const lastItem = state.inventory.pop()
+        if (index < state.inventory.length) state.inventory.splice(index, 1, lastItem)
+      } else {
+        state.inventory.splice(index, 1, 'empty')
+      }
     },
     addItem (state, payload) {
       state.ownedItems.push(payload)
     },
     deleteItem (state, payload) {
-      state.ownedItems.splice(payload, 1)
+      if (payload >= 0 && payload < state.ownedItems.length) state.ownedItems.splice(payload, 1)
     },
-    deleteAll (state) {
-      state.ownedItems = []
-      state.equipment = []
-      state.inventory = Array(numberSlots).fill('empty')
+    resetBuild (state) {
+      Object.assign(state, createDefaultState())
     },
     bindItem (state, payload) {
       state.bindings.push(payload)
     },
     unbindItem (state, payload) {
-      state.bindings.splice(payload, 1)
+      if (payload >= 0 && payload < state.bindings.length) state.bindings.splice(payload, 1)
     },
-    moveItem (state, payload) {
-      const { oldIndex, newIndex } = payload
-      state.inventory.splice(newIndex, 0, state.inventory.splice(oldIndex, 1)[0])
+    moveItem (state, { id, newIndex }) {
+      const oldIndex = state.inventory.indexOf(id)
+      if (id === 'empty' || oldIndex === -1 || !Number.isInteger(newIndex) || state.inventory[newIndex] !== 'empty') return
+      state.inventory.splice(oldIndex, 1, 'empty')
+      state.inventory.splice(newIndex, 1, id)
     },
     updateOwnedItems (state, payload) {
       state.ownedItems = payload
@@ -250,7 +256,7 @@ const store = new Vuex.Store({
       }
       if (action === 'drop') {
         const index = state.equipment.findIndex(x => x.id === item.id)
-        state.equipment.splice(index, 1)
+        if (index !== -1) state.equipment.splice(index, 1)
       }
     },
     updateVendorComment (state, payload) {
@@ -288,77 +294,97 @@ const store = new Vuex.Store({
     }
   },
   actions: {
-    buyItem ({ commit }, payload) {
-      const newItem = Object.assign({}, payload)
-      newItem.id = generateKey(32)
-      commit('addItem', newItem)
-      commit('updateSlot', newItem)
-      commit('calculateBalance', newItem.price)
+    buyItem ({ dispatch }, payload) {
+      return dispatch('buyItems', [payload])
+    },
+    buyItems ({ commit, state }, payload) {
+      if (!Array.isArray(payload) || !payload.length ||
+        payload.some(item => !item || typeof item.category !== 'string' || !Number.isFinite(item.price) || item.price < 0) ||
+        state.inventory.filter(id => id === 'empty').length < payload.length) return false
+      const totalPrice = payload.reduce((sum, item) => sum + item.price, 0)
+      if (totalPrice > state.balance) return false
+      const newItems = payload.map(item => Object.assign({}, item, { id: generateKey(32) }))
+      newItems.forEach(item => {
+        commit('addItem', item)
+        commit('updateSlot', item)
+      })
+      commit('calculateBalance', totalPrice)
       getRandomVendorComment('onBuy')
+      return true
     },
     equipItem ({ commit, state }, payload) {
-      commit('updateEquipment', [payload, 'equip'])
-      if (isEquipable(payload.category)) {
-        const bindings = state.bindings.filter(x => x.itemId === payload.id)
-        bindings.forEach(el => {
-          const item = getItem(el.modificationId)
-          const user = calculateStats(item, 'add')
-          commit('updateUser', user)
-        })
-      }
-      const user = calculateStats(payload, 'add')
+      const item = getItem(payload && payload.id)
+      if (!item || !state.inventory.includes(item.id) || !isEquipable(item.category) ||
+        isEquipped(item.category) || isEquippedItem(item) ||
+        state.bindings.some(binding => binding.modificationId === item.id)) return false
+      const modifications = state.bindings.filter(binding => binding.itemId === item.id).map(binding => getItem(binding.modificationId))
+      if (modifications.some(modification => !modification)) return false
+      commit('updateEquipment', [item, 'equip'])
+      modifications.forEach(modification => commit('updateUser', calculateStats(state.user, modification)))
+      const user = calculateStats(state.user, item)
       commit('updateUser', user)
-      commit('clearSlot', payload)
+      commit('clearSlot', item)
+      return true
     },
     dropItem ({ commit, state }, payload) {
-      commit('updateSlot', payload)
-      if (isEquipable(payload.category)) {
-        const bindings = state.bindings.filter(x => x.itemId === payload.id)
-        bindings.forEach(el => {
-          const item = getItem(el.modificationId)
-          const user = calculateStats(item, 'sub')
-          commit('updateUser', user)
-        })
-      }
-      const user = calculateStats(payload, 'sub')
+      const item = getItem(payload && payload.id)
+      if (!item || !isEquippedItem(item) || state.inventory.includes(item.id) || !state.inventory.includes('empty')) return false
+      const modifications = state.bindings.filter(binding => binding.itemId === item.id).map(binding => getItem(binding.modificationId))
+      if (modifications.some(modification => !modification)) return false
+      commit('updateSlot', item)
+      modifications.forEach(modification => commit('updateUser', calculateStats(state.user, modification, 'sub')))
+      const user = calculateStats(state.user, item, 'sub')
       commit('updateUser', user)
-      commit('updateEquipment', [payload, 'drop'])
+      commit('updateEquipment', [item, 'drop'])
+      return true
     },
     insertItem ({ commit, state }, payload) {
+      const item = getItem(payload && payload.id)
+      const parent = getItem(state.modifiableItem.id)
+      if (!item || !parent || !Array.isArray(parent.components) || !parent.components.includes(item.category) ||
+        !state.inventory.includes(item.id) || isEquippedItem(item) ||
+        state.bindings.some(binding => binding.modificationId === item.id ||
+          (binding.itemId === parent.id && binding.category === item.category))) return false
       const binding = {
-        itemId: state.modifiableItem.id,
-        category: payload.category,
-        modificationId: payload.id
+        itemId: parent.id,
+        category: item.category,
+        modificationId: item.id
       }
       commit('bindItem', binding)
-      if (isEquippedItem(getItem(state.modifiableItem.id))) {
-        const user = calculateStats(payload, 'add')
+      if (isEquippedItem(parent)) {
+        const user = calculateStats(state.user, item)
         commit('updateUser', user)
       }
-      commit('clearSlot', payload)
+      commit('clearSlot', item)
+      return true
     },
     extractItem ({ commit, state }, payload) {
-      commit('updateSlot', payload)
-      const index = state.bindings.findIndex(x => x.itemId === state.modifiableItem.id && x.modificationId === payload.id)
-      if (isEquippedItem(getItem(state.modifiableItem.id))) {
-        const user = calculateStats(payload, 'sub')
+      const item = getItem(payload && payload.id)
+      const parent = getItem(state.modifiableItem.id)
+      if (!item || !parent || state.inventory.includes(item.id) || !state.inventory.includes('empty')) return false
+      const index = state.bindings.findIndex(binding => binding.itemId === parent.id && binding.modificationId === item.id)
+      if (index === -1) return false
+      commit('updateSlot', item)
+      if (isEquippedItem(parent)) {
+        const user = calculateStats(state.user, item, 'sub')
         commit('updateUser', user)
       }
       commit('unbindItem', index)
+      return true
     },
     deleteItem ({ commit, state }, payload) {
-      if (hasModifications(payload)) {
-        const bindings = state.bindings.filter(x => x.itemId === payload.id).map(x => x.modificationId)
-        bindings.forEach(el => {
-          const index1 = state.bindings.findIndex(x => x.modificationId === el)
-          const index2 = state.ownedItems.findIndex(x => x.id === el)
-          commit('unbindItem', index1)
-          commit('deleteItem', index2)
-        })
-      }
-      const index = state.ownedItems.findIndex(x => x.id === payload.id)
-      state.ownedItems.splice(index, 1)
-      commit('clearSlot', payload)
+      const item = getItem(payload && payload.id)
+      if (!item || !state.inventory.includes(item.id) || isEquippedItem(item) ||
+        state.bindings.some(binding => binding.modificationId === item.id)) return false
+      const bindings = state.bindings.filter(binding => binding.itemId === item.id)
+      bindings.forEach(binding => {
+        commit('unbindItem', state.bindings.indexOf(binding))
+        commit('deleteItem', state.ownedItems.findIndex(modification => modification.id === binding.modificationId))
+      })
+      commit('deleteItem', state.ownedItems.findIndex(ownedItem => ownedItem.id === item.id))
+      commit('clearSlot', item)
+      if (state.modifiableItem.id === item.id) commit('updateModifiableItem', {})
+      return true
     },
     async getCountBuilds () {
       try {
@@ -375,15 +401,10 @@ const store = new Vuex.Store({
       }
     },
     async loadBuild ({ commit }, payload) {
-      try {
-        const { name, data } = await db.builds.where('key').equals(payload).first()
-
-        commit('updateState', Object.assign({}, data))
-
-        return `Билд "${name}" успешно загружен`
-      } catch (e) {
-        throw new Error(e)
-      }
+      const build = await db.builds.where('key').equals(payload).first()
+      if (!build) throw new Error('Билд с таким ключом не найден')
+      commit('updateState', restoreSavedBuild(build.data, createDefaultState()))
+      return `Билд "${build.name}" успешно загружен`
     },
     async deleteBuild ({ commit }, payload) {
       try {

@@ -1,11 +1,10 @@
 <template>
   <div class="ev-wrapper">
-    <div
-      :style="{ background: `url('${require('../../assets/hexagon.png')}') no-repeat 0% 45%`, backgroundSize: '440px' }"
-      class="preview">
+    <div class="preview">
       <div class="current-row">
-        <h1>{{ currentRow + 1 }}</h1>
-        <div>Текущий ряд</div>
+        <h1 v-if="currentRow >= 0">{{ currentRow + 1 }}</h1>
+        <div v-if="currentRow >= 0">Текущий ряд</div>
+        <div v-else>Пилон собран</div>
       </div>
       <div class="matrix-wrapper">
         <div class="matrix">
@@ -19,8 +18,8 @@
       <div class="pylon-columns">
         <div v-if="mode === 'calibration'" class="pylon-calibration-col">
           <div v-for="(item, index) in pylon.firstCol" :key="index">
-            <the-button btn-text="Влево (Л/П)" @btn-click="calibrate('left', index)" />
-            <the-button btn-text="Влево (Центр)" @btn-click="calibrateCenter('left', index)" />
+            <the-button :disabled="commits[index]" btn-text="Влево (Л/П)" @btn-click="calibrate('left', index)" />
+            <the-button :disabled="commits[index]" btn-text="Влево (Центр)" @btn-click="calibrateCenter('left', index)" />
           </div>
         </div>
         <div v-else class="pylon-calibration-col">
@@ -45,8 +44,8 @@
         </div>
         <div v-if="mode === 'calibration'" class="pylon-calibration-col">
           <div v-for="(item, index) in pylon.firstCol" :key="index">
-            <the-button btn-text="Вправо (Л/П)" @btn-click="calibrate('right', index)" />
-            <the-button btn-text="Вправо (Центр)" @btn-click="calibrateCenter('right', index)" />
+            <the-button :disabled="commits[index]" btn-text="Вправо (Л/П)" @btn-click="calibrate('right', index)" />
+            <the-button :disabled="commits[index]" btn-text="Вправо (Центр)" @btn-click="calibrateCenter('right', index)" />
           </div>
         </div>
         <div v-else class="pylon-calibration-col">
@@ -65,19 +64,21 @@
           </div>
         </div>
       </div>
-      <div v-if="mode === 'rotation'" class="pylon-buttons">
+      <div v-if="mode === 'rotation' && currentRow >= 0" class="pylon-buttons">
         <div class="row">
           <the-button btn-text="Влево" @btn-click="rotate('left')" />
           <the-button btn-text="Фиксация" @btn-click="commit" />
           <the-button btn-text="Вправо" @btn-click="rotate('right')" />
         </div>
-        <div class="row">
-          <the-button btn-text="Сброс" @btn-click="reset" />
-        </div>
-        <div class="rotation-info">
+        <div v-if="steps" class="rotation-info">
           <div>Для сборки текущего ряда нужно повернуть пилон:</div>
           <div>{{ steps.leftStepsCount }} раз(а) влево, или</div>
           <div>{{ steps.rightStepsCount }} раз(а) вправо</div>
+        </div>
+      </div>
+      <div class="pylon-buttons">
+        <div class="row">
+          <the-button btn-text="Сброс" @btn-click="reset" />
         </div>
       </div>
     </div>
@@ -93,15 +94,15 @@ export default {
     return {
       mode: 'calibration',
       pylon: {},
-      matrix: Array(25).fill(null),
       colors: ['red', 'purple', 'white', 'yellow', 'blue', 'green'],
       commits: [false, false, false, false],
-      currentRow: 3,
-      rotationDeg: 0
+      currentRow: 3
     }
   },
   computed: {
     steps () {
+      if (this.currentRow < 0) return null
+
       const { current } = this.getMetadata(this.pylon.secondCol)
       const target = this.colors.indexOf(this.pylon.firstCol[this.currentRow])
 
@@ -131,12 +132,13 @@ export default {
     },
     preview () {
       const indexes = [2, 5, 9, 15, 19, 22].reverse()
+      const preview = Array(25).fill(null)
 
       indexes.forEach((el, index) => {
-        this.matrix.splice(el, 1, this.colors[index])
+        preview[el] = this.colors[index]
       })
 
-      return this.matrix
+      return preview
     }
   },
   created () {
@@ -145,23 +147,19 @@ export default {
   methods: {
     rotate (to) {
       if (!this.validate(['left', 'right'], to)) return
+      if (this.currentRow < 0 || this.commits[this.currentRow]) return
 
       const { next, previous } = this.getMetadata(this.pylon.secondCol)
 
-      const step = 60
-
-      this.rotationDeg += to === 'left' ? -step : step
-
-      if (!this.commits[this.currentRow] && this.currentRow > -1) {
-        if (to === 'left') {
-          this.pylon.secondCol.splice(this.currentRow, 1, this.colors[previous])
-        } else {
-          this.pylon.secondCol.splice(this.currentRow, 1, this.colors[next])
-        }
+      if (to === 'left') {
+        this.pylon.secondCol.splice(this.currentRow, 1, this.colors[previous])
+      } else {
+        this.pylon.secondCol.splice(this.currentRow, 1, this.colors[next])
       }
     },
     calibrate (to, row) {
       if (!this.validate(['left', 'right'], to)) return
+      if (this.commits[row]) return
 
       const { next, previous } = this.getMetadata(this.pylon.firstCol, row)
 
@@ -175,6 +173,7 @@ export default {
     },
     calibrateCenter (to, row) {
       if (!this.validate(['left', 'right'], to)) return
+      if (this.commits[row]) return
 
       const { next, previous } = this.getMetadata(this.pylon.secondCol, row)
 
@@ -257,16 +256,21 @@ export default {
 <style lang="scss" scoped>
   .ev-wrapper {
     display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
     justify-content: space-around;
+    gap: 16px;
     margin-top: 10px;
     .preview {
       position: relative;
-      height: 100%;
-      width: 450px;
+      width: 440px;
+      max-width: 100%;
+      background: url("../../assets/hexagon.png") no-repeat center 45% / 100% auto;
       .current-row {
         position: absolute;
-        left: 38%;
-        top: 33%;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
         text-align: center;
         h1 {
           font-size: 75px;
@@ -277,44 +281,55 @@ export default {
         }
       }
       .matrix {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         .matrix-item {
-          height: 88px;
-          width: 88px;
+          aspect-ratio: 1;
           img {
-            width: inherit;
-            height: inherit;
+            display: block;
+            width: 100%;
+            height: 100%;
           }
         }
       }
     }
     .pylon {
-      height: 100%;
+      width: 574px;
+      max-width: 100%;
       .pylon-columns {
-        display: flex;
-        justify-content: center;
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr);
+        gap: 10px;
       }
-      .pylon-col {
-        display: flex;
-        flex-direction: column;
-        margin: 10px;
+      .pylon-col, .pylon-calibration-col {
+        display: grid;
+        grid-template-rows: repeat(4, 1fr);
+        align-items: center;
+        text-align: center;
+      }
+      .pylon-col img {
+        display: block;
+        width: 100%;
+        max-width: 88px;
+        margin: auto;
       }
       .pylon-calibration-col {
-        display: flex;
-        flex-direction: column;
-        justify-content: space-around;
-        width: 125px;
-        div {
-          button {
-            margin: 5px 0;
-            display: block;
+        button {
+          display: block;
+          max-width: 100%;
+          margin: 4px auto;
+          padding: 4px;
+          &:disabled {
+            cursor: not-allowed;
+            opacity: 0.5;
           }
         }
       }
       .pylon-buttons {
         .row {
           display: flex;
+          flex-wrap: wrap;
+          row-gap: 6px;
           justify-content: center;
           margin-top: 20px;
         }

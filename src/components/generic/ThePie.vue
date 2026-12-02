@@ -16,12 +16,10 @@ export default {
   data () {
     return {
       options: {
-        height: 680,
-        width: 720,
         backgroundColor: 'transparent',
         chartArea: {
-          height: 600,
-          width: 600
+          height: '88%',
+          width: '83%'
         },
         legend: {
           alignment: 'center',

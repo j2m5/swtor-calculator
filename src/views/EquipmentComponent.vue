@@ -176,7 +176,7 @@
                 <item-popper
                   v-if="isNotEmptyObject(findItem('boots'))"
                   :item="findItem('boots')"
-                  :data-id="findItem('boots')"
+                  :data-id="findItem('boots').id"
                   reference-class="item-inventory"
                   class="cell-content"
                   @add-item="dropItem(findItem('boots'))"
@@ -278,10 +278,10 @@
         <div>Добро пожаловать! Я Alfe AI твой помощник в сборке лучшего гира в SWTOR!</div>
       </template>
       <template #main>
-        <scrolly class="scrollbar" :parentScroll="false" :style="{ width: '1000px', height: '500px' }">
+        <scrolly class="scrollbar chat-history" :parentScroll="false">
           <scrolly-viewport>
-            <div v-if="visibleHistory.length" class="chat">
-              <div v-for="message in visibleHistory" :key="message.id" class="ai-comment">
+            <div v-if="alfeAI.history.length" class="chat">
+              <div v-for="message in alfeAI.history" :key="message.id" class="ai-comment">
                 <div class="ai-comment-head">
                   <div class="ai-avatar">
                     <img src="../assets/alfe.png" alt="">
@@ -291,25 +291,16 @@
                   </div>
                 </div>
                 <div class="ai-comment-content">
-                  <div v-if="Array.isArray(message.response)" class="ai-response">
-                    <div v-for="item in alfeAI.reasoning.map((x) => x.response)" :key="item.id">
-                      <vue-typed-js :strings="[item]" :type-speed="10" :start-delay="3000" :show-cursor="false">
-                        <i class="typing" style="margin: 5px 0; font-size: 12px;" />
-                      </vue-typed-js>
+                  <div class="ai-response">
+                    <div style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ message.response }}</div>
+                    <div v-if="message.items.length" style="margin: 5px 0;">
+                      <the-button
+                        btn-text="Применить полученный билд?"
+                        :disabled="message.applying || message.applied"
+                        @btn-click="applyAIGeneratedBuild(message)"
+                      />
                     </div>
-                    <div v-for="(item, index) in message.response" :key="index">
-                      <vue-typed-js :strings="[item]" :type-speed="12" :start-delay="3000" :show-cursor="false">
-                        <span class="typing" />
-                      </vue-typed-js>
-                    </div>
-                    <div style="margin: 5px 0;">
-                      <the-button btn-text="Применить полученный билд?" @btn-click="applyAIGeneratedBuild" />
-                    </div>
-                  </div>
-                  <div v-else class="ai-response">
-                    <vue-typed-js :strings="[message.response]" :type-speed="10" :show-cursor="false">
-                      <span class="typing" />
-                    </vue-typed-js>
+                    <div v-if="message.applyFeedback" role="status">{{ message.applyFeedback }}</div>
                   </div>
                 </div>
               </div>
@@ -338,7 +329,7 @@
             </select>
           </div>
           <div class="mt-5">
-            <the-button btn-text="Отправить" @btn-click="ask" />
+            <the-button :btn-text="alfeAI.pending ? 'Ожидаем ответ…' : 'Отправить'" :disabled="alfeAI.pending" @btn-click="ask" />
           </div>
         </div>
       </template>
@@ -354,7 +345,6 @@
 
 <script>
 import { Scrolly, ScrollyViewport, ScrollyBar } from 'vue-scrolly'
-import { VueTypedJs } from 'vue-typed-js'
 import isNotEmptyObject from '@/mixins/isNotEmptyObject'
 import openAndCloseModal from '@/mixins/openAndCloseModal'
 import { mapState, mapGetters } from 'vuex'
@@ -374,7 +364,6 @@ export default {
     TheModal,
     ItemPopper,
     AbilityPopper,
-    VueTypedJs,
     Scrolly,
     ScrollyViewport,
     ScrollyBar
@@ -389,32 +378,17 @@ export default {
     return {
       aiModal: false,
       alfeAI: new AlfeAI(),
-      alfeAIResponse: null,
-      alfeAIHistory: [],
-      visibleHistory: [],
-      timer: null,
       selectedClass: 'Juggernaut/Guardian',
       selectedDiscipline: 'Immortal/Defense',
       selectedAugmentRating: 286,
       classes,
       disciplines,
-      augmentRatings: [286, 300, 302, 310, 318],
-      request: ''
+      augmentRatings: [286, 300, 302, 310, 318]
     }
   },
   watch: {
     selectedClass (value) {
       this.selectedDiscipline = this.disciplines.find((el) => el.boundToClass === value).name
-    },
-    alfeAIHistory: {
-      handler(newVal) {
-        if (Array.isArray(newVal)) {
-          this.startTypingSequence(newVal)
-        } else {
-          this.alfeAIHistory = []
-        }
-      },
-      immediate: true
     }
   },
   computed: {
@@ -455,19 +429,17 @@ export default {
       return this.disciplines.filter((el) => el.boundToClass === this.selectedClass)
     }
   },
-  created () {
-    this.alfeAIHistory = this.alfeAI.history
-  },
   beforeDestroy () {
-    if (this.timer) clearTimeout(this.timer)
+    this.alfeAI.clearHistory()
   },
   methods: {
     findItem (category, index = 0) {
       const result = this.equipment.filter(x => x.category === category)
       return result[index] || {}
     },
-    dropItem (item) {
-      this.$store.dispatch('dropItem', item)
+    async dropItem (item) {
+      const dropped = await this.$store.dispatch('dropItem', item)
+      if (!dropped) this.$toast.warning('Не удалось снять предмет: проверь свободное место в инвентаре')
     },
     switchDatacrons (data) {
       this.$store.commit('activateOrDeactivateDatacronBuff', data)
@@ -510,31 +482,25 @@ export default {
       }
     },
     ask () {
-      this.alfeAI.getResponse([this.selectedClass, this.selectedDiscipline, this.selectedAugmentRating])
-      this.alfeAIResponse = this.alfeAI.response
-      this.alfeAIHistory = [...this.alfeAI.history]
+      return this.alfeAI.getResponse([this.selectedClass, this.selectedDiscipline, this.selectedAugmentRating])
     },
     clearAIHistory () {
       this.alfeAI.clearHistory()
-      this.alfeAIHistory = [...this.alfeAI.history]
-      this.visibleHistory = []
-      this.alfeAIResponse = null
     },
-    startTypingSequence(messages) {
-      this.visibleHistory = []
-
-      if (this.timer) clearTimeout(this.timer)
-
-      messages.forEach((el, i) => {
-        this.timer = setTimeout(() => {
-          this.visibleHistory.push(el)
-        }, i * 1500)
-      })
-    },
-    applyAIGeneratedBuild () {
-      this.alfeAIResponse.forEach((el) => {
-        this.$store.dispatch('buyItem', el)
-      })
+    async applyAIGeneratedBuild (message) {
+      if (!this.alfeAI.history.includes(message) || message.applying || message.applied || !message.items.length) return
+      message.applying = true
+      try {
+        const purchased = await this.$store.dispatch('buyItems', message.items)
+        if (purchased === true) message.applied = true
+        message.applyFeedback = purchased === true
+          ? 'Все предметы билда добавлены в инвентарь.'
+          : 'Не удалось добавить весь билд. Проверь свободные места в инвентаре и баланс, затем попробуй снова.'
+      } catch (error) {
+        message.applyFeedback = 'Не удалось добавить билд в инвентарь. Попробуй снова.'
+      } finally {
+        message.applying = false
+      }
     }
   }
 }
@@ -629,6 +595,11 @@ export default {
         }
       }
     }
+    .chat-history {
+      width: 100%;
+      flex: 0 1 500px;
+      min-height: 60px;
+    }
     .scrollbar .scrolly-bar:before {
       background: #2893b7;
       width: 30%;
@@ -660,7 +631,10 @@ export default {
       }
     }
     ::v-deep .vfm-content {
-      width: 1000px !important;
+      box-sizing: border-box;
+      width: 1034px;
+      max-width: calc(100% - 2rem);
+      max-height: calc(100% - 2rem);
     }
   }
 </style>

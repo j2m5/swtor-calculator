@@ -120,12 +120,12 @@ export default {
     getRandomVendorComment('onLoad')
   },
   methods: {
-    buy (item) {
-      if (this.$store.state.ownedItems.length === this.$store.state.inventory.length) {
-        this.$toast.warning('Не хватает места в инвентаре')
+    async buy (item) {
+      const purchased = await this.$store.dispatch('buyItem', item)
+      if (!purchased) {
+        this.$toast.warning(item.price > this.$store.state.balance ? 'Недостаточно кредитов' : 'Не хватает места в инвентаре')
         return
       }
-      this.$store.dispatch('buyItem', item)
       this.$toast.success(`${item.name} успешно добавлен в инвентарь`)
     },
     prepareFilter (tag) {
@@ -204,7 +204,7 @@ export default {
       border-top: 1px dotted #85827d;
     }
     .list-items {
-      height: 50px;
+      min-height: 50px;
     }
   }
 </style>

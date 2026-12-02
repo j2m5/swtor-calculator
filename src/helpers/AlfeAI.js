@@ -11,24 +11,69 @@ import { GoogleGenAI } from '@google/genai'
 
 class AlfeAI {
   constructor () {
-    this.response = null
     this.history = []
+    this.requestVersion = 0
+    this.pending = false
     this.ai = new GoogleGenAI({
       apiKey: 'AIzaSyAgfmJHKLbd3FLsSjiZmak0N_2fNSUK3XA'
     })
   }
 
   async getResponse(input) {
-    const prompt = this.generatePrompt(input)
+    if (this.pending) return null
+    const version = ++this.requestVersion
+    this.pending = true
+    try {
+      const prompt = this.generatePrompt(input)
+      const { text } = await this.ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents: prompt
+      })
+      if (version !== this.requestVersion) return null
+      if (typeof text !== 'string' || !text.trim()) throw new Error('Empty AI response')
+      const message = this.parseResponse(text)
+      return this.addMessage(message.response, message.items)
+    } catch (error) {
+      if (version !== this.requestVersion) return null
+      return this.addMessage('Не удалось получить ответ ИИ. Проверь подключение и доступ к API, затем нажми «Отправить», чтобы попробовать снова.')
+    } finally {
+      if (version === this.requestVersion) this.pending = false
+    }
+  }
 
-    const { text } = await this.ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt
-    })
+  hello () {
+    if (!this.history.length) {
+      this.addMessage('Привет! Выбери класс, дисциплину и рейтинг аугментов, затем нажми «Отправить». Я помогу подобрать экипировку.')
+    }
+  }
 
-    this.response = text
+  resolveItems (names) {
+    if (!Array.isArray(names) || !names.length) return []
+    const catalog = [...rakata, ...ears, ...legendaries, ...relics, ...augments]
+    const items = []
+    for (const name of names) {
+      if (typeof name !== 'string') return []
+      const matches = catalog.filter(item => item.name === name)
+      if (matches.length !== 1) return []
+      items.push(matches[0])
+    }
+    return items
+  }
 
-    console.log(this.response)
+  parseResponse (text) {
+    let response = text
+    let items = []
+    try {
+      const data = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''))
+      if (data && typeof data.description === 'string' && data.description.trim() && Array.isArray(data.items)) {
+        items = this.resolveItems(data.items)
+        response = data.description + (data.items.length ? '\n\n' + data.items.filter(name => typeof name === 'string').join('\n') : '')
+        if (data.items.length && !items.length) response += '\n\nБилд нельзя применить: список предметов не соответствует каталогу.'
+      }
+    } catch (error) {
+      // An ordinary text answer remains readable and cannot create inventory items.
+    }
+    return { response, items }
   }
 
   generatePrompt(input) {
@@ -59,21 +104,30 @@ class AlfeAI {
       'тебе нужно сопоставить оба массива и вернуть в ответе два импланта из массива legendaries соответствующие характеристикам из массива implants',
       `здесь основной массив данных по предметам экипировки ${JSON.stringify(rakata)} и ${JSON.stringify(ears)} смотри поле statmodifiers и в ней ищи целевую характеристику прежде чем принять решение добавлять его в результирующую выборку или нет`,
       `здесь массив аугментов ${JSON.stringify(augments)} по структуре такой же как и rakata, но обрати внимание на поле rating, его значение должно соответствовать ${swtorAugmentRating}`,
-      'верни ответ с собранной экипировкой в виде массива вида string[] где каждый элемент массива это имя предмета, также верни какой целевой характеристики сколько получилось в результате сборки экипировки'
+      'Верни только JSON вида {"description":"описание билда и итоговые характеристики", "items":["точное имя предмета из каталога"]}. Используй исключительно точные имена из предоставленных каталогов. Каждый экземпляр, включая одинаковые предметы и аугменты, укажи отдельным элементом items. Если собрать билд нельзя, объясни это в description и верни items: [].'
     ]
 
     return promptParts.join(',')
   }
 
-  addMessage(message) {
-    this.history.push({
+  addMessage(message, items = []) {
+    const entry = {
       id: generateKey(32),
-      response: message
-    })
+      response: message,
+      items,
+      applying: false,
+      applied: false,
+      applyFeedback: ''
+    }
+    this.history.push(entry)
+    return entry
   }
 
   clearHistory () {
-    this.history.splice(1, this.history.length - 1)
+    this.requestVersion++
+    this.pending = false
+    this.history.splice(0)
+    this.hello()
   }
 }
 

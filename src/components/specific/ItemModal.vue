@@ -1,5 +1,5 @@
 <template>
-  <div ref="window" class="item-modal">
+  <div ref="window" class="item-modal" :class="{ open: isNotEmptyObject(modifiableItem) }">
     <div class="modal-top">
       <span class="clickable" @click="closeItemModal">&times;</span>
     </div>
@@ -10,7 +10,9 @@
         :data-id="modifiableItem.id"
         reference-class="item"
         class="cell-content">
-        <span class="item-name">{{ modifiableItem.name }}</span>
+        <template #name>
+          <span class="item-name">{{ modifiableItem.name }}</span>
+        </template>
       </item-popper>
     </div>
     <div v-if="modifiableItem.hasOwnProperty('components')" class="modal-content">
@@ -22,7 +24,9 @@
           reference-class="item"
           class="cell-content"
           @add-item="extract(getComponent(el))">
-          <span class="item-name">{{ simplifyStats(getComponent(el)) }}</span>
+          <template #name>
+            <span class="item-name">{{ simplifyStats(getComponent(el)) }}</span>
+          </template>
         </item-popper>
         <div v-else class="cell"></div>
       </div>
@@ -46,13 +50,14 @@ export default {
     getComponent (category) {
       const binding = this.bindings.find(x => x.itemId === this.modifiableItem.id && x.category === category)
       if (typeof binding !== 'undefined') {
-        return this.getItem(binding.modificationId)
+        return this.getItem(binding.modificationId) || {}
       } else {
         return {}
       }
     },
-    extract (item) {
-      this.$store.dispatch('extractItem', item)
+    async extract (item) {
+      const extracted = await this.$store.dispatch('extractItem', item)
+      if (!extracted) this.$toast.warning('Не удалось извлечь модификацию: проверь предмет и свободное место в инвентаре')
     }
   }
 }
@@ -62,13 +67,17 @@ export default {
   @import "../../styles/variables";
   @import "../../styles/base";
   .item-modal {
-    background-color: rgba(0, 0, 0, 0.5);
+    background-color: $primary;
     border: 1px solid #2893b7;
     border-radius: 5px;
     visibility: hidden;
-    position: absolute;
+    position: fixed;
+    box-sizing: border-box;
     height: 350px;
     width: 300px;
+    max-width: calc(100% - 1rem);
+    max-height: calc(100% - 1rem);
+    overflow-y: auto;
     z-index: -999;
     top: 0;
     bottom: 0;

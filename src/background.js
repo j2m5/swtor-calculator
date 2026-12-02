@@ -12,6 +12,9 @@ async function createWindow () {
   const win = new BrowserWindow({
     width: 1550,
     height: 820,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     title: 'SWTOR Gear calculator',
     icon: 'src/assets/icon.png',
     webPreferences: {

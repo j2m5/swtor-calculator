@@ -1,21 +1,30 @@
 <template>
   <div class="inventory-main">
     <h3>Инвентарь</h3>
-    <div class="inventory" ref="inventory">
-      <div v-for="(slot, key) in inventory" :key="key" :data-slot="key" class="cell">
-        <item-popper
-          v-if="getItem(slot)"
-          :item="getItem(slot)"
-          :data-id="slot"
-          reference-class="item-inventory"
-          class="cell-content"
-          draggable="true"
-          @add-item="equipOrInsert(getItem(slot))"
-          @modify-item="openItemModal"
-          @delete-item="confirmDeletion($event)"
-        />
-      </div>
-    </div>
+    <scrolly class="scrollbar inventory-scroll" :parentScroll="false">
+      <scrolly-viewport>
+        <div class="inventory">
+          <div
+            v-for="(slot, key) in inventory" :key="key" :data-slot="key" class="cell"
+            @dragstart="startItemDrag($event, slot)"
+            @dragover="allowItemDrop($event, slot)"
+            @drop="dropInSlot($event, key)">
+            <item-popper
+              v-if="getItem(slot)"
+              :item="getItem(slot)"
+              :data-id="slot"
+              reference-class="item-inventory"
+              class="cell-content"
+              draggable="true"
+              @add-item="equipOrInsert(getItem(slot))"
+              @modify-item="openItemModal"
+              @delete-item="confirmDeletion($event)"
+            />
+          </div>
+        </div>
+      </scrolly-viewport>
+      <scrolly-bar axis="y" class="clickable" />
+    </scrolly>
     <div class="credits balance">{{ balance }}</div>
     <div class="helper-wrapper">
       <helper-popper />
@@ -41,7 +50,7 @@
       </template>
       <template #footer>
         <div class="flex-container flex-center-axis-x flex-center-axis-y">
-          <the-button btn-text="Сохранить" @btn-click="saveBuild" />
+          <the-button btn-text="Сохранить" :disabled="saving" @btn-click="saveBuild" />
           <the-button btn-text="Закрыть" @btn-click="closeEnterNameModal" />
         </div>
       </template>
@@ -65,8 +74,10 @@
 
 <script>
 import getItem from '@/mixins/getItem'
+import dragItems from '@/mixins/dragItems'
 import openAndCloseModal from '@/mixins/openAndCloseModal'
 import { mapState } from 'vuex'
+import { Scrolly, ScrollyViewport, ScrollyBar } from 'vue-scrolly'
 import {
   isEquipable,
   isEquipped,
@@ -77,7 +88,6 @@ import {
   generateKey,
   getRandomVendorComment
 } from '@/helpers'
-import { defaultState } from '@/store'
 const ItemPopper = () => import('@/components/specific/ItemPopper')
 const HelperPopper = () => import('@/components/specific/HelperPopper')
 const ConfirmModal = () => import('@/components/specific/ConfirmModal')
@@ -87,6 +97,9 @@ const TheTextInput = () => import('@/components/generic/TheTextInput')
 export default {
   name: 'InventoryComponent',
   components: {
+    Scrolly,
+    ScrollyViewport,
+    ScrollyBar,
     ItemPopper,
     HelperPopper,
     ConfirmModal,
@@ -94,13 +107,14 @@ export default {
     TheButton,
     TheTextInput
   },
-  mixins: [getItem, openAndCloseModal],
+  mixins: [getItem, openAndCloseModal, dragItems],
   data () {
     return {
       enterNameModal: false,
       enterKeyModal: false,
       confirmModal: false,
       enterName: '',
+      saving: false,
       enterKey: '',
       confirmData: {},
       btnText: 'Копировать ключ'
@@ -108,13 +122,14 @@ export default {
   },
   computed: mapState(['inventory', 'balance', 'modifiableItem']),
   methods: {
-    equipOrInsert (item) {
+    async equipOrInsert (item) {
       if (isEquipable(item.category)) {
         if (isEquipped(item.category)) {
           this.$toast.warning('Предмет этого типа уже экипирован, снимите его чтобы одеть другой')
           return
         }
-        this.$store.dispatch('equipItem', item)
+        const equipped = await this.$store.dispatch('equipItem', item)
+        if (!equipped) this.$toast.warning('Не удалось экипировать предмет')
       } else {
         if (isNotEmptyObject(this.modifiableItem)) {
           if (isNotAllowedItem(item.category)) {
@@ -129,7 +144,10 @@ export default {
             this.$toast.warning('Этот слот уже занят, вытащи текущий предмет чтобы вставить другой')
             return
           }
-          this.$store.dispatch('insertItem', item)
+          const inserted = await this.$store.dispatch('insertItem', item)
+          if (!inserted) this.$toast.warning('Не удалось вставить модификацию: выбери доступный предмет')
+        } else {
+          this.$toast.warning('Сначала открой предмет для установки модификации')
         }
       }
     },
@@ -137,9 +155,10 @@ export default {
       this.confirmModal = true
       this.confirmData = item
     },
-    del (item) {
-      this.$store.dispatch('deleteItem', item)
-      this.$toast.success(`${item.name} удалено`)
+    async del (item) {
+      const deleted = await this.$store.dispatch('deleteItem', item)
+      if (deleted) this.$toast.success(`${item.name} удалено`)
+      else this.$toast.warning('Не удалось удалить предмет')
       this.clearData()
     },
     clearData () {
@@ -155,19 +174,28 @@ export default {
       this.enterName = ''
     },
     async saveBuild () {
+      if (this.saving) return
+      const name = this.enterName.trim()
+      if (!name) {
+        this.$toast.warning('Введи имя билда')
+        return
+      }
+      this.saving = true
       try {
         const form = {
           key: generateKey(),
-          name: this.enterName,
+          name,
           data: this.$store.state
         }
 
-        await this.$store.dispatch('saveBuild', Object.assign({}, form))
+        await this.$store.dispatch('saveBuild', form)
 
         this.closeEnterNameModal()
         this.$toast.success('Успешно сохранено')
       } catch (e) {
         this.$toast.error(e.message)
+      } finally {
+        this.saving = false
       }
     },
     async loadBuild () {
@@ -187,8 +215,7 @@ export default {
       }
     },
     resetBuild () {
-      this.$store.commit('updateState', defaultState)
-      this.$store.commit('deleteAll')
+      this.$store.commit('resetBuild')
       this.$toast.success('Билд сброшен')
       getRandomVendorComment('onLoad')
     }
@@ -203,11 +230,22 @@ export default {
     h3 {
       text-align: center;
     }
+    .inventory-scroll {
+      width: 390px;
+      height: 516px;
+      .scrolly-bar.axis-y {
+        width: 6px;
+        border: 0;
+        &:before {
+          width: 100%;
+          right: 0;
+        }
+      }
+    }
     .inventory {
       display: flex;
       justify-content: center;
       flex-wrap: wrap;
-      width: 390px;
       .cell {
         border: 1px solid #0c3a52;
         border-radius: 3px;

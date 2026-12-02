@@ -4,15 +4,11 @@
     <div class="charts">
       <div>
         <div>Соотношение статов (без учета баффов)</div>
-        <div class="flex-container flex-center-axis-x flex-center-axis-y">
-          <the-pie :data="datasetForPieChart" />
-        </div>
+        <the-pie class="chart" :data="datasetForPieChart" />
       </div>
       <div>
         <div>Соотношение третичных статов в одетых предметах</div>
-        <div class="flex-container flex-center-axis-x flex-center-axis-y">
-          <the-column :data="datasetForColumnChart" />
-        </div>
+        <the-column class="chart" :data="datasetForColumnChart" />
       </div>
     </div>
   </div>
@@ -74,15 +70,20 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-  @import "../styles/variables";
-  @import "../styles/base";
   .dashboard {
+    min-width: 0;
+    width: 100%;
+    max-width: 1440px;
     .charts {
-      display: flex;
-      justify-content: space-evenly;
-      align-items: center;
-      margin: 20px 0 0;
-      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+      margin-top: 20px;
+      > div {
+        min-width: 0;
+      }
+      .chart {
+        height: 680px;
+      }
     }
   }
 </style>

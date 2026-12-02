@@ -16,13 +16,11 @@ export default {
   data () {
     return {
       options: {
-        height: 680,
-        width: 720,
         backgroundColor: 'transparent',
         chartArea: {
           left: 40,
-          height: 450,
-          width: 550
+          height: '66%',
+          width: '84%'
         },
         hAxis: {
           baselineColor: '#d4d1cb',
@@ -45,8 +43,11 @@ export default {
           }
         },
         legend: {
+          position: 'top',
+          maxLines: 3,
           alignment: 'center',
           textStyle: {
+            fontSize: 11,
             color: '#d4d1cb'
           }
         }

@@ -12,12 +12,14 @@ export function calculateEnergyRegen (base, percent) {
   return base * (1 + (percent) / 100)
 }
 
-export function calculateHealth (base, endurance, x = 0, y = 0) {
-  return (base + (endurance * 14 * (1 + x))) * (1 + y)
+export function calculateHealth (base, endurance, healthBonus = 0) {
+  // Endurance already includes attribute buffs; only the total health bonus remains.
+  return (base + endurance * 14) * (1 + healthBonus)
 }
 
-export function calculateBonusDamageOrHealing (mastery, power, coefficientMastery, coefficientPower, x = 0, y = 0, z = 0, forceTechPower = 0) {
+export function calculateBonusDamageOrHealing (mastery, power, coefficientMastery, coefficientPower, bonus = 0, forceTechPower = 0) {
   const masteryResult = mastery * coefficientMastery
   const powerResult = (power + forceTechPower) * coefficientPower
-  return ((masteryResult * (1 + x)) + (powerResult * (1 + y))) * (1 + z)
+  // Mastery and Power are final attributes, before the bonus to damage/healing.
+  return (masteryResult + powerResult) * (1 + bonus)
 }

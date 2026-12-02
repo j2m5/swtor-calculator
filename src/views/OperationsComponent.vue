@@ -23,7 +23,6 @@ export default {
 <style lang="scss" scoped>
   .operations {
     width: 95%;
-    height: 95%;
     .utilities-list {
       .link {
         color: #fdd31c;

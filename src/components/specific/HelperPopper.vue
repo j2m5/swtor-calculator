@@ -30,6 +30,7 @@ export default {
       popperOptions: {
         placement: 'top',
         modifiers: {
+          preventOverflow: { boundariesElement: 'viewport' },
           offset: {
             offset: '0,20px'
           }
