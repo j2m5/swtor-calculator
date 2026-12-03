@@ -1,0 +1,176 @@
+[
+  {
+    "name": "Mark of Power",
+    "description": "Увеличивает Mastery на 5% и уменьшение внутреннего и элементального урона на 10%",
+    "icon": "markofpower.png",
+    "active": true,
+    "value": 0.05,
+    "attribute": "mastery",
+    "group": "class"
+  },
+  {
+    "name": "Unnatural Might",
+    "description": "Увеличивает бонусный урон и лечение от способностей ближнего и дальнего боя, технических способностей и способностей Силы на 5%",
+    "icon": "swsithpureblood.png",
+    "active": true,
+    "value": 0.05,
+    "attribute": "power",
+    "group": "class"
+  },
+  {
+    "name": "Coordination",
+    "description": "Увеличивает шанс нанесения критического урона на 5%",
+    "icon": "rushedshot.png",
+    "active": true,
+    "value": 0.05,
+    "attribute": "critical",
+    "group": "class"
+  },
+  {
+    "name": "Hunter's Boon",
+    "description": "Увеличивает Endurance на 5%",
+    "icon": "cyborgmerc.png",
+    "active": true,
+    "value": 0.05,
+    "attribute": "endurance",
+    "group": "class"
+  },
+  {
+    "name": "Танк дальнего боя",
+    "description": "+1% max HP",
+    "icon": "abl_bh_me_thrill_hunt.png",
+    "active": true,
+    "attribute": "rangedTank",
+    "value": 0.01,
+    "group": "companion"
+  },
+  {
+    "name": "Дамагер ближнего боя",
+    "description": "+1% Critical Multiplier",
+    "icon": "frenzy.png",
+    "active": true,
+    "attribute": "meleeDps",
+    "value": 0.01,
+    "group": "companion"
+  },
+  {
+    "name": "Хилер",
+    "description": "+1% healing received",
+    "icon": "benevolence.png",
+    "active": true,
+    "attribute": "healer",
+    "value": 0.01,
+    "group": "companion"
+  },
+  {
+    "name": "Дамагер дальнего боя",
+    "description": "+1% Critical Chance",
+    "icon": "frenzy.png",
+    "active": true,
+    "attribute": "rangedDps",
+    "value": 0.01,
+    "group": "companion"
+  },
+  {
+    "name": "Танк ближнего боя",
+    "description": "+1% Accuracy",
+    "icon": "abl_bh_me_thrill_hunt.png",
+    "active": true,
+    "attribute": "meleeTank",
+    "value": 0.01,
+    "group": "companion"
+  },
+  {
+    "name": "Advanced Kyrprax Proficient Stim",
+    "description": "Увеличивает Accuracy Rating на 264 и Critical Rating на 109",
+    "attribute": "accuracy",
+    "icon": "6_0_stimpack_yellow.png",
+    "value": {
+      "accuracy": 264,
+      "critical": 109
+    },
+    "category": "stim",
+    "active": false,
+    "group": "stim"
+  },
+  {
+    "name": "Advanced Kyrprax Versatile Stim",
+    "description": "Увеличивает Mastery на 264 и Power на 109",
+    "attribute": "mastery",
+    "icon": "6_0_stimpack_red.png",
+    "value": {
+      "mastery": 264,
+      "power": 109
+    },
+    "category": "stim",
+    "active": false,
+    "group": "stim"
+  },
+  {
+    "name": "Advanced Kyrprax Fortitude Stim",
+    "description": "Увеличивает Endurance на 264 и Defense Rating на 109",
+    "attribute": "endurance",
+    "icon": "6_0_stimpack_blue.png",
+    "value": {
+      "endurance": 264,
+      "defense": 109
+    },
+    "category": "stim",
+    "active": false,
+    "group": "stim"
+  },
+  {
+    "name": "Mastery",
+    "description": "Суммарный бонус от всех Mastery-датакронов +224",
+    "attribute": "mastery",
+    "icon": "datacron.png",
+    "value": 224,
+    "active": true,
+    "group": "misc"
+  },
+  {
+    "name": "Endurance",
+    "description": "Суммарный бонус от всех Endurance-датакронов +72",
+    "attribute": "endurance",
+    "icon": "datacron.png",
+    "value": 72,
+    "active": true,
+    "group": "misc"
+  },
+  {
+    "name": "Alacrity discipline bonus",
+    "description": "+3% Alacrity",
+    "icon": "attackSlowed.png",
+    "active": false,
+    "attribute": "alacrity",
+    "value": 0.03,
+    "group": "misc"
+  },
+  {
+    "name": "Accuracy discipline bonus",
+    "description": "+10% Accuracy",
+    "icon": "linetheshot.png",
+    "active": false,
+    "attribute": "accuracy",
+    "value": 0.1,
+    "group": "misc"
+  },
+  {
+    "name": "Zeal Set Bonus",
+    "description": "+5% Alacrity (бонус гильдии)",
+    "icon": "gld_setbonus_teal.png",
+    "active": false,
+    "attribute": "alacrity",
+    "value": 0.05,
+    "group": "misc"
+  },
+  {
+    "name": "Fortune Set Bonus",
+    "description": "+5% Critical Chance (бонус гильдии)",
+    "icon": "gld_setbonus_lime.png",
+    "active": false,
+    "attribute": "critical",
+    "value": 0.05,
+    "group": "misc"
+  }
+]

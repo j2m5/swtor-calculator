@@ -1,0 +1,332 @@
+import "../../src/assets/OpenSans-Regular.ttf";
+
+export struct ItemRow {
+    id: int,
+    name: string,
+    icon: image,
+    quality: brush,
+    detail: string,
+    price: string,
+}
+export struct SlotRow { label: string, item: ItemRow, occupied: bool }
+export struct StatRow { label: string, value: string, group: string }
+export struct BuffRow { label: string, icon: image, active: bool, group: string, detail: string }
+export struct FilterOption { label: string, value: string, selected: bool }
+
+// A custom ListView is recognized by the Slint compiler and only materializes
+// visible rows. Its viewport is a native Flickable; the thumb is drawn separately.
+component ListView inherits Flickable {
+    out property <length> visible-height: self.height;
+    out property <length> visible-width: self.width;
+    in-out property <length> offset;
+    changed offset => { self.content-y = -root.offset; }
+    changed content-y => { root.offset = -self.content-y; }
+    @children
+}
+
+component Frame inherits Rectangle {
+    background: transparent;
+    in property <bool> center: false;
+    Image {
+        x: 0px; y: 0px; width: 20px; height: parent.height;
+        source: parent.center ? @image-url("center-frame.png") : @image-url("outer-frame.png");
+        source-clip-x: 0; source-clip-y: parent.center ? 0 : 27;
+        source-clip-width: 27; source-clip-height: parent.center ? 700 : 445;
+        image-fit: fill;
+    }
+    Image {
+        x: parent.width - 20px; y: 0px; width: 20px; height: parent.height;
+        source: parent.center ? @image-url("center-frame.png") : @image-url("outer-frame.png");
+        source-clip-x: parent.center ? 376 : 841; source-clip-y: parent.center ? 0 : 27;
+        source-clip-width: 27; source-clip-height: parent.center ? 700 : 445;
+        image-fit: fill;
+    }
+    if !root.center: Image {
+        x: 0px; y: 0px; width: parent.width; height: 20px;
+        source: @image-url("outer-frame.png"); source-clip-x: 0; source-clip-y: 0;
+        source-clip-width: 868; source-clip-height: 27; image-fit: fill;
+    }
+    if !root.center: Image {
+        x: 0px; y: parent.height - 20px; width: parent.width; height: 20px;
+        source: @image-url("outer-frame.png"); source-clip-x: 0; source-clip-y: 472;
+        source-clip-width: 868; source-clip-height: 27; image-fit: fill;
+    }
+}
+
+// The blue thumb and track deliberately remain independent of native widget styling.
+component BlueScrollBar inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> offset;
+    private property <length> limit: max(0px, root.content-height - root.height);
+    private property <length> thumb-height: max(30px, min(root.height, root.height * root.height / max(root.height, root.content-height)));
+    private property <length> travel: root.height - root.thumb-height;
+    private property <length> drag-start;
+    private property <length> offset-start;
+    private property <bool> pressed-on-thumb;
+    width: 6px;
+    visible: root.content-height > root.height;
+    background: #05131c;
+    border-radius: 3px;
+    thumb := Rectangle {
+        x: 0px;
+        y: root.limit > 0px ? root.offset / root.limit * root.travel : 0px;
+        width: root.width;
+        height: root.thumb-height;
+        background: track.has-hover || track.pressed ? #2893b7 : #003d76;
+        border-radius: 3px;
+    }
+    // Capture on the stationary track, as Slint's native scrollbars do. The
+    // pointer stays in one coordinate system while the thumb changes position.
+    track := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.pressed-on-thumb = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height;
+                root.drag-start = self.mouse-y;
+                root.offset-start = root.offset;
+            }
+        }
+        moved => {
+            if self.pressed && root.pressed-on-thumb {
+                root.offset = max(0px, min(root.limit, root.offset-start + (self.mouse-y - root.drag-start) / max(1px, root.travel) * root.limit));
+            }
+        }
+        clicked => {
+            if !root.pressed-on-thumb {
+                root.offset = max(0px, min(root.limit, self.mouse-y / max(1px, root.height) * root.content-height - root.height / 2));
+            }
+        }
+        scroll-event(event) => {
+            root.offset = max(0px, min(root.limit, root.offset - event.delta-y));
+            return accept;
+        }
+    }
+}
+component FilterButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback activated;
+    background: hit.has-hover || root.selected ? #0c3a52 : #052534;
+    border-color: root.selected ? #64b9d5 : #2893b7;
+    border-width: 1px; border-radius: 3px;
+    Text { text: root.label; color: #d4d1cb; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } }
+}
+
+export component CalculatorWindow inherits Window {
+    title: "SWTOR Gear Calculator";
+    preferred-width: 1500px; preferred-height: 745px;
+    min-width: 1500px; max-width: 1500px;
+    min-height: 745px; max-height: 745px;
+    background: #050e15;
+    default-font-family: "Open Sans";
+    default-font-size: 13px;
+    in property <[ItemRow]> shop-rows;
+    in property <[SlotRow]> bag-rows;
+    in property <[SlotRow]> gear-rows;
+    in property <[StatRow]> stat-rows;
+    in property <[BuffRow]> buff-rows;
+    in property <[FilterOption]> type-filters;
+    in property <[FilterOption]> quality-filters;
+    in property <[FilterOption]> rating-filters;
+    in property <string> balance;
+    in property <string> status;
+    in property <string> vendor-comment: "Добро пожаловать! Выбирай снаряжение для следующего рейда.";
+    callback buy(int);
+    callback equip(int);
+    callback unequip(int);
+    callback move-item(int, int);
+    callback toggle-buff(int);
+    callback filter-toggled(string, string);
+    callback reset-filters();
+    private property <string> open-filter;
+    private property <length> shop-offset;
+    out property <float> shop-scroll-offset: root.shop-offset / 1px;
+    private property <bool> tooltip-visible;
+    private property <ItemRow> tooltip-item;
+    private property <length> tooltip-x: 300px;
+    private property <length> tooltip-y: 250px;
+    private property <int> drag-from: -1;
+    private property <bool> dragging: false;
+    private property <length> drag-x;
+    private property <length> drag-y;
+    private property <length> press-x;
+    private property <length> press-y;
+    private property <ItemRow> drag-item;
+
+    Image { x: 0px; y: 0px; width: root.width; height: root.height; source: @image-url("../../src/assets/bg.png"); image-fit: fill; }
+    Frame { x: 0px; y: 0px; width: root.width; height: root.height; }
+    Frame { x: 291px; y: 20px; width: 814px; height: 705px; center: true; }
+
+    // Shop: original portrait, credit symbol, artwork, and a virtualized catalog.
+    Rectangle {
+        x: 15px; y: 77px; width: 270px; height: 590px; background: transparent;
+        Rectangle { x: 10px; y: 0px; width: 40px; height: 40px; border-radius: 20px; clip: true; background: transparent; Image { width: 40px; height: 40px; source: @image-url("../../src/assets/alfe.png"); } }
+        Text { x: 59px; y: 0px; width: 120px; height: 22px; text: "Alfe"; color: #fdd31c; horizontal-alignment: center; font-size: 16px; }
+        Text { x: 59px; y: 22px; width: 120px; height: 20px; text: "<Gear vendor>"; color: #fdd31c; horizontal-alignment: center; }
+        Text { x: 10px; y: 48px; width: 250px; height: 59px; text: "«" + root.vendor-comment + "»"; color: #d4d1cb; wrap: word-wrap; font-size: 12px; }
+        FilterButton { x: 0px; y: 115px; width: 74px; height: 31px; label: "Тип"; selected: root.open-filter == "category"; activated => { root.open-filter = root.open-filter == "category" ? "" : "category"; root.tooltip-visible = false; } }
+        FilterButton { x: 79px; y: 115px; width: 88px; height: 31px; label: "Качество"; selected: root.open-filter == "quality"; activated => { root.open-filter = root.open-filter == "quality" ? "" : "quality"; root.tooltip-visible = false; } }
+        FilterButton { x: 172px; y: 115px; width: 75px; height: 31px; label: "Рейтинг"; selected: root.open-filter == "rating"; activated => { root.open-filter = root.open-filter == "rating" ? "" : "rating"; root.tooltip-visible = false; } }
+        Image { x: 249px; y: 119px; width: 23px; height: 23px; source: @image-url("../../src/assets/clear.png"); }
+        TouchArea { x: 248px; y: 115px; width: 24px; height: 31px; mouse-cursor: pointer; clicked => { root.reset-filters(); root.shop-offset = 0px; root.open-filter = ""; } }
+        Text { x: 0px; y: 151px; height: 20px; width: 270px; text: "Предметы: " + root.shop-rows.length; color: #85827d; font-size: 11px; }
+        Rectangle { x: 0px; y: 174px; width: 263px; height: 1px; background: #85827d; }
+        shop := ListView {
+            x: 0px; y: 177px; width: 262px; height: 430px;
+            content-width: 262px;
+            offset <=> root.shop-offset;
+            interactive: false;
+            for row[index] in root.shop-rows: Rectangle {
+                x: 0px; width: 260px; height: 52px;
+                background: shop-hit.has-hover ? #0c273740 : transparent;
+                Rectangle { x: 1px; y: 8px; width: 37px; height: 37px; border-radius: 3px; border-width: 1px; border-color: row.quality; background: #050e15; Image { x: 1px; y: 1px; width: 35px; height: 35px; source: row.icon; } }
+                Text { x: 47px; y: 3px; width: 207px; height: 30px; text: row.name; color: row.quality; font-size: 12px; wrap: word-wrap; }
+                Image { x: 47px; y: 34px; width: 13px; height: 13px; source: @image-url("../../src/assets/credit_symbol_green.png"); image-fit: contain; }
+                Text { x: 63px; y: 31px; width: 187px; height: 19px; text: row.price; color: #63f87c; font-size: 12px; }
+                Rectangle { x: 0px; y: 51px; width: 260px; height: 1px; background: #85827d; }
+                shop-hit := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(event) => {
+                        if event.button == PointerEventButton.right && event.kind == PointerEventKind.down { root.buy(row.id); root.tooltip-visible = false; }
+                    }
+                    changed has-hover => {
+                        if self.has-hover { root.tooltip-item = row; root.tooltip-x = 294px; root.tooltip-y = min(425px, max(24px, 254px + index * 52px - root.shop-offset)); }
+                        root.tooltip-visible = self.has-hover;
+                    }
+                    scroll-event(event) => { root.shop-offset = max(0px, min(max(0px, root.shop-rows.length * 52px - 430px), root.shop-offset - event.delta-y)); root.tooltip-visible = false; return accept; }
+                }
+            }
+        }
+        BlueScrollBar { x: 264px; y: 177px; height: 430px; content-height: max(430px, root.shop-rows.length * 52px); offset <=> root.shop-offset; }
+    }
+
+    Text { x: 337px; y: 41px; width: 714px; height: 28px; text: "Главная"; horizontal-alignment: center; color: #85827d; font-size: 14px; }
+    Text { x: 317px; y: 102px; width: 176px; height: 24px; text: "Классовые бонусы"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
+    Text { x: 497px; y: 102px; width: 208px; height: 24px; text: "Бонусы компаньонов"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
+    Text { x: 710px; y: 102px; width: 123px; height: 24px; text: "Бонусы стимов"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
+    Text { x: 841px; y: 102px; width: 236px; height: 24px; text: "Разное"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
+    for buff[index] in root.buff-rows: Rectangle {
+        x: buff.group == "class" ? 320px + index * 42px : buff.group == "companion" ? 498px + (index - 4) * 41px : buff.group == "stim" ? 713px + (index - 9) * 41px : 843px + (index - 12) * 39px;
+        y: 139px; width: 35px; height: 35px;
+        opacity: buff.active ? 1 : 0.4;
+        border-width: 1px; border-color: buff.active ? #e9bd54 : #453409; border-radius: 3px;
+        Image { x: 1px; y: 1px; width: 33px; height: 33px; source: buff.icon; }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.toggle-buff(index); }
+            changed has-hover => {
+                if self.has-hover { root.tooltip-item = { id: -1, name: buff.label, icon: buff.icon, quality: #e9bd54, detail: buff.detail, price: "" }; root.tooltip-x = min(1110px, max(294px, parent.x)); root.tooltip-y = 185px; }
+                root.tooltip-visible = self.has-hover;
+            }
+        }
+    }
+
+    // These are computed values from Rust, in the same four groups as the Vue screen.
+    Text { x: 350px; y: 265px; width: 208px; height: 25px; text: "Ratings"; color: #d4d1cb; font-weight: 700; }
+    Text { x: 350px; y: 554px; width: 208px; height: 25px; text: "Defense"; color: #d4d1cb; font-weight: 700; }
+    Text { x: 597px; y: 265px; width: 222px; height: 25px; text: "Ranged/Melee"; color: #d4d1cb; font-weight: 700; }
+    Text { x: 597px; y: 414px; width: 222px; height: 25px; text: "Force/Tech"; color: #d4d1cb; font-weight: 700; }
+    for stat[index] in root.stat-rows: Text {
+        x: stat.group == "Ratings" || stat.group == "Defense" ? 350px : 597px;
+        y: stat.group == "Ratings" ? 295px + index * 28px : stat.group == "Defense" ? 584px + (index - 9) * 25px : stat.group == "Ranged/Melee" ? 295px + (index - 13) * 27px : 444px + (index - 17) * 28px;
+        width: 240px; height: 25px;
+        text: stat.label + ": " + stat.value; color: #d4d1cb; font-size: 12px;
+    }
+
+    Text { x: 914px; y: 253px; width: 151px; height: 24px; text: "Оружие"; horizontal-alignment: center; font-weight: 700; color: #d4d1cb; }
+    Text { x: 914px; y: 345px; width: 151px; height: 24px; text: "Броня"; horizontal-alignment: center; font-weight: 700; color: #d4d1cb; }
+    Text { x: 914px; y: 531px; width: 151px; height: 24px; text: "Разное"; horizontal-alignment: center; font-weight: 700; color: #d4d1cb; }
+    for slot[index] in root.gear-rows: Rectangle {
+        x: index == 0 ? 970px : index < 7 ? 928px + Math.mod(index - 1, 3) * 42px : index < 9 ? 949px + (index - 7) * 42px : index < 12 ? 928px + (index - 9) * 42px : 949px + (index - 12) * 42px;
+        y: index == 0 ? 380px : index < 4 ? 422px : index < 7 ? 464px : index < 9 ? 290px : 568px + floor((index - 9) / 3) * 42px;
+        width: 37px; height: 37px;
+        background: #050e1540; border-radius: 3px; border-width: 1px; border-color: slot.occupied ? slot.item.quality : #0c3a52;
+        if slot.occupied: Image { x: 1px; y: 1px; width: 35px; height: 35px; source: slot.item.icon; }
+        TouchArea {
+            mouse-cursor: slot.occupied ? pointer : default;
+            pointer-event(event) => { if slot.occupied && event.button == PointerEventButton.right && event.kind == PointerEventKind.down { root.unequip(index); root.tooltip-visible = false; } }
+            changed has-hover => {
+                if self.has-hover && slot.occupied { root.tooltip-item = slot.item; root.tooltip-x = 580px; root.tooltip-y = min(425px, parent.y); }
+                root.tooltip-visible = self.has-hover && slot.occupied;
+            }
+        }
+    }
+
+    Text { x: 1110px; y: 68px; width: 378px; height: 27px; text: "Инвентарь"; horizontal-alignment: center; font-size: 18px; font-weight: 700; color: #d4d1cb; }
+    for slot[index] in root.bag-rows: Rectangle {
+        x: 1115px + Math.mod(index, 9) * 42px;
+        y: 109px + floor(index / 9) * 42px;
+        width: 37px; height: 37px;
+        background: bag-hit.has-hover ? #0c3a52 : #050e1530;
+        border-width: 1px; border-color: slot.occupied ? slot.item.quality : #0c3a52;
+        border-radius: 3px;
+        if slot.occupied: Image { x: 1px; y: 1px; width: 35px; height: 35px; source: slot.item.icon; opacity: root.dragging && root.drag-from == index ? 0.3 : 1; }
+        bag-hit := TouchArea {
+            mouse-cursor: slot.occupied || root.dragging ? pointer : default;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down && slot.occupied { root.equip(index); root.tooltip-visible = false; }
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down && slot.occupied {
+                    root.drag-from = index; root.drag-item = slot.item;
+                    root.press-x = self.mouse-x; root.press-y = self.mouse-y;
+                    root.drag-x = parent.x + self.mouse-x; root.drag-y = parent.y + self.mouse-y;
+                }
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                    if root.dragging {
+                        root.drag-x = parent.x + self.mouse-x; root.drag-y = parent.y + self.mouse-y;
+                        if root.drag-x >= 1115px && root.drag-x < 1493px && root.drag-y >= 109px && root.drag-y < 613px && Math.mod((root.drag-x - 1115px) / 1px, 42) < 37 && Math.mod((root.drag-y - 109px) / 1px, 42) < 37 {
+                            root.move-item(root.drag-from, floor((root.drag-y - 109px) / 42px) * 9 + floor((root.drag-x - 1115px) / 42px));
+                        }
+                    }
+                    root.drag-from = -1; root.dragging = false;
+                }
+                if event.kind == PointerEventKind.cancel { root.drag-from = -1; root.dragging = false; }
+            }
+            moved => {
+                if self.pressed && root.drag-from == index {
+                    root.drag-x = parent.x + self.mouse-x; root.drag-y = parent.y + self.mouse-y;
+                    if abs(self.mouse-x - root.press-x) + abs(self.mouse-y - root.press-y) > 6px { root.dragging = true; root.tooltip-visible = false; }
+                } else if slot.occupied && !root.dragging {
+                    root.tooltip-item = slot.item; root.tooltip-x = 765px; root.tooltip-y = min(425px, parent.y); root.tooltip-visible = true;
+                }
+            }
+            changed has-hover => {
+                if self.has-hover && slot.occupied && !root.dragging { root.tooltip-item = slot.item; root.tooltip-x = 765px; root.tooltip-y = min(425px, parent.y); }
+                root.tooltip-visible = self.has-hover && slot.occupied && !root.dragging;
+            }
+        }
+    }
+    Image { x: 1209px; y: 634px; width: 17px; height: 17px; source: @image-url("../../src/assets/credit_symbol_green.png"); image-fit: contain; }
+    Text { x: 1232px; y: 629px; width: 214px; height: 26px; text: root.balance; color: #63f87c; }
+    Text { x: 1114px; y: 670px; width: 371px; height: 37px; text: "ПКМ — надеть / снять\nПеретащи предмет в свободную ячейку"; horizontal-alignment: center; color: #85827d; font-size: 11px; }
+    Text { x: 335px; y: 697px; width: 720px; height: 25px; text: root.status; color: #fdd31c; font-size: 11px; horizontal-alignment: center; overflow: elide; }
+
+    if root.open-filter != "": Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height; background: transparent;
+        TouchArea { clicked => { root.open-filter = ""; } }
+        Rectangle {
+            x: 15px; y: 224px; width: 270px;
+            height: root.open-filter == "category" ? 310px : root.open-filter == "quality" ? 100px : 70px;
+            background: #052534; border-width: 1px; border-color: #2893b7; border-radius: 3px;
+            for option[index] in (root.open-filter == "category" ? root.type-filters : root.open-filter == "quality" ? root.quality-filters : root.rating-filters): FilterButton {
+                x: 7px + Math.mod(index, 2) * 130px; y: 7px + floor(index / 2) * 32px;
+                width: 125px; height: 27px;
+                label: (option.selected ? "✓ " : "") + option.label;
+                selected: option.selected;
+                activated => { root.filter-toggled(root.open-filter, option.value); root.shop-offset = 0px; }
+            }
+        }
+    }
+    if root.tooltip-visible && !root.dragging && root.open-filter == "": Rectangle {
+        x: root.tooltip-x; y: root.tooltip-y; width: 330px; height: min(295px, 80px + tooltip-text.preferred-height);
+        background: #050e15f5; border-color: #64b9d5; border-width: 1px; border-radius: 5px; clip: true;
+        Image { x: 8px; y: 8px; width: 35px; height: 35px; source: root.tooltip-item.icon; }
+        Text { x: 53px; y: 6px; width: 267px; height: 46px; text: root.tooltip-item.name; color: root.tooltip-item.quality; wrap: word-wrap; font-size: 13px; font-weight: 700; }
+        tooltip-text := Text { x: 9px; y: 57px; width: 312px; text: root.tooltip-item.detail; color: #d4d1cb; wrap: word-wrap; font-size: 12px; }
+    }
+    if root.dragging: Rectangle {
+        x: root.drag-x - 17px; y: root.drag-y - 17px; width: 37px; height: 37px;
+        border-width: 1px; border-color: root.drag-item.quality; background: #050e15; opacity: 0.85;
+        Image { x: 1px; y: 1px; width: 35px; height: 35px; source: root.drag-item.icon; }
+    }
+}

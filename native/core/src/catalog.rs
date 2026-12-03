@@ -1,0 +1,48 @@
+use crate::RawStats;
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Item {
+    pub name: String,
+    pub category: String,
+    pub quality: String,
+    pub icon: String,
+    pub rating: u32,
+    pub price: u64,
+    #[serde(default)]
+    pub statmodifiers: String,
+    #[serde(default)]
+    pub components: Vec<String>,
+    #[serde(default)]
+    pub secondarystat: u32,
+    #[serde(skip)]
+    pub stats: RawStats,
+}
+#[derive(Clone, Debug)]
+pub struct Catalog {
+    pub items: Vec<Item>,
+}
+impl Catalog {
+    pub fn load() -> Self {
+        let mut items: Vec<Item> = serde_json::from_str(include_str!("../../data/catalog.json"))
+            .expect("checked-in equipment catalog must be valid JSON");
+        for item in &mut items {
+            item.stats = RawStats::parse(&item.statmodifiers);
+        }
+        Self { items }
+    }
+    /// Return original catalog indexes in source order, preserving filtered click identity.
+    /// Values within a dimension are alternatives; an empty dimension accepts all.
+    pub fn filter(&self, categories: &[&str], ratings: &[u32], qualities: &[&str]) -> Vec<usize> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                (categories.is_empty() || categories.contains(&item.category.as_str()))
+                    && (ratings.is_empty() || ratings.contains(&item.rating))
+                    && (qualities.is_empty() || qualities.contains(&item.quality.as_str()))
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+}

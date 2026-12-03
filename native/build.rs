@@ -1,0 +1,34 @@
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::{env, fs};
+
+fn main() {
+    let config = slint_build::CompilerConfiguration::new()
+        .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
+    slint_build::compile_with_config("ui/main.slint", config).expect("compile calculator window");
+
+    // Both game tables refer to the same artwork by filename. Embed each icon once.
+    let mut icons = BTreeSet::new();
+    for path in ["data/catalog.json", "data/buffs.json"] {
+        println!("cargo:rerun-if-changed={path}");
+        let rows: Vec<serde_json::Value> =
+            serde_json::from_slice(&fs::read(path).expect("read game data"))
+                .expect("parse game data");
+        for row in rows {
+            icons.insert(row["icon"].as_str().expect("game data icon").to_owned());
+        }
+    }
+    let mut source = String::from("fn icon_bytes(name: &str) -> &'static [u8] { match name {\n");
+    for name in icons {
+        let path = format!("/../src/assets/{name}");
+        writeln!(
+            source,
+            "{name:?} => include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {path:?})),"
+        )
+        .unwrap();
+    }
+    source.push_str("_ => panic!(\"unknown game icon: {}\", name), } }\n");
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    fs::write(out.join("icons.rs"), source).expect("write embedded icon table");
+}

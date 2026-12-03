@@ -1,0 +1,2150 @@
+[
+  {
+    "name": "Intelligence Agent's Helmet",
+    "category": "helmet",
+    "rating": 0,
+    "icon": "agent-head.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "enhancement",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Intelligence Agent's Bracers",
+    "category": "wrist",
+    "rating": 0,
+    "icon": "agent-wrists.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Intelligence Agent's Breastplate",
+    "category": "chest",
+    "rating": 0,
+    "icon": "agent-chest.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "enhancement",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Intelligence Agent's Gloves",
+    "category": "gloves",
+    "rating": 0,
+    "icon": "agent-hands.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "enhancement",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Intelligence Agent's Boots",
+    "category": "boots",
+    "rating": 0,
+    "icon": "agent-feet.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "enhancement",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Intelligence Agent's Belt",
+    "category": "waist",
+    "rating": 0,
+    "icon": "agent-waist.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Intelligence Agent's Pants",
+    "category": "legs",
+    "rating": 0,
+    "icon": "agent-legs.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "enhancement",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Unidentified Mainhand Weapon",
+    "category": "mainhand",
+    "rating": 0,
+    "statmodifiers": "ForceTech Power: 4198",
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "weapon",
+      "mod",
+      "enhancement",
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Unidentified Offhand Weapon",
+    "category": "offhand",
+    "rating": 0,
+    "statmodifiers": "ForceTech Power: 4198",
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "weapon",
+      "mod",
+      "enhancement",
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Lord's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Pummeler's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Targeter's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Boltblaster's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Force Healer's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Med Tech's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "secondarystat": 640,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1081, Power: 509, Mastery: 1275",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Mender's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275, ForceTech Power: 4666",
+    "secondarystat": 640,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1278, Defense Rating: 431, Mastery: 1149",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1278, Defense Rating: 431, Mastery: 1149",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149, ForceTech Power: 4666",
+    "secondarystat": 609,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Duelist's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149, ForceTech Power: 3111",
+    "secondarystat": 609,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1278, Defense Rating: 431, Mastery: 1149",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1278, Defense Rating: 431, Mastery: 1149",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149, ForceTech Power: 4666",
+    "secondarystat": 609,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149, ForceTech Power: 3111",
+    "secondarystat": 609,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Helmet",
+    "rating": 344,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Chestguard",
+    "rating": 344,
+    "category": "chest",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Gauntlets",
+    "rating": 344,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Legplates",
+    "rating": 344,
+    "category": "legs",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Boots",
+    "rating": 344,
+    "category": "boots",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149",
+    "secondarystat": 609,
+    "icon": "agent-feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Belt",
+    "rating": 344,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1278, Defense Rating: 431, Mastery: 1149",
+    "secondarystat": 0,
+    "icon": "agent-waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Vambraces",
+    "rating": 344,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1278, Defense Rating: 431, Mastery: 1149",
+    "secondarystat": 0,
+    "icon": "agent-wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Mainhand",
+    "rating": 344,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 1918, Shield Rating: 609, Defense Rating: 653, Mastery: 1149, ForceTech Power: 4666",
+    "secondarystat": 609,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Demolisher's Offhand",
+    "rating": 344,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 1918, Absorption Rating: 609, Defense Rating: 653, Mastery: 1149, ForceTech Power: 3111",
+    "secondarystat": 609,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Rakata Adept Device",
+    "rating": 344,
+    "category": "ear",
+    "statmodifiers": "Endurance: 1512, Power: 981, Critical Rating: 640, Mastery: 1275",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 640,
+    "icon": "6_0_earpiece_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Initiative Device",
+    "rating": 344,
+    "category": "ear",
+    "statmodifiers": "Endurance: 1512, Power: 981, Accuracy Rating: 640, Mastery: 1275",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 640,
+    "icon": "6_0_earpiece_yellow.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Quick Savant Device",
+    "rating": 344,
+    "category": "ear",
+    "statmodifiers": "Endurance: 1512, Power: 981, Alacrity Rating: 640, Mastery: 1275",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 640,
+    "icon": "6_0_earpiece_green.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Bastion Device",
+    "rating": 344,
+    "category": "ear",
+    "statmodifiers": "Endurance: 1918, Defense Rating: 653, Shield Rating: 609, Mastery: 1149",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 609,
+    "icon": "6_0_earpiece_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Bulwark Device",
+    "rating": 344,
+    "category": "ear",
+    "statmodifiers": "Endurance: 1918, Defense Rating: 653, Absorption Rating: 609, Mastery: 1149",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 609,
+    "icon": "6_0_earpiece_bluevariant.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Legendary Item with Critical",
+    "rating": 340,
+    "category": "implant",
+    "statmodifiers": "Endurance: 1450, Power: 940, Critical Rating: 614, Mastery: 1223",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 614,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Legendary Item with Alacrity",
+    "rating": 340,
+    "category": "implant",
+    "statmodifiers": "Endurance: 1450, Power: 940, Alacrity Rating: 614, Mastery: 1223",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 614,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Legendary Item with Shield",
+    "rating": 340,
+    "category": "implant",
+    "statmodifiers": "Endurance: 1674, Defense Rating: 513, Shield Rating: 561, Mastery: 1206",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 561,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Legendary Item with Absorb",
+    "rating": 340,
+    "category": "implant",
+    "statmodifiers": "Endurance: 1674, Defense Rating: 513, Absorption Rating: 561, Mastery: 1206",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 561,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Avoidance",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Absorption Rating: 1055, Defense Rating: 340, Mastery: 750",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 1055,
+    "icon": "6_0_relics_proc_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of the Shield Matrix",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Shield Rating: 1055, Defense Rating: 340, Mastery: 750",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 1055,
+    "icon": "6_0_relics_proc_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Reactive Warding",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Defense Rating: 340, Mastery: 750",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Imperiling Serenity",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Defense Rating: 340, Mastery: 750",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_onuse_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of the Shrouded Crusader",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Defense Rating: 340, Mastery: 750",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_onuse_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Focused Retribution",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Endurance: 750, Power: 340",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Serendipitous Assault",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Endurance: 750, Power: 340",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Devastating Vengeance",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Endurance: 750, Power: 340",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Boundless Ages",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Endurance: 750, Power: 340",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_onuse_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of Ephemeral Mending",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Endurance: 750, Power: 340",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_green.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Rakata Relic of the Primeval Fatesealer",
+    "rating": 344,
+    "category": "relic",
+    "statmodifiers": "Endurance: 750, Power: 340",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_onuse_green.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Accuracy Augment 74",
+    "rating": 286,
+    "category": "augment",
+    "statmodifiers": "Endurance: 144, Accuracy Rating: 108, Power: 144",
+    "secondarystat": 108,
+    "icon": "6_0_augment_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Alacrity Augment 74",
+    "rating": 286,
+    "category": "augment",
+    "statmodifiers": "Endurance: 144, Alacrity Rating: 108, Power: 144",
+    "secondarystat": 108,
+    "icon": "6_0_augment_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Critical Augment 74",
+    "rating": 286,
+    "category": "augment",
+    "statmodifiers": "Endurance: 144, Critical Rating: 108, Power: 144",
+    "secondarystat": 108,
+    "icon": "6_0_augment_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Versatile Augment 74",
+    "rating": 286,
+    "category": "augment",
+    "statmodifiers": "Endurance: 144, Mastery: 108, Power: 144",
+    "secondarystat": 108,
+    "icon": "6_0_augment_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Shield Augment 74",
+    "rating": 286,
+    "category": "augment",
+    "statmodifiers": "Endurance: 144, Shield Rating: 108, Power: 144",
+    "secondarystat": 108,
+    "icon": "6_0_augment_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Absorb Augment 74",
+    "rating": 286,
+    "category": "augment",
+    "statmodifiers": "Endurance: 144, Absorption Rating: 108, Power: 144",
+    "secondarystat": 108,
+    "icon": "6_0_augment_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Redoubt Augment 74",
+    "rating": 286,
+    "category": "augment",
+    "statmodifiers": "Endurance: 144, Defense Rating: 108, Power: 144",
+    "secondarystat": 108,
+    "icon": "6_0_augment_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Superior Versatile Augment 77",
+    "rating": 300,
+    "category": "augment",
+    "statmodifiers": "Endurance: 171, Mastery: 130, Power: 171",
+    "secondarystat": 130,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Accuracy Augment 77",
+    "rating": 300,
+    "category": "augment",
+    "statmodifiers": "Endurance: 171, Accuracy Rating: 130, Power: 171",
+    "secondarystat": 130,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Alacrity Augment 77",
+    "rating": 300,
+    "category": "augment",
+    "statmodifiers": "Endurance: 171, Alacrity Rating: 130, Power: 171",
+    "secondarystat": 130,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Critical Augment 77",
+    "rating": 300,
+    "category": "augment",
+    "statmodifiers": "Endurance: 171, Critical Rating: 130, Power: 171",
+    "secondarystat": 130,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Shield Augment 77",
+    "rating": 300,
+    "category": "augment",
+    "statmodifiers": "Endurance: 171, Shield Rating: 130, Power: 171",
+    "secondarystat": 130,
+    "icon": "advanced_augment_aim.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Absorb Augment 77",
+    "rating": 300,
+    "category": "augment",
+    "statmodifiers": "Endurance: 171, Absorption Rating: 130, Power: 171",
+    "secondarystat": 130,
+    "icon": "advanced_augment_aim.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Redoubt Augment 77",
+    "rating": 300,
+    "category": "augment",
+    "statmodifiers": "Endurance: 171, Defense Rating: 130, Power: 171",
+    "secondarystat": 130,
+    "icon": "advanced_augment_aim.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Versatile Augment 86",
+    "rating": 318,
+    "category": "augment",
+    "statmodifiers": "Endurance: 212, Mastery: 162, Power: 212",
+    "secondarystat": 162,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Critical Augment 86",
+    "rating": 318,
+    "category": "augment",
+    "statmodifiers": "Endurance: 212, Critical Rating: 162, Power: 212",
+    "secondarystat": 162,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Accuracy Augment 86",
+    "rating": 318,
+    "category": "augment",
+    "statmodifiers": "Endurance: 212, Accuracy Rating: 162, Power: 212",
+    "secondarystat": 162,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Alacrity Augment 86",
+    "rating": 318,
+    "category": "augment",
+    "statmodifiers": "Endurance: 212, Alacrity Rating: 162, Power: 212",
+    "secondarystat": 162,
+    "icon": "advanced_augment_wil.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Redoubt Augment 86",
+    "rating": 318,
+    "category": "augment",
+    "statmodifiers": "Endurance: 212, Defense Rating: 162, Power: 212",
+    "secondarystat": 162,
+    "icon": "advanced_augment_aim.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Shield Augment 86",
+    "rating": 318,
+    "category": "augment",
+    "statmodifiers": "Endurance: 212, Shield Rating: 162, Power: 212",
+    "secondarystat": 162,
+    "icon": "advanced_augment_aim.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Superior Absorb Augment 86",
+    "rating": 318,
+    "category": "augment",
+    "statmodifiers": "Endurance: 212, Absorption Rating: 162, Power: 212",
+    "secondarystat": 162,
+    "icon": "advanced_augment_aim.png",
+    "quality": "legendary",
+    "price": 21
+  },
+  {
+    "name": "Advanced Versatile Augment 86",
+    "rating": 310,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Mastery: 147, Power: 193",
+    "secondarystat": 147,
+    "icon": "advanced_augment_wil.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Critical Augment 86",
+    "rating": 310,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Critical Rating: 147, Power: 193",
+    "secondarystat": 147,
+    "icon": "advanced_augment_wil.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Accuracy Augment 86",
+    "rating": 310,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Accuracy Rating: 147, Power: 193",
+    "secondarystat": 147,
+    "icon": "advanced_augment_wil.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Alacrity Augment 86",
+    "rating": 310,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Alacrity Rating: 147, Power: 193",
+    "secondarystat": 147,
+    "icon": "advanced_augment_wil.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Redoubt Augment 86",
+    "rating": 310,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Defense Rating: 147, Power: 193",
+    "secondarystat": 147,
+    "icon": "advanced_augment_aim.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Shield Augment 86",
+    "rating": 310,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Shield Rating: 147, Power: 193",
+    "secondarystat": 147,
+    "icon": "advanced_augment_aim.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Absorb Augment 86",
+    "rating": 310,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Absorption Rating: 147, Power: 193",
+    "secondarystat": 147,
+    "icon": "advanced_augment_aim.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Versatile Augment 86",
+    "rating": 302,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Mastery: 133, Power: 193",
+    "secondarystat": 133,
+    "icon": "advanced_augment_wil.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Critical Augment 86",
+    "rating": 302,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Critical Rating: 133, Power: 193",
+    "secondarystat": 133,
+    "icon": "advanced_augment_wil.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Accuracy Augment 86",
+    "rating": 302,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Accuracy Rating: 133, Power: 193",
+    "secondarystat": 133,
+    "icon": "advanced_augment_wil.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Alacrity Augment 86",
+    "rating": 302,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Alacrity Rating: 133, Power: 193",
+    "secondarystat": 133,
+    "icon": "advanced_augment_wil.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Redoubt Augment 86",
+    "rating": 302,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Defense Rating: 133, Power: 193",
+    "secondarystat": 133,
+    "icon": "advanced_augment_aim.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Shield Augment 86",
+    "rating": 302,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Shield Rating: 133, Power: 193",
+    "secondarystat": 133,
+    "icon": "advanced_augment_aim.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Absorb Augment 86",
+    "rating": 302,
+    "category": "augment",
+    "statmodifiers": "Endurance: 193, Absorption Rating: 133, Power: 193",
+    "secondarystat": 133,
+    "icon": "advanced_augment_aim.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Versatile Armoring 105",
+    "rating": 340,
+    "category": "armoring",
+    "statmodifiers": "Endurance: 585, Mastery: 669",
+    "secondarystat": 0,
+    "icon": "6_0_armoring_red.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Resistive Armoring 105",
+    "rating": 340,
+    "category": "armoring",
+    "statmodifiers": "Endurance: 642, Mastery: 614",
+    "secondarystat": 0,
+    "icon": "6_0_armoring_blue.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Versatile Barrel 105",
+    "rating": 340,
+    "category": "weapon",
+    "statmodifiers": "Endurance: 585, Mastery: 669",
+    "secondarystat": 0,
+    "icon": "6_0_barrel_red.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Resistive Barrel 105",
+    "rating": 340,
+    "category": "weapon",
+    "statmodifiers": "Endurance: 642, Mastery: 614",
+    "secondarystat": 0,
+    "icon": "6_0_barrel_blue.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Versatile Hilt 105",
+    "rating": 340,
+    "category": "weapon",
+    "statmodifiers": "Endurance: 585, Mastery: 669",
+    "secondarystat": 0,
+    "icon": "6_0_hilt_red.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Resistive Hilt 105",
+    "rating": 340,
+    "category": "weapon",
+    "statmodifiers": "Endurance: 642, Mastery: 614",
+    "secondarystat": 0,
+    "icon": "6_0_hilt_blue.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Lethal Mod 105",
+    "rating": 340,
+    "category": "mod",
+    "statmodifiers": "Endurance: 452, Power: 488, Mastery: 554",
+    "secondarystat": 0,
+    "icon": "6_0_mods_red.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Warding Mod 105B",
+    "rating": 340,
+    "category": "mod",
+    "statmodifiers": "Endurance: 585, Defense Rating: 413, Mastery: 488",
+    "secondarystat": 0,
+    "icon": "6_0_mods_blue.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Advanced Adept Enhancement 101",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 413, Power: 452, Critical Rating: 614",
+    "secondarystat": 614,
+    "icon": "6_0_enhancement_red.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Powerful Enhancement 105",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 452, Power: 413, Critical Rating: 614",
+    "secondarystat": 614,
+    "icon": "6_0_enhancement_red.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Advanced Initiative Enhancement 101",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 413, Power: 452, Accuracy Rating: 614",
+    "secondarystat": 614,
+    "icon": "6_0_enhancement_yellow.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Proficient Enhancement 105",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 452, Power: 413, Accuracy Rating: 614",
+    "secondarystat": 614,
+    "icon": "6_0_enhancement_yellow.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Advanced Nimble Enhancement 101",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 413, Power: 452, Alacrity Rating: 614",
+    "secondarystat": 614,
+    "icon": "6_0_enhancement_green.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Savant Enhancement 105",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 452, Power: 413, Alacrity Rating: 614",
+    "secondarystat": 614,
+    "icon": "6_0_enhancement_green.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Advanced Steadfast Enhancement 101",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 614, Shield Rating: 585, Defense Rating: 211",
+    "secondarystat": 585,
+    "icon": "6_0_enhancement_blue.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Bastion Enhancement 105",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 522, Shield Rating: 585, Defense Rating: 371",
+    "secondarystat": 585,
+    "icon": "6_0_enhancement_blue.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Advanced Vigilant Enhancement 101",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 614, Absorption Rating: 585, Defense Rating: 211",
+    "secondarystat": 585,
+    "icon": "6_0_enhancement_bluevariant.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Bulwark Enhancement 105",
+    "rating": 340,
+    "category": "enhancement",
+    "statmodifiers": "Endurance: 522, Absorption Rating: 585, Defense Rating: 371",
+    "secondarystat": 585,
+    "icon": "6_0_enhancement_bluevariant.png",
+    "quality": "prototype",
+    "price": 21
+  },
+  {
+    "name": "Advanced Red Eviscerating Crystal",
+    "rating": 136,
+    "category": "crystal",
+    "statmodifiers": "Critical Rating: 41",
+    "secondarystat": 0,
+    "icon": "red-crystal.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Red Hawkeye Crystal",
+    "rating": 136,
+    "category": "crystal",
+    "statmodifiers": "Power: 41",
+    "secondarystat": 0,
+    "icon": "red-crystal.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Red Indestructible Crystal",
+    "rating": 136,
+    "category": "crystal",
+    "statmodifiers": "Endurance: 41",
+    "secondarystat": 0,
+    "icon": "red-crystal.png",
+    "quality": "artifact",
+    "price": 21
+  },
+  {
+    "name": "Advanced Red War Heros's Crystal",
+    "rating": 136,
+    "category": "crystal",
+    "statmodifiers": "Mastery: 41",
+    "secondarystat": 0,
+    "icon": "red-crystal.png",
+    "quality": "artifact",
+    "price": 21
+  }
+]
