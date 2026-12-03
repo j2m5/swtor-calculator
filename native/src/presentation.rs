@@ -217,7 +217,7 @@ fn item_row(index: usize, item: &Item, icons: &mut Icons) -> ItemRow {
     } else {
         item.rating.to_string()
     };
-    let mut detail = vec![format!("Рейтинг {rating}")];
+    let mut detail = Vec::new();
     for modifier in item
         .statmodifiers
         .split(',')
@@ -228,13 +228,13 @@ fn item_row(index: usize, item: &Item, icons: &mut Icons) -> ItemRow {
     for slot in &item.components {
         detail.push(format!("{}: Пустой слот", capitalized(slot)));
     }
-    detail.push(format!("Цена: {}", item.price));
     ItemRow {
         id: index as i32,
         name: item.name.as_str().into(),
         icon: icons.get(&item.icon),
         quality: color.into(),
         detail: detail.join("\n").into(),
+        rating: format!("Рейтинг {rating}").into(),
         price: item.price.to_string().into(),
     }
 }

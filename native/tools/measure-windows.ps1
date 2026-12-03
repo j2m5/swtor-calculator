@@ -9,6 +9,7 @@ param(
     [switch]$Visible,
     [switch]$MouseSmoke,
     [switch]$ScrollDiagnostics,
+    [switch]$HelpersOnly,
     [ValidateRange(1, 120)][int]$TimeoutSeconds = 30
 )
 $ErrorActionPreference = 'Stop'
@@ -448,6 +449,7 @@ function Invoke-MouseSmoke {
     }
 }
 
+if ($HelpersOnly) { return }
 if ($MouseSmoke -or $ScrollDiagnostics) { Invoke-MouseSmoke; return }
 
 $runs = @()

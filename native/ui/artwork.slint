@@ -1,0 +1,12 @@
+export struct ArtworkRegion { x: int, y: int, width: int, height: int }
+export global ArtworkSampler {
+    pure callback sample(image, ArtworkRegion, int, int, float) -> image;
+}
+
+export component ArtworkImage inherits Image {
+    in property <image> original;
+    in property <ArtworkRegion> region;
+    source: ArtworkSampler.sample(root.original, root.region,
+        round(root.width / 1phx), round(root.height / 1phx), 1px / 1phx);
+    image-fit: fill;
+}

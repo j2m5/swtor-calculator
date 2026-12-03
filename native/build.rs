@@ -6,7 +6,8 @@ use std::{env, fs};
 fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
-    slint_build::compile_with_config("ui/main.slint", config).expect("compile calculator window");
+    slint_build::compile_with_config("ui/slint-project.json", config)
+        .expect("compile calculator window");
 
     // Both game tables refer to the same artwork by filename. Embed each icon once.
     let mut icons = BTreeSet::new();

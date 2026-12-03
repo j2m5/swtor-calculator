@@ -1,0 +1,36 @@
+import { ArtworkImage } from "artwork.slint";
+
+// Electron's sole @font-face is Open Sans Regular. Chromium synthesizes bold;
+// Slint's software renderer currently synthesizes italic, but not bold. Outline
+// the same live glyphs to preserve that distinction without a substitute font.
+export component BrowserBoldText inherits Text {
+    // Text.font-size is otherwise zero when inherited from Window, which would
+    // turn stroke-width into Slint's one-physical-pixel hairline fallback.
+    font-size: 16px;
+    font-weight: 700;
+    stroke: self.color;
+    stroke-width: self.font-size / 32;
+    stroke-style: outside;
+}
+
+// Match .credits { display:flex; align-items:center }. Both children share a
+// row center; the original 16px glyph stays at its intrinsic size.
+export component CreditAmount inherits Rectangle {
+    in property <string> amount;
+    in property <length> font-size: 16px;
+    in property <bool> centered: false;
+    private property <length> content-width: 16px + amount-text.preferred-width;
+    private property <length> start-x: root.centered ? (root.width - root.content-width) / 2 : 0px;
+    background: transparent;
+    ArtworkImage {
+        x: root.start-x; y: (root.height - self.height) / 2;
+        width: 16px; height: 16px;
+        original: @image-url("../../src/assets/credit_symbol_green.png");
+    }
+    amount-text := Text {
+        x: root.start-x + 16px; y: 0px;
+        width: self.preferred-width; height: root.height;
+        text: root.amount; color: #63f87c; font-size: root.font-size;
+        vertical-alignment: center;
+    }
+}

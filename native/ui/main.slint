@@ -1,4 +1,8 @@
 import "../../src/assets/OpenSans-Regular.ttf";
+import { ArtworkImage } from "artwork.slint";
+export { ArtworkSampler, ArtworkRegion } from "artwork.slint";
+import { BrowserBoldText, CreditAmount } from "typography.slint";
+import { GameTouchArea } from "cursors.slint";
 
 export struct ItemRow {
     id: int,
@@ -6,6 +10,7 @@ export struct ItemRow {
     icon: image,
     quality: brush,
     detail: string,
+    rating: string,
     price: string,
 }
 export struct SlotRow { label: string, item: ItemRow, occupied: bool }
@@ -27,29 +32,25 @@ component ListView inherits Flickable {
 component Frame inherits Rectangle {
     background: transparent;
     in property <bool> center: false;
-    Image {
+    ArtworkImage {
         x: 0px; y: 0px; width: 20px; height: parent.height;
-        source: parent.center ? @image-url("center-frame.png") : @image-url("outer-frame.png");
-        source-clip-x: 0; source-clip-y: parent.center ? 0 : 27;
-        source-clip-width: 27; source-clip-height: parent.center ? 700 : 445;
-        image-fit: fill;
+        original: parent.center ? @image-url("center-frame.png") : @image-url("outer-frame.png");
+        region: { x: 0, y: parent.center ? 0 : 27, width: 27, height: parent.center ? 700 : 445 };
     }
-    Image {
+    ArtworkImage {
         x: parent.width - 20px; y: 0px; width: 20px; height: parent.height;
-        source: parent.center ? @image-url("center-frame.png") : @image-url("outer-frame.png");
-        source-clip-x: parent.center ? 376 : 841; source-clip-y: parent.center ? 0 : 27;
-        source-clip-width: 27; source-clip-height: parent.center ? 700 : 445;
-        image-fit: fill;
+        original: parent.center ? @image-url("center-frame.png") : @image-url("outer-frame.png");
+        region: { x: parent.center ? 376 : 841, y: parent.center ? 0 : 27, width: 27, height: parent.center ? 700 : 445 };
     }
-    if !root.center: Image {
+    if !root.center: ArtworkImage {
         x: 0px; y: 0px; width: parent.width; height: 20px;
-        source: @image-url("outer-frame.png"); source-clip-x: 0; source-clip-y: 0;
-        source-clip-width: 868; source-clip-height: 27; image-fit: fill;
+        original: @image-url("outer-frame.png");
+        region: { x: 0, y: 0, width: 868, height: 27 };
     }
-    if !root.center: Image {
+    if !root.center: ArtworkImage {
         x: 0px; y: parent.height - 20px; width: parent.width; height: 20px;
-        source: @image-url("outer-frame.png"); source-clip-x: 0; source-clip-y: 472;
-        source-clip-width: 868; source-clip-height: 27; image-fit: fill;
+        original: @image-url("outer-frame.png");
+        region: { x: 0, y: 472, width: 868, height: 27 };
     }
 }
 
@@ -77,8 +78,7 @@ component BlueScrollBar inherits Rectangle {
     }
     // Capture on the stationary track, as Slint's native scrollbars do. The
     // pointer stays in one coordinate system while the thumb changes position.
-    track := TouchArea {
-        mouse-cursor: pointer;
+    track := GameTouchArea {
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                 root.pressed-on-thumb = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height;
@@ -110,7 +110,7 @@ component FilterButton inherits Rectangle {
     border-color: root.selected ? #64b9d5 : #2893b7;
     border-width: 1px; border-radius: 3px;
     Text { text: root.label; color: #d4d1cb; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
-    hit := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } }
+    hit := GameTouchArea { clicked => { root.activated(); } }
 }
 
 export component CalculatorWindow inherits Window {
@@ -120,7 +120,7 @@ export component CalculatorWindow inherits Window {
     min-height: 745px; max-height: 745px;
     background: #050e15;
     default-font-family: "Open Sans";
-    default-font-size: 13px;
+    default-font-size: 16px;
     in property <[ItemRow]> shop-rows;
     in property <[SlotRow]> bag-rows;
     in property <[SlotRow]> gear-rows;
@@ -154,22 +154,24 @@ export component CalculatorWindow inherits Window {
     private property <length> press-y;
     private property <ItemRow> drag-item;
 
-    Image { x: 0px; y: 0px; width: root.width; height: root.height; source: @image-url("../../src/assets/bg.png"); image-fit: fill; }
+    // Behind all controls: static client areas use the original normal cursor.
+    GameTouchArea { width: root.width; height: root.height; interactive-cursor: false; }
+    ArtworkImage { x: 0px; y: 0px; width: root.width; height: root.height; original: @image-url("../../src/assets/bg.png"); }
     Frame { x: 0px; y: 0px; width: root.width; height: root.height; }
     Frame { x: 291px; y: 20px; width: 814px; height: 705px; center: true; }
 
     // Shop: original portrait, credit symbol, artwork, and a virtualized catalog.
     Rectangle {
         x: 15px; y: 77px; width: 270px; height: 590px; background: transparent;
-        Rectangle { x: 10px; y: 0px; width: 40px; height: 40px; border-radius: 20px; clip: true; background: transparent; Image { width: 40px; height: 40px; source: @image-url("../../src/assets/alfe.png"); } }
+        Rectangle { x: 10px; y: 0px; width: 40px; height: 40px; border-radius: 20px; clip: true; background: transparent; ArtworkImage { width: 40px; height: 40px; original: @image-url("../../src/assets/alfe.png"); } }
         Text { x: 59px; y: 0px; width: 120px; height: 22px; text: "Alfe"; color: #fdd31c; horizontal-alignment: center; font-size: 16px; }
-        Text { x: 59px; y: 22px; width: 120px; height: 20px; text: "<Gear vendor>"; color: #fdd31c; horizontal-alignment: center; }
-        Text { x: 10px; y: 48px; width: 250px; height: 59px; text: "«" + root.vendor-comment + "»"; color: #d4d1cb; wrap: word-wrap; font-size: 12px; }
+        Text { x: 59px; y: 22px; width: 120px; height: 20px; text: "<Gear vendor>"; color: #fdd31c; horizontal-alignment: center; font-size: 14px; }
+        Text { x: 10px; y: 48px; width: 250px; height: 59px; text: "«" + root.vendor-comment + "»"; color: #d4d1cb; wrap: word-wrap; font-size: 12px; font-italic: true; }
         FilterButton { x: 0px; y: 115px; width: 74px; height: 31px; label: "Тип"; selected: root.open-filter == "category"; activated => { root.open-filter = root.open-filter == "category" ? "" : "category"; root.tooltip-visible = false; } }
         FilterButton { x: 79px; y: 115px; width: 88px; height: 31px; label: "Качество"; selected: root.open-filter == "quality"; activated => { root.open-filter = root.open-filter == "quality" ? "" : "quality"; root.tooltip-visible = false; } }
         FilterButton { x: 172px; y: 115px; width: 75px; height: 31px; label: "Рейтинг"; selected: root.open-filter == "rating"; activated => { root.open-filter = root.open-filter == "rating" ? "" : "rating"; root.tooltip-visible = false; } }
-        Image { x: 249px; y: 119px; width: 23px; height: 23px; source: @image-url("../../src/assets/clear.png"); }
-        TouchArea { x: 248px; y: 115px; width: 24px; height: 31px; mouse-cursor: pointer; clicked => { root.reset-filters(); root.shop-offset = 0px; root.open-filter = ""; } }
+        ArtworkImage { x: 249px; y: 119px; width: 23px; height: 23px; original: @image-url("../../src/assets/clear.png"); }
+        GameTouchArea { x: 248px; y: 115px; width: 24px; height: 31px; clicked => { root.reset-filters(); root.shop-offset = 0px; root.open-filter = ""; } }
         Text { x: 0px; y: 151px; height: 20px; width: 270px; text: "Предметы: " + root.shop-rows.length; color: #85827d; font-size: 11px; }
         Rectangle { x: 0px; y: 174px; width: 263px; height: 1px; background: #85827d; }
         shop := ListView {
@@ -180,13 +182,11 @@ export component CalculatorWindow inherits Window {
             for row[index] in root.shop-rows: Rectangle {
                 x: 0px; width: 260px; height: 52px;
                 background: shop-hit.has-hover ? #0c273740 : transparent;
-                Rectangle { x: 1px; y: 8px; width: 37px; height: 37px; border-radius: 3px; border-width: 1px; border-color: row.quality; background: #050e15; Image { x: 1px; y: 1px; width: 35px; height: 35px; source: row.icon; } }
-                Text { x: 47px; y: 3px; width: 207px; height: 30px; text: row.name; color: row.quality; font-size: 12px; wrap: word-wrap; }
-                Image { x: 47px; y: 34px; width: 13px; height: 13px; source: @image-url("../../src/assets/credit_symbol_green.png"); image-fit: contain; }
-                Text { x: 63px; y: 31px; width: 187px; height: 19px; text: row.price; color: #63f87c; font-size: 12px; }
+                Rectangle { x: 1px; y: 8px; width: 37px; height: 37px; border-radius: 3px; border-width: 1px; border-color: row.quality; background: #050e15; ArtworkImage { x: 1px; y: 1px; width: 35px; height: 35px; original: row.icon; } }
+                Text { x: 47px; y: 3px; width: 207px; height: 30px; text: row.name; color: row.quality; font-size: 13px; wrap: word-wrap; }
+                CreditAmount { x: 47px; y: 31px; width: 203px; height: 19px; amount: row.price; }
                 Rectangle { x: 0px; y: 51px; width: 260px; height: 1px; background: #85827d; }
-                shop-hit := TouchArea {
-                    mouse-cursor: pointer;
+                shop-hit := GameTouchArea {
                     pointer-event(event) => {
                         if event.button == PointerEventButton.right && event.kind == PointerEventKind.down { root.buy(row.id); root.tooltip-visible = false; }
                     }
@@ -202,31 +202,30 @@ export component CalculatorWindow inherits Window {
     }
 
     Text { x: 337px; y: 41px; width: 714px; height: 28px; text: "Главная"; horizontal-alignment: center; color: #85827d; font-size: 14px; }
-    Text { x: 317px; y: 102px; width: 176px; height: 24px; text: "Классовые бонусы"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
-    Text { x: 497px; y: 102px; width: 208px; height: 24px; text: "Бонусы компаньонов"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
-    Text { x: 710px; y: 102px; width: 123px; height: 24px; text: "Бонусы стимов"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
-    Text { x: 841px; y: 102px; width: 236px; height: 24px; text: "Разное"; horizontal-alignment: center; color: #d4d1cb; font-weight: 700; font-size: 12px; }
+    BrowserBoldText { x: 317px; y: 102px; width: 176px; height: 24px; text: "Классовые бонусы"; horizontal-alignment: center; color: #d4d1cb; }
+    BrowserBoldText { x: 497px; y: 102px; width: 208px; height: 24px; text: "Бонусы компаньонов"; horizontal-alignment: center; color: #d4d1cb; }
+    BrowserBoldText { x: 710px; y: 102px; width: 123px; height: 24px; text: "Бонусы стимов"; horizontal-alignment: center; color: #d4d1cb; }
+    BrowserBoldText { x: 841px; y: 102px; width: 236px; height: 24px; text: "Разное"; horizontal-alignment: center; color: #d4d1cb; }
     for buff[index] in root.buff-rows: Rectangle {
         x: buff.group == "class" ? 320px + index * 42px : buff.group == "companion" ? 498px + (index - 4) * 41px : buff.group == "stim" ? 713px + (index - 9) * 41px : 843px + (index - 12) * 39px;
         y: 139px; width: 35px; height: 35px;
         opacity: buff.active ? 1 : 0.4;
         border-width: 1px; border-color: buff.active ? #e9bd54 : #453409; border-radius: 3px;
-        Image { x: 1px; y: 1px; width: 33px; height: 33px; source: buff.icon; }
-        TouchArea {
-            mouse-cursor: pointer;
+        ArtworkImage { x: 1px; y: 1px; width: 33px; height: 33px; original: buff.icon; }
+        GameTouchArea {
             clicked => { root.toggle-buff(index); }
             changed has-hover => {
-                if self.has-hover { root.tooltip-item = { id: -1, name: buff.label, icon: buff.icon, quality: #e9bd54, detail: buff.detail, price: "" }; root.tooltip-x = min(1110px, max(294px, parent.x)); root.tooltip-y = 185px; }
+                if self.has-hover { root.tooltip-item = { id: -1, name: buff.label, icon: buff.icon, quality: #e9bd54, detail: buff.detail, rating: "", price: "" }; root.tooltip-x = min(1110px, max(294px, parent.x)); root.tooltip-y = 185px; }
                 root.tooltip-visible = self.has-hover;
             }
         }
     }
 
     // These are computed values from Rust, in the same four groups as the Vue screen.
-    Text { x: 350px; y: 265px; width: 208px; height: 25px; text: "Ratings"; color: #d4d1cb; font-weight: 700; }
-    Text { x: 350px; y: 554px; width: 208px; height: 25px; text: "Defense"; color: #d4d1cb; font-weight: 700; }
-    Text { x: 597px; y: 265px; width: 222px; height: 25px; text: "Ranged/Melee"; color: #d4d1cb; font-weight: 700; }
-    Text { x: 597px; y: 414px; width: 222px; height: 25px; text: "Force/Tech"; color: #d4d1cb; font-weight: 700; }
+    BrowserBoldText { x: 350px; y: 265px; width: 208px; height: 25px; text: "Ratings"; color: #d4d1cb; font-size: 12px; }
+    BrowserBoldText { x: 350px; y: 554px; width: 208px; height: 25px; text: "Defense"; color: #d4d1cb; font-size: 12px; }
+    BrowserBoldText { x: 597px; y: 265px; width: 222px; height: 25px; text: "Ranged/Melee"; color: #d4d1cb; font-size: 12px; }
+    BrowserBoldText { x: 597px; y: 414px; width: 222px; height: 25px; text: "Force/Tech"; color: #d4d1cb; font-size: 12px; }
     for stat[index] in root.stat-rows: Text {
         x: stat.group == "Ratings" || stat.group == "Defense" ? 350px : 597px;
         y: stat.group == "Ratings" ? 295px + index * 28px : stat.group == "Defense" ? 584px + (index - 9) * 25px : stat.group == "Ranged/Melee" ? 295px + (index - 13) * 27px : 444px + (index - 17) * 28px;
@@ -234,17 +233,17 @@ export component CalculatorWindow inherits Window {
         text: stat.label + ": " + stat.value; color: #d4d1cb; font-size: 12px;
     }
 
-    Text { x: 914px; y: 253px; width: 151px; height: 24px; text: "Оружие"; horizontal-alignment: center; font-weight: 700; color: #d4d1cb; }
-    Text { x: 914px; y: 345px; width: 151px; height: 24px; text: "Броня"; horizontal-alignment: center; font-weight: 700; color: #d4d1cb; }
-    Text { x: 914px; y: 531px; width: 151px; height: 24px; text: "Разное"; horizontal-alignment: center; font-weight: 700; color: #d4d1cb; }
+    BrowserBoldText { x: 914px; y: 253px; width: 151px; height: 24px; text: "Оружие"; horizontal-alignment: center; color: #d4d1cb; }
+    BrowserBoldText { x: 914px; y: 345px; width: 151px; height: 24px; text: "Броня"; horizontal-alignment: center; color: #d4d1cb; }
+    BrowserBoldText { x: 914px; y: 531px; width: 151px; height: 24px; text: "Разное"; horizontal-alignment: center; color: #d4d1cb; }
     for slot[index] in root.gear-rows: Rectangle {
         x: index == 0 ? 970px : index < 7 ? 928px + Math.mod(index - 1, 3) * 42px : index < 9 ? 949px + (index - 7) * 42px : index < 12 ? 928px + (index - 9) * 42px : 949px + (index - 12) * 42px;
         y: index == 0 ? 380px : index < 4 ? 422px : index < 7 ? 464px : index < 9 ? 290px : 568px + floor((index - 9) / 3) * 42px;
         width: 37px; height: 37px;
         background: #050e1540; border-radius: 3px; border-width: 1px; border-color: slot.occupied ? slot.item.quality : #0c3a52;
-        if slot.occupied: Image { x: 1px; y: 1px; width: 35px; height: 35px; source: slot.item.icon; }
-        TouchArea {
-            mouse-cursor: slot.occupied ? pointer : default;
+        if slot.occupied: ArtworkImage { x: 1px; y: 1px; width: 35px; height: 35px; original: slot.item.icon; }
+        GameTouchArea {
+            interactive-cursor: slot.occupied;
             pointer-event(event) => { if slot.occupied && event.button == PointerEventButton.right && event.kind == PointerEventKind.down { root.unequip(index); root.tooltip-visible = false; } }
             changed has-hover => {
                 if self.has-hover && slot.occupied { root.tooltip-item = slot.item; root.tooltip-x = 580px; root.tooltip-y = min(425px, parent.y); }
@@ -253,7 +252,7 @@ export component CalculatorWindow inherits Window {
         }
     }
 
-    Text { x: 1110px; y: 68px; width: 378px; height: 27px; text: "Инвентарь"; horizontal-alignment: center; font-size: 18px; font-weight: 700; color: #d4d1cb; }
+    BrowserBoldText { x: 1110px; y: 68px; width: 378px; height: 27px; text: "Инвентарь"; horizontal-alignment: center; font-size: 18.72px; color: #d4d1cb; }
     for slot[index] in root.bag-rows: Rectangle {
         x: 1115px + Math.mod(index, 9) * 42px;
         y: 109px + floor(index / 9) * 42px;
@@ -261,9 +260,9 @@ export component CalculatorWindow inherits Window {
         background: bag-hit.has-hover ? #0c3a52 : #050e1530;
         border-width: 1px; border-color: slot.occupied ? slot.item.quality : #0c3a52;
         border-radius: 3px;
-        if slot.occupied: Image { x: 1px; y: 1px; width: 35px; height: 35px; source: slot.item.icon; opacity: root.dragging && root.drag-from == index ? 0.3 : 1; }
-        bag-hit := TouchArea {
-            mouse-cursor: slot.occupied || root.dragging ? pointer : default;
+        if slot.occupied: ArtworkImage { x: 1px; y: 1px; width: 35px; height: 35px; original: slot.item.icon; opacity: root.dragging && root.drag-from == index ? 0.3 : 1; }
+        bag-hit := GameTouchArea {
+            interactive-cursor: slot.occupied || root.dragging;
             pointer-event(event) => {
                 if event.button == PointerEventButton.right && event.kind == PointerEventKind.down && slot.occupied { root.equip(index); root.tooltip-visible = false; }
                 if event.button == PointerEventButton.left && event.kind == PointerEventKind.down && slot.occupied {
@@ -296,14 +295,13 @@ export component CalculatorWindow inherits Window {
             }
         }
     }
-    Image { x: 1209px; y: 634px; width: 17px; height: 17px; source: @image-url("../../src/assets/credit_symbol_green.png"); image-fit: contain; }
-    Text { x: 1232px; y: 629px; width: 214px; height: 26px; text: root.balance; color: #63f87c; }
+    CreditAmount { x: 1110px; y: 629px; width: 378px; height: 26px; amount: root.balance; centered: true; }
     Text { x: 1114px; y: 670px; width: 371px; height: 37px; text: "ПКМ — надеть / снять\nПеретащи предмет в свободную ячейку"; horizontal-alignment: center; color: #85827d; font-size: 11px; }
     Text { x: 335px; y: 697px; width: 720px; height: 25px; text: root.status; color: #fdd31c; font-size: 11px; horizontal-alignment: center; overflow: elide; }
 
     if root.open-filter != "": Rectangle {
         x: 0px; y: 0px; width: root.width; height: root.height; background: transparent;
-        TouchArea { clicked => { root.open-filter = ""; } }
+        GameTouchArea { interactive-cursor: false; clicked => { root.open-filter = ""; } }
         Rectangle {
             x: 15px; y: 224px; width: 270px;
             height: root.open-filter == "category" ? 310px : root.open-filter == "quality" ? 100px : 70px;
@@ -318,15 +316,19 @@ export component CalculatorWindow inherits Window {
         }
     }
     if root.tooltip-visible && !root.dragging && root.open-filter == "": Rectangle {
-        x: root.tooltip-x; y: root.tooltip-y; width: 330px; height: min(295px, 80px + tooltip-text.preferred-height);
+        x: root.tooltip-x; y: root.tooltip-y; width: 330px;
+        private property <length> header-bottom: max(43px, 6px + tooltip-name.preferred-height + (root.tooltip-item.rating != "" ? tooltip-rating.preferred-height : 0px));
+        height: min(root.height - root.tooltip-y - 10px, self.header-bottom + 19px + tooltip-text.preferred-height + (root.tooltip-item.price != "" ? 36px : 0px));
         background: #050e15f5; border-color: #64b9d5; border-width: 1px; border-radius: 5px; clip: true;
-        Image { x: 8px; y: 8px; width: 35px; height: 35px; source: root.tooltip-item.icon; }
-        Text { x: 53px; y: 6px; width: 267px; height: 46px; text: root.tooltip-item.name; color: root.tooltip-item.quality; wrap: word-wrap; font-size: 13px; font-weight: 700; }
-        tooltip-text := Text { x: 9px; y: 57px; width: 312px; text: root.tooltip-item.detail; color: #d4d1cb; wrap: word-wrap; font-size: 12px; }
+        ArtworkImage { x: 8px; y: 8px; width: 35px; height: 35px; original: root.tooltip-item.icon; }
+        tooltip-name := BrowserBoldText { x: 53px; y: 6px; width: 267px; text: root.tooltip-item.name; color: root.tooltip-item.quality; wrap: word-wrap; font-size: 13px; }
+        tooltip-rating := BrowserBoldText { x: 53px; y: 6px + tooltip-name.preferred-height; width: 267px; text: root.tooltip-item.rating; color: #d4d1cb; font-size: 13px; visible: root.tooltip-item.rating != ""; }
+        tooltip-text := Text { x: 9px; y: parent.header-bottom + 9px; width: 312px; text: root.tooltip-item.detail; color: #d4d1cb; wrap: word-wrap; }
+        if root.tooltip-item.price != "": CreditAmount { x: 9px; y: parent.height - 31px; width: 312px; height: 26px; amount: root.tooltip-item.price; }
     }
     if root.dragging: Rectangle {
         x: root.drag-x - 17px; y: root.drag-y - 17px; width: 37px; height: 37px;
         border-width: 1px; border-color: root.drag-item.quality; background: #050e15; opacity: 0.85;
-        Image { x: 1px; y: 1px; width: 35px; height: 35px; source: root.drag-item.icon; }
+        ArtworkImage { x: 1px; y: 1px; width: 35px; height: 35px; original: root.drag-item.icon; }
     }
 }

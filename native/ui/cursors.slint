@@ -1,0 +1,18 @@
+import { ArtworkSampler, ArtworkRegion } from "artwork.slint";
+
+// Slint's winit backend installs these images as native platform cursors.
+// Chromium scales the original PNGs to device pixels and truncates CSS hotspots.
+export component GameTouchArea inherits TouchArea {
+    in property <bool> interactive-cursor: true;
+    private property <float> device-scale: 1px / 1phx;
+    private property <image> original: root.interactive-cursor
+        ? @image-url("../../src/assets/pointer.png")
+        : @image-url("../../src/assets/cursor.png");
+    private property <ArtworkRegion> full-image;
+    private property <image> cursor-image: ArtworkSampler.sample(root.original,
+        root.full-image, round(root.original.width * root.device-scale),
+        round(root.original.height * root.device-scale), root.device-scale);
+    mouse-cursor: MouseCursor.custom(root.cursor-image,
+        floor((root.interactive-cursor ? 13 : 8) * root.device-scale),
+        floor((root.interactive-cursor ? 1 : 3) * root.device-scale));
+}
