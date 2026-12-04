@@ -39,6 +39,7 @@ jobs:
       - name: Check out packaging tools
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Check out the tagged application
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -72,11 +73,23 @@ jobs:
           path: |
             ~/.cargo/registry
             app-source/native/target/release
-      - name: Build and test the tagged workspace
+      - name: Build the release executable from the unmodified tag
         working-directory: app-source/native
         run: |
           cargo +stable build --release --locked --bin swtor-calculator
-          cargo +stable test --release --locked --workspace --quiet
+          install -m 755 target/release/swtor-calculator "$RUNNER_TEMP/swtor-calculator"
+      - name: Correct the beta.2 clipboard test's Home key assumption on macOS
+        if: runner.os == 'macOS' && inputs.tag == 'v0.2.0-beta.2'
+        working-directory: app-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_file=native/src/presentation/alfe/clipboard_tests.rs
+          git -C "$GITHUB_WORKSPACE" show --format= d0706735cf787bd78090877f768cd3e452d85ace -- "$test_file" | git apply -
+          test "$(git diff --name-only)" = "$test_file"
+      - name: Test the tagged workspace
+        working-directory: app-source/native
+        run: cargo +stable test --release --locked --workspace --quiet
       - name: Package and launch the extracted application
         env:
           PACKAGER: ${{ matrix.packager }}
@@ -85,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           source_dir="$GITHUB_WORKSPACE/app-source"
-          bash "native/tools/package-$PACKAGER.sh" "$source_dir" "$source_dir/native/target/release/swtor-calculator" "$VERSION" "$GITHUB_WORKSPACE/dist"
+          bash "native/tools/package-$PACKAGER.sh" "$source_dir" "$RUNNER_TEMP/swtor-calculator" "$VERSION" "$GITHUB_WORKSPACE/dist"
           archive="$GITHUB_WORKSPACE/dist/swtor-calculator-$VERSION-$PLATFORM.$EXTENSION"
           if [[ "$RUNNER_OS" == Linux ]]; then
             xvfb-run -a -s "-screen 0 1920x1080x24" python3 native/tools/smoke-unix-package.py "$archive" "$VERSION"
