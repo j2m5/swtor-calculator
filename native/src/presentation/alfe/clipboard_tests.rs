@@ -135,15 +135,12 @@ fn composer_pastes_multiline_clipboard_at_selection_with_layout_and_command_shor
     });
     assert_eq!(sends.borrow().len(), 1, "Enter still sends exactly once");
     assert_eq!(sends.borrow()[0], chat.get_draft());
-    chat.set_draft("left RIGHT tail".into());
-    for key in [
-        Key::Home,
-        Key::RightArrow,
-        Key::RightArrow,
-        Key::RightArrow,
-        Key::RightArrow,
-        Key::RightArrow,
-    ] {
+    let draft = "left RIGHT tail";
+    chat.set_draft(draft.into());
+    // Home scrolls on macOS. Arrow keys move the caret on all three platforms.
+    let to_start = std::iter::repeat_n(Key::LeftArrow, draft.len());
+    let past_prefix = std::iter::repeat_n(Key::RightArrow, "left ".len());
+    for key in to_start.chain(past_prefix) {
         ui.window()
             .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
         ui.window()
