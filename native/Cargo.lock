@@ -4643,7 +4643,7 @@ dependencies = [
 
 [[package]]
 name = "swtor-calculator"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "chrono",
  "dotenvy",
@@ -4665,7 +4665,7 @@ dependencies = [
 
 [[package]]
 name = "swtor-core"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "serde",
  "serde_json",

@@ -14,7 +14,7 @@ pub(crate) fn parse(text: &str) -> Result<Constraints, String> {
     parse_tokens(&tokens, true)
 }
 
-fn tokenize(normalized: &str) -> Vec<&str> {
+pub(in crate::alfe) fn tokenize(normalized: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let mut start = None;
     for (offset, ch) in normalized.char_indices() {

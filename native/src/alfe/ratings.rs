@@ -1,4 +1,7 @@
 //! Explicit build ratings and the remaining text for conservative grounding.
+use std::sync::LazyLock;
+use swtor_core::Catalog;
+
 pub(super) struct Ratings {
     pub gear: Option<u32>,
     pub augment: Option<u32>,
@@ -10,7 +13,7 @@ pub(super) struct Ratings {
 /// replacement; every other constraint remains in the parser's residual text.
 pub(super) fn merge_followup(original: &str, followup: &str) -> Option<String> {
     let update = parse(followup).ok()?;
-    if (update.gear.is_none() && update.augment.is_none()) || !update.residual.trim().is_empty() {
+    if (update.gear.is_none() && update.augment.is_none()) || !rating_update(&update.residual) {
         return None;
     }
     let previous = parse(original).ok()?;
@@ -42,36 +45,25 @@ pub(super) fn merge_followup(original: &str, followup: &str) -> Option<String> {
     Some(residual)
 }
 
+fn rating_update(residual: &str) -> bool {
+    let tokens: Vec<_> = residual.trim_end_matches('!').split_whitespace().collect();
+    let rest = match tokens.as_slice() {
+        [] | ["на"] => return true,
+        ["собери" | "пересобери" | "пересоберите" | "пересобрать" | "build" | "rebuild", rest @ ..] => {
+            rest
+        }
+        _ => return false,
+    };
+    let rest = match rest {
+        ["билд" | "шмот" | "его" | "комплект" | "it", rest @ ..] => rest,
+        _ => rest,
+    };
+    matches!(rest, [] | ["на" | "под" | "to" | "using"])
+}
+
 pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     let normalized = text.to_lowercase().replace('ё', "е");
-    // Punctuation is a token: a rating cannot borrow a number across a comma,
-    // a minus sign, or a sentence boundary.
-    let mut tokens = Vec::new();
-    let mut start = None;
-    for (offset, ch) in normalized.char_indices() {
-        let decimal_point = matches!(ch, '.' | ',')
-            && normalized[..offset]
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_ascii_digit())
-            && normalized[offset + 1..]
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_digit());
-        if ch.is_alphanumeric() || decimal_point {
-            start.get_or_insert(offset);
-        } else {
-            if let Some(begin) = start.take() {
-                tokens.push(&normalized[begin..offset]);
-            }
-            if !ch.is_whitespace() {
-                tokens.push(&normalized[offset..offset + ch.len_utf8()]);
-            }
-        }
-    }
-    if let Some(begin) = start {
-        tokens.push(&normalized[begin..]);
-    }
+    let tokens = super::game_tools::constraints::tokenize(&normalized);
     let mut result = Ratings {
         gear: None,
         augment: None,
@@ -79,8 +71,28 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     };
     let mut removed = vec![false; tokens.len()];
     let no_augments = tokens.windows(2).any(|p| negation(p[0]) && augment(p[1]));
+    let mut series = None;
     let mut i = 0;
     while i < tokens.len() {
+        if let Some((value, length)) = numbered_augment(&tokens[i..]) {
+            let mut end = i + length;
+            if value < 100 {
+                set_rating(&mut series, value)?;
+                if let Some((explicit, used)) = series_qualifier(&tokens[end..]) {
+                    set_rating(&mut result.augment, explicit)?;
+                    end += used;
+                }
+            } else {
+                set_rating(&mut result.augment, value)?;
+                if matches!(&tokens[end..], [label, rest @ ..] if rating(label) && !rest.first().is_some_and(|v| gear(v) || augment(v) || number(v).is_some()))
+                {
+                    end += 1;
+                }
+            }
+            consume(&tokens, &mut removed, i, end)?;
+            i = end;
+            continue;
+        }
         let before = number(tokens[i]);
         let label_start = i + usize::from(before.is_some());
         let label = labels(&tokens[label_start..]);
@@ -95,29 +107,14 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
             }
             let rating = before.or_else(|| tokens.get(end).and_then(|v| number(v)));
             if let Some(rating) = rating {
-                if i > 0 && negation(tokens[i - 1]) {
-                    return Err("Clarify the negated rating constraint".into());
-                }
                 let destination = if is_augment {
                     &mut result.augment
                 } else {
                     &mut result.gear
                 };
-                if destination.is_some_and(|previous| previous != rating) {
-                    return Err("Conflicting explicit ratings; clarify the order".into());
-                }
-                *destination = Some(rating);
+                set_rating(destination, rating)?;
                 let finish = end + usize::from(before.is_none());
-                if tokens
-                    .get(finish)
-                    .is_some_and(|v| matches!(*v, "%" | "-" | "/" | "or" | "или"))
-                {
-                    return Err("Clarify the exact integer rating".into());
-                }
-                removed[i..finish].fill(true);
-                if i > 0 && matches!(tokens[i - 1], "with" | "and" | "с" | "и") {
-                    removed[i - 1] = true;
-                }
+                consume(&tokens, &mut removed, i, finish)?;
                 i = finish;
                 continue;
             }
@@ -136,6 +133,9 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
         }
         i += 1;
     }
+    if let Some(series) = series {
+        result.augment = Some(series_rating(series, result.augment)?);
+    }
     if no_augments && result.augment.is_some() {
         return Err("The player both excluded augments and specified an augment rating".into());
     }
@@ -150,6 +150,118 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
         .trim_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '.'))
         .to_string();
     Ok(result)
+}
+
+fn set_rating(current: &mut Option<u32>, value: u32) -> Result<(), String> {
+    if current.is_some_and(|old| old != value) {
+        return Err("Conflicting explicit ratings; clarify the order".into());
+    }
+    *current = Some(value);
+    Ok(())
+}
+
+fn consume(tokens: &[&str], removed: &mut [bool], start: usize, end: usize) -> Result<(), String> {
+    if start > 0 {
+        let previous = tokens[start - 1];
+        if negation(previous) || matches!(previous, "-" | "‑" | "–" | "/" | "or" | "или") {
+            return Err("Clarify the exact rating constraint".into());
+        }
+        if matches!(previous, "with" | "and" | "с" | "и") {
+            removed[start - 1] = true;
+        }
+    }
+    if tokens
+        .get(end)
+        .is_some_and(|v| matches!(*v, "%" | "-" | "‑" | "–" | "/" | "or" | "или"))
+    {
+        return Err("Clarify the exact integer rating".into());
+    }
+    removed[start..end].fill(true);
+    Ok(())
+}
+
+/// Covers both spellings of Russian ordinals, e.g. "86-ми" and "86ми".
+fn augment_number(tokens: &[&str]) -> Option<(u32, usize)> {
+    let token = *tokens.first()?;
+    let suffix = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = token.strip_suffix(suffix)?;
+    let value = digits.parse().ok()?;
+    if !matches!((digits.len(), value), (2, 10..=99) | (3, 200..=999)) {
+        return None;
+    }
+    let ordinal = |s: &str| {
+        matches!(
+            s,
+            "е" | "ые" | "ми" | "ыми" | "х" | "ых" | "й" | "м" | "ым" | "го" | "ого"
+        )
+    };
+    if suffix.is_empty() {
+        if matches!(&tokens[1..], ["-" | "‑" | "–", ending, ..] if ordinal(ending)) {
+            return Some((value, 3));
+        }
+    } else if !ordinal(suffix) {
+        return None;
+    }
+    Some((value, 1))
+}
+
+fn numbered_augment(tokens: &[&str]) -> Option<(u32, usize)> {
+    if augment(tokens.first()?) {
+        let (value, used) = augment_number(&tokens[1..])?;
+        Some((value, used + 1))
+    } else {
+        let (value, used) = augment_number(tokens)?;
+        augment(tokens.get(used)?).then_some((value, used + 1))
+    }
+}
+
+/// A rating immediately qualifying the series belongs to the augment.
+/// A separate gear label, as in "86 augments 344 gear rating", stays intact.
+fn series_qualifier(tokens: &[&str]) -> Option<(u32, usize)> {
+    let parenthesized = tokens.starts_with(&["("]);
+    let preposition = matches!(tokens, ["с" | "with", label, ..] if rating(label));
+    let tail = &tokens[usize::from(parenthesized || preposition)..];
+    let label_first = rating(tail.first()?);
+    let (value, used) = augment_number(&tail[usize::from(label_first)..])?;
+    if value < 200 {
+        return None;
+    }
+    let length = if label_first {
+        used + 1
+    } else if matches!(&tail[used..], [label, rest @ ..] if rating(label) && !rest.first().is_some_and(|v| gear(v) || augment(v)))
+    {
+        used + 1
+    } else if parenthesized {
+        used
+    } else {
+        return None;
+    };
+    if parenthesized {
+        (tail.get(length) == Some(&")")).then_some((value, length + 2))
+    } else {
+        Some((value, length + usize::from(preposition)))
+    }
+}
+
+fn series_rating(series: u32, explicit: Option<u32>) -> Result<u32, String> {
+    static TIERS: LazyLock<Vec<(u32, u32)>> = LazyLock::new(|| {
+        Catalog::load()
+            .items
+            .into_iter()
+            .filter(|item| item.category == "augment")
+            .filter_map(|item| {
+                let (_, suffix) = item.name.rsplit_once("Augment ")?;
+                Some((suffix.parse().ok()?, item.rating))
+            })
+            .collect()
+    });
+    TIERS
+        .iter()
+        .filter(|(tier, _)| *tier == series)
+        .map(|(_, rating)| *rating)
+        .filter(|rating| explicit.is_none_or(|value| value == *rating))
+        .max()
+        .ok_or_else(|| "No catalog augment matches the requested series and rating".into())
 }
 
 /// Qualitative default requests are not incomplete numeric rating labels.
@@ -176,7 +288,15 @@ fn number(token: &str) -> Option<u32> {
 fn augment(token: &str) -> bool {
     matches!(
         token,
-        "augment" | "augments" | "аугмент" | "аугменты" | "аугментов" | "аугментами" | "аугм"
+        "augment"
+            | "augments"
+            | "аугмент"
+            | "аугменты"
+            | "аугмента"
+            | "аугментов"
+            | "аугментами"
+            | "аугментах"
+            | "аугм"
     )
 }
 fn rating(token: &str) -> bool {
@@ -208,10 +328,12 @@ fn stat(token: &str) -> bool {
 fn labels(tokens: &[&str]) -> Option<(bool, usize)> {
     let first = *tokens.first()?;
     if augment(first) {
-        Some((
-            true,
-            1 + usize::from(tokens.get(1).is_some_and(|v| rating(v))),
-        ))
+        let length = match &tokens[1..] {
+            ["с" | "with", label, ..] if rating(label) => 3,
+            [label, ..] if rating(label) => 2,
+            _ => 1,
+        };
+        Some((true, length))
     } else if gear(first) || first == "item" {
         if tokens.get(1).is_some_and(|v| rating(v)) {
             Some((false, 2))
@@ -236,6 +358,129 @@ fn labels(tokens: &[&str]) -> Option<(bool, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn augment_series_and_item_ratings_bind_to_the_augment() {
+        for (text, expected) in [
+            ("с аугментами 318 рейтинга", 318),
+            ("с 86-ми аугментами", 318),
+            ("на 86-е аугменты", 318),
+            ("с аугментами 86", 318),
+            ("with 86 augments", 318),
+            ("с 74-ми аугментами", 286),
+            ("with Augment 77", 300),
+            ("с 86-ми аугментами 318 рейтинга", 318),
+            ("с 86-ми аугментами 310 рейтинга", 310),
+            ("with augment 86, augment rating 302", 302),
+        ] {
+            let result = parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!(result.augment, Some(expected), "{text}");
+            assert_eq!(result.gear, None, "{text}");
+            assert!(
+                result.residual.trim_matches([' ', ',', '.']).is_empty() || result.residual == "на",
+                "{text}: {}",
+                result.residual
+            );
+        }
+        let both = parse("с аугментами 318 рейтинга и экипировкой 344").unwrap();
+        assert_eq!((both.gear, both.augment), (Some(344), Some(318)));
+        for text in [
+            "augment rating 86",
+            "item rating 86",
+            "88-е аугменты",
+            "без 86-х аугментов",
+            "86-е аугменты 286 рейтинга",
+            "augment 74 or 86",
+            "86-90 аугменты",
+        ] {
+            assert!(parse(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn adjacent_augment_ratings_preserve_a_separate_gear_rating() {
+        for text in [
+            "с 86-ми аугментами рейтинг 310",
+            "с 86-ми аугментами с рейтингом 310",
+            "with Augment 86 rating 310",
+            "с 86-ми аугментами (310 рейтинга)",
+            "с аугментами с рейтингом 310",
+            "с аугментами 310-го рейтинга",
+            "с 310-ми аугментами",
+            "310 augment rating",
+        ] {
+            let result = parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!((result.augment, result.gear), (Some(310), None), "{text}");
+            assert!(result.residual.is_empty(), "{text}: {}", result.residual);
+        }
+        for text in [
+            "86-е аугменты 344 рейтинга экипировки",
+            "86 augments 344 gear rating",
+            "Augment 86 item rating 344",
+        ] {
+            let result = parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!(
+                (result.augment, result.gear),
+                (Some(318), Some(344)),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn augment_rebuild_keeps_the_last_applied_order_and_its_other_constraints() {
+        use crate::alfe::{game_tools, ChatMessage};
+        use swtor_core::alfe::{Augments, GuildBonus};
+        let original = "собери шмот на снайпера инженера только оружие без аугментов с Zeal";
+        let mut history = vec![ChatMessage {
+            role: "user".into(),
+            content: original.into(),
+        }];
+        assert!(game_tools::grounded_build(&history).is_some(), "{original}");
+        for (tool, facts, allowed) in [
+            ("prepare_requested_build", "[]", true),
+            ("prepare_actions", r#"[{"action":"assemble"}]"#, true),
+            (
+                "prepare_actions",
+                r#"[{"action":"assemble"},{"action":"buy"}]"#,
+                false,
+            ),
+            ("prepare_actions", r#"[{"action":"install"}]"#, false),
+            (
+                "simulate_requested_build",
+                r#"[{"action":"assemble"}]"#,
+                false,
+            ),
+        ] {
+            history.truncate(1);
+            history.push(ChatMessage {
+                role: "assistant".into(),
+                content: format!(
+                    "Готово.\n[Calculator results] [{{\"tool\":\"{tool}\",\"result\":{facts}}}]"
+                ),
+            });
+            history.push(ChatMessage {
+                role: "user".into(),
+                content: "пересобери билд с 86-ми аугментами".into(),
+            });
+            let request = game_tools::grounded_build(&history);
+            assert_eq!(request.is_some(), allowed, "{tool}: {facts}");
+            if let Some(request) = request {
+                assert_eq!(request.discipline, "Engineering/Saboteur");
+                assert_eq!(request.augments, Augments::Rating(318));
+                assert_eq!(request.guild, Some(GuildBonus::Alacrity));
+                assert_eq!(request.slots, Some(vec![7, 8]));
+            }
+        }
+        for reply in [
+            "не пересобирай с 86-ми аугментами",
+            "пересобери с 86-ми аугментами?",
+            "сколько стоят 86-е аугменты",
+            "пересобери с 86-ми аугментами только шлем",
+        ] {
+            assert!(merge_followup(original, reply).is_none(), "{reply}");
+        }
+    }
 
     #[test]
     fn qualitative_lowest_augments_do_not_invent_a_numeric_rating() {

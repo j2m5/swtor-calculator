@@ -1,4 +1,6 @@
 use super::provider;
+#[path = "tests/augment_orders.rs"]
+mod augment_orders;
 #[path = "tests/role_builds.rs"]
 mod role_builds;
 #[path = "tests/theory_scope.rs"]

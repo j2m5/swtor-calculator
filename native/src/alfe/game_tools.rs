@@ -17,7 +17,7 @@ pub(super) fn grounded_build(conversation: &[ChatMessage]) -> Option<alfe::Build
     let constraints = constraints::parse(&text).ok()?;
     let ratings = super::ratings::parse(&constraints.residual).ok()?;
     let (profile, build_terms) = alfe::resolve_build_terms(&ratings.residual)?;
-    let filler = words("я хочу собери собрать соберите создай дай билд комплект снаряжение для ситх ситха в на дисциплине дисциплина спек спека спеке спеком пожалуйста мне полный готовый и i d would like want to build assemble please a an the for in discipline spec sith gear full and");
+    let filler = words("я хочу собери собрать соберите создай дай билд комплект шмот снаряжение для ситх ситха в на дисциплине дисциплина спек спека спеке спеком пожалуйста мне полный готовый и i d would like want to build assemble please a an the for in discipline spec sith gear full and");
     let mut request = alfe::BuildRequest::for_discipline(&profile.name);
     request.gcd = constraints.gcd;
     request.guild = constraints.guild;
@@ -355,14 +355,21 @@ pub(super) fn request_text(conversation: &[ChatMessage]) -> String {
         .split_once("\n[Calculator results] ")
         .and_then(|(_, data)| serde_json::from_str::<Vec<Value>>(data).ok())
         .is_some_and(|facts| {
-            facts
-                .iter()
-                .any(|entry| entry["tool"] == "prepare_requested_build")
+            facts.iter().any(|entry| match entry["tool"].as_str() {
+                Some("prepare_requested_build") => entry["result"].get("error").is_none(),
+                Some("prepare_actions") => entry["result"].as_array().is_some_and(|actions| {
+                    matches!(actions.as_slice(), [fact] if fact["action"] == "assemble")
+                }),
+                _ => false,
+            })
         });
     if last_was_build {
         let original = original_build_text(conversation, previous, &answer.content);
         if let Some(merged) = super::ratings::merge_followup(&original, &current) {
-            return merged;
+            let scope = scope_for_text(&original);
+            if !scope.save && scope.allowed.len() == 1 && scope.allowed.contains("assemble") {
+                return merged;
+            }
         }
     }
     current
@@ -808,12 +815,16 @@ pub(super) fn normalize_request(input: &str) -> String {
                 | "i'd like to"
         );
         let vocabulary = if command_position { COMMANDS } else { TERMS };
-        let replacement = if command_position && matches!(word, "сделай" | "сделайте") {
+        let replacement = if command_position && matches!(word, "пересобери" | "пересоберите" | "пересобрать") {
+            Some("собери")
+        } else if command_position && word == "rebuild" {
+            Some("build")
+        } else if command_position && matches!(word, "сделай" | "сделайте") {
             let object = pieces
                 .clone()
                 .map(|piece| piece.trim_end_matches(|c: char| !c.is_alphanumeric()))
                 .find(|word| !matches!(*word, "" | "мне" | "пожалуйста" | "полный" | "готовый"));
-            matches!(object, Some("билд" | "комплект" | "снаряжение")).then_some("собери")
+            matches!(object, Some("билд" | "комплект" | "шмот" | "снаряжение")).then_some("собери")
         } else if matches!(word, "guild" | "built" | "builds")
             || word.chars().count() < 4
             || COMMANDS.contains(&word)
