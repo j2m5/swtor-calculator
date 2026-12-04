@@ -1,4 +1,4 @@
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RawStats {
     pub mastery: i64,
     pub endurance: i64,
@@ -55,7 +55,7 @@ impl std::ops::AddAssign for RawStats {
         self.defense += rhs.defense;
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Buffs {
     pub class_mastery: bool,
     pub class_power: bool,
@@ -171,7 +171,7 @@ impl Buffs {
         Ok(())
     }
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     pub raw: RawStats,
     pub mastery: i64,

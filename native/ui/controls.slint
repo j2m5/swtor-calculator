@@ -1,0 +1,72 @@
+import { GameTouchArea } from "cursors.slint";
+import { ReadingText } from "typography.slint";
+
+// A custom ListView is recognized by the Slint compiler and only materializes
+// visible rows. Its viewport is a native Flickable; the thumb is drawn separately.
+export component ListView inherits Flickable {
+    out property <length> visible-height: self.height;
+    out property <length> visible-width: self.width;
+    in-out property <length> offset;
+    changed offset => { self.content-y = -root.offset; }
+    changed content-y => { root.offset = -self.content-y; }
+    @children
+}
+
+// The blue thumb and track deliberately remain independent of native widget styling.
+export component BlueScrollBar inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> offset;
+    private property <length> limit: max(0px, root.content-height - root.height);
+    private property <length> thumb-height: max(30px, min(root.height, root.height * root.height / max(root.height, root.content-height)));
+    private property <length> travel: root.height - root.thumb-height;
+    private property <length> drag-start;
+    private property <length> offset-start;
+    private property <bool> pressed-on-thumb;
+    width: 6px;
+    visible: root.content-height > root.height;
+    background: #05131c;
+    border-radius: 3px;
+    thumb := Rectangle {
+        x: 0px;
+        y: root.limit > 0px ? root.offset / root.limit * root.travel : 0px;
+        width: root.width;
+        height: root.thumb-height;
+        background: track.has-hover || track.pressed ? #2893b7 : #003d76;
+        border-radius: 3px;
+    }
+    // Capture on the stationary track, as Slint's native scrollbars do. The
+    // pointer stays in one coordinate system while the thumb changes position.
+    track := GameTouchArea {
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.pressed-on-thumb = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height;
+                root.drag-start = self.mouse-y;
+                root.offset-start = root.offset;
+            }
+        }
+        moved => {
+            if self.pressed && root.pressed-on-thumb {
+                root.offset = max(0px, min(root.limit, root.offset-start + (self.mouse-y - root.drag-start) / max(1px, root.travel) * root.limit));
+            }
+        }
+        clicked => {
+            if !root.pressed-on-thumb {
+                root.offset = max(0px, min(root.limit, self.mouse-y / max(1px, root.height) * root.content-height - root.height / 2));
+            }
+        }
+        scroll-event(event) => {
+            root.offset = max(0px, min(root.limit, root.offset - event.delta-y));
+            return accept;
+        }
+    }
+}
+export component GameButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback activated;
+    background: hit.has-hover || root.selected ? #0c3a52 : #052534;
+    border-color: root.selected ? #64b9d5 : #2893b7;
+    border-width: 1px; border-radius: 3px;
+    ReadingText { text: root.label; color: #d4d1cb; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+    hit := GameTouchArea { clicked => { root.activated(); } }
+}

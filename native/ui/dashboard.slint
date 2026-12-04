@@ -1,0 +1,100 @@
+import { ReadingText } from "typography.slint";
+import { GameTouchArea } from "cursors.slint";
+
+export struct DashboardSlice { label: string, value: string, color: color, percent: string, label-x: float, label-y: float, commands: string }
+export struct DashboardBar { category: string, label: string, value: string, color: color, x: float, height: float, width: float, series: int }
+export struct DashboardTick { label: string, y: float }
+export struct DashboardCategory { label: string, x: float, width: float }
+export global DashboardData {
+    in-out property <[DashboardSlice]> slices;
+    in-out property <[DashboardBar]> bars;
+    in-out property <[DashboardTick]> ticks;
+    in-out property <[DashboardCategory]> categories;
+    in-out property <bool> empty-pie: true;
+    in-out property <int> selected-slice: -1;
+    in-out property <int> hovered-slice: -1;
+    in-out property <int> selected-series: -1;
+    in-out property <string> tooltip;
+    in-out property <float> tooltip-x: 500;
+    in-out property <float> tooltip-y: 535;
+    callback pie-hit(float, float, bool);
+    callback clear-hover();
+    callback select-slice(int);
+}
+
+export component DashboardPage inherits Rectangle {
+    width: 1440px; height: 620px;
+    background: transparent;
+    GameTouchArea { interactive-cursor: false; clicked => { DashboardData.clear-hover(); DashboardData.selected-slice = -1; DashboardData.selected-series = -1; } }
+    ReadingText { x: 0px; y: 0px; width: 715px; height: 28px; text: "Соотношение статов (без учета баффов)"; color: #d4d1cb; font-size: 15px; }
+    ReadingText { x: 720px; y: 0px; width: 720px; height: 28px; text: "Соотношение третичных статов в одетых предметах"; color: #d4d1cb; font-size: 15px; }
+
+    for slice[index] in DashboardData.slices: Path {
+        x: 12px; y: 75px; width: 440px; height: 440px;
+        viewbox-width: 440; viewbox-height: 440;
+        commands: slice.commands; fill: slice.color;
+        stroke: DashboardData.selected-slice == index || DashboardData.hovered-slice == index ? white : #050e15;
+        stroke-width: DashboardData.selected-slice == index ? 3px : DashboardData.hovered-slice == index ? 2px : 1px;
+    }
+    for slice[index] in DashboardData.slices: ReadingText {
+        x: 12px + slice.label-x * 1px - 34px; y: 75px + slice.label-y * 1px - 11px;
+        width: 68px; height: 22px; text: slice.percent; color: white; font-size: 14px; horizontal-alignment: center;
+    }
+    if DashboardData.empty-pie: ReadingText { x: 130px; y: 280px; width: 220px; text: "Нет данных"; color: #d4d1cb; font-size: 15px; horizontal-alignment: center; }
+    pie-hit := GameTouchArea {
+        x: 12px; y: 75px; width: 440px; height: 440px;
+        moved => { DashboardData.pie-hit(self.mouse-x / 1px, self.mouse-y / 1px, false); }
+        clicked => { DashboardData.pie-hit(self.mouse-x / 1px, self.mouse-y / 1px, true); }
+        changed has-hover => { if !self.has-hover { DashboardData.clear-hover(); } }
+    }
+    for slice[index] in DashboardData.slices: Rectangle {
+        x: 477px; y: 176px + index * 24px; width: 225px; height: 24px;
+        background: DashboardData.selected-slice == index ? #153749 : transparent;
+        Rectangle { x: 5px; y: 7px; width: 10px; height: 10px; background: slice.color; }
+        ReadingText { x: 22px; y: 0px; height: 24px; text: slice.label; color: #d4d1cb; font-size: 13px; vertical-alignment: center; }
+        GameTouchArea {
+            clicked => { DashboardData.select-slice(index); }
+            changed has-hover => {
+                DashboardData.tooltip = self.has-hover ? slice.label + "\n" + slice.value : "";
+                DashboardData.tooltip-x = 477; DashboardData.tooltip-y = 204 + index * 24;
+            }
+        }
+    }
+
+    for label[index] in ["Accuracy", "Alacrity", "Critical", "Shield", "Absorb"]: Rectangle {
+        x: 790px + index * 113px; y: 47px; width: 110px; height: 26px;
+        background: DashboardData.selected-series == index ? #153749 : transparent;
+        Rectangle { x: 2px; y: 9px; width: 10px; height: 10px; background: index == 0 ? #3366cc : index == 1 ? #dc3912 : index == 2 ? #ff9900 : index == 3 ? #109618 : #990099; }
+        ReadingText { x: 17px; y: 0px; height: 26px; text: label; color: #d4d1cb; font-size: 14px; vertical-alignment: center; }
+        GameTouchArea { clicked => { DashboardData.selected-series = DashboardData.selected-series == index ? -1 : index; } }
+    }
+    for tick in DashboardData.ticks: Rectangle {
+        x: 770px; y: 100px + tick.y * 1px; width: 605px; height: 1px; background: #d4d1cb;
+        ReadingText { x: -49px; y: -11px; width: 44px; height: 22px; text: tick.label; color: #d4d1cb; font-size: 13px; horizontal-alignment: right; vertical-alignment: center; }
+    }
+    for bar in DashboardData.bars: Rectangle {
+        x: 770px + bar.x * 1px; y: 485px - bar.height * 1px;
+        width: bar.width * 1px; height: bar.height * 1px;
+        background: bar.color;
+        opacity: DashboardData.selected-series < 0 || DashboardData.selected-series == bar.series ? 1 : 0.3;
+        border-width: bar-hit.has-hover || DashboardData.selected-series == bar.series ? 1px : 0px;
+        border-color: white;
+        bar-hit := GameTouchArea {
+            clicked => { DashboardData.selected-series = DashboardData.selected-series == bar.series ? -1 : bar.series; }
+            changed has-hover => {
+                DashboardData.tooltip = self.has-hover ? bar.category + "\n" + bar.label + ": " + bar.value : "";
+                DashboardData.tooltip-x = min(1170, 770 + bar.x); DashboardData.tooltip-y = max(80, 410 - bar.height);
+            }
+        }
+    }
+    for category in DashboardData.categories: ReadingText {
+        x: 770px + category.x * 1px; y: 494px; width: category.width * 1px; height: 32px;
+        text: category.label; color: #d4d1cb; font-size: 13px; horizontal-alignment: center;
+        wrap: word-wrap; overflow: elide;
+    }
+    if DashboardData.tooltip != "": Rectangle {
+        x: DashboardData.tooltip-x * 1px; y: DashboardData.tooltip-y * 1px; width: 260px; height: 65px;
+        background: #fafafa; border-color: #b7b7b7; border-width: 1px;
+        ReadingText { x: 12px; y: 5px; width: 236px; height: 55px; text: DashboardData.tooltip; color: #222; font-size: 14px; vertical-alignment: center; }
+    }
+}

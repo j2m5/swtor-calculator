@@ -1,10 +1,12 @@
 # Real Windows cursor and visible-pixel regression. No builds or persistent state.
 # Normal runs fail on a regression. Use -ReportOnly to measure an old binary.
-# Successful runs retain JSON, the first screen, and the shop tooltip screenshot.
+# Successful runs retain JSON and screenshots of the first screen and tooltips.
 [CmdletBinding()]
 param(
     [string]$Executable = '',
     [string]$OutputPath = '',
+    # Inspect an already captured client PNG without launching or touching input.
+    [string]$ScreenshotPath = '',
     [switch]$ReportOnly,
     [ValidateRange(0.5, 2)][double]$ScaleFactor = 1
 )
@@ -12,7 +14,9 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $Executable) { $Executable = Join-Path $PSScriptRoot '../target/release/swtor-calculator.exe' }
 if (-not $OutputPath) { $OutputPath = Join-Path $PSScriptRoot '../target/visual-refresh/current.json' }
-. "$PSScriptRoot/measure-windows.ps1" -Executable $Executable -OutputPath $OutputPath -HelpersOnly
+if (-not $ScreenshotPath) {
+    . "$PSScriptRoot/measure-windows.ps1" -Executable $Executable -OutputPath $OutputPath -HelpersOnly
+}
 
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
@@ -36,13 +40,18 @@ public sealed class SwtorCursorSample {
     }
 }
 public sealed class SwtorInkBounds {
-    public double Left, Top, Right, Bottom;
+    public double Left, Top, Right, Bottom, PhysicalCenterY;
     public int PixelCount;
     public double CenterY { get { return (Top + Bottom) / 2; } }
 }
 public sealed class SwtorCurrencySample {
     public SwtorInkBounds Glyph, Digits;
     public double CenterDeltaY { get { return Glyph.CenterY - Digits.CenterY; } }
+    public double CenterDeltaPixels { get { return Glyph.PhysicalCenterY - Digits.PhysicalCenterY; } }
+}
+public sealed class SwtorTextSample {
+    public double FirstLineHeight, DenseFraction;
+    public int InkPixels, DensePixels, FirstPhysicalRow, LastPhysicalRow;
 }
 public static class SwtorVisualProbe {
     [StructLayout(LayoutKind.Sequential)]
@@ -62,27 +71,10 @@ public static class SwtorVisualProbe {
     [DllImport("user32.dll")] private static extern bool GetIconInfo(IntPtr cursor, out IconInfo info);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr bitmap);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint first, uint second, bool attach);
-    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")]
     private static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon,
         int width, int height, uint step, IntPtr brush, uint flags);
 
-    public static void Activate(IntPtr window) {
-        uint current = GetCurrentThreadId();
-        uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
-        bool attached = current != foreground && AttachThreadInput(current, foreground, true);
-        try {
-            BringWindowToTop(window);
-            SetForegroundWindow(window);
-        } finally {
-            if (attached) AttachThreadInput(current, foreground, false);
-        }
-    }
     private static Bitmap ScaleReference(Bitmap original, int size) {
         if (original.Width == size) return new Bitmap(original);
         var result = new Bitmap(size, size);
@@ -167,6 +159,43 @@ public static class SwtorVisualProbe {
     private static bool IsGreen(Color c) {
         return c.G > 100 && c.G > c.R * 1.3 && c.G > c.B * 1.2;
     }
+    public static SwtorTextSample Text(string path, Rectangle region, bool gold) {
+        using (var image = new Bitmap(path)) {
+            double sx = image.Width / 1500.0, sy = image.Height / 745.0;
+            int left = (int)Math.Round(region.Left * sx), top = (int)Math.Round(region.Top * sy);
+            int right = (int)Math.Round(region.Right * sx), bottom = (int)Math.Round(region.Bottom * sy);
+            Color background = image.GetPixel(Math.Max(0, left - 1), top);
+            Color foreground = gold ? Color.FromArgb(233, 189, 84) : Color.FromArgb(212, 209, 203);
+            double dr = foreground.R - background.R, dg = foreground.G - background.G;
+            double db = foreground.B - background.B, norm = dr * dr + dg * dg + db * db;
+            var sample = new SwtorTextSample { FirstPhysicalRow = -1, LastPhysicalRow = -1 };
+            // Measure the first actual line, so wrapping cannot disguise tiny letters
+            // by increasing the total name bounding box. Keep antialias coverage and
+            // dense strokes separate; raw bright-pixel counts favor larger DPI.
+            for (int y = top; y < bottom; y++) {
+                int ink = 0, dense = 0;
+                for (int x = left; x < right; x++) {
+                    Color c = image.GetPixel(x, y);
+                    if (gold && c.G - background.G > c.R - background.R) continue;
+                    double coverage = ((c.R - background.R) * dr + (c.G - background.G) * dg +
+                        (c.B - background.B) * db) / norm;
+                    if (coverage >= 0.20) ink++;
+                    if (coverage >= 0.75) dense++;
+                }
+                if (ink == 0) {
+                    if (sample.FirstPhysicalRow >= 0) break;
+                    continue;
+                }
+                if (sample.FirstPhysicalRow < 0) sample.FirstPhysicalRow = y;
+                sample.LastPhysicalRow = y;
+                sample.InkPixels += ink; sample.DensePixels += dense;
+            }
+            sample.FirstLineHeight = sample.InkPixels == 0 ? 0 :
+                (sample.LastPhysicalRow - sample.FirstPhysicalRow + 1) / sy;
+            sample.DenseFraction = sample.InkPixels == 0 ? 0 : sample.DensePixels / (double)sample.InkPixels;
+            return sample;
+        }
+    }
     public static SwtorInkBounds Ink(string path, Rectangle logicalRegion, bool gold) {
         using (var image = new Bitmap(path)) {
             double sx = image.Width / 1500.0, sy = image.Height / 745.0;
@@ -186,7 +215,7 @@ public static class SwtorVisualProbe {
             if (count == 0) throw new Exception("No colored ink in expected screenshot region");
             return new SwtorInkBounds {
                 Left = minX / sx, Top = minY / sy, Right = maxX / sx,
-                Bottom = maxY / sy, PixelCount = count
+                Bottom = maxY / sy, PhysicalCenterY = (minY + maxY) / 2.0, PixelCount = count
             };
         }
     }
@@ -230,6 +259,43 @@ public static class SwtorVisualProbe {
 }
 '@
 
+function Measure-TextReadability([string]$Path) {
+    $mastery = [SwtorVisualProbe]::Text($Path, [Drawing.Rectangle]::new(350, 295, 140, 25), $false)
+    $name = [SwtorVisualProbe]::Text($Path, [Drawing.Rectangle]::new(62, 255, 207, 32), $true)
+    $qualityFilter = [SwtorVisualProbe]::Text($Path, [Drawing.Rectangle]::new(98, 196, 80, 23), $false)
+    $vendorRole = [SwtorVisualProbe]::Text($Path, [Drawing.Rectangle]::new(74, 62, 120, 21), $true)
+    # Intelligence Agent's Breastplate wraps in the third shop row.
+    $thirdRow = [Drawing.Rectangle]::new(61, 382, 207, 63)
+    $wrapped = [SwtorVisualProbe]::Ink($Path, $thirdRow, $true)
+    $price = [SwtorVisualProbe]::Ink($Path, $thirdRow, $false)
+    $image = [Drawing.Bitmap]::new($Path)
+    try { $scale = $image.Height / 745.0 } finally { $image.Dispose() }
+    # A 15px font must produce readable letters, rather than only a larger
+    # layout box. Half a device pixel permits fractional-scale rounding.
+    $checks = [ordered]@{
+        mastery_visible_letter_height = $mastery.FirstLineHeight + 0.5 / $scale -ge 13
+        shop_name_visible_letter_height = $name.FirstLineHeight + 0.5 / $scale -ge 14
+        shop_filter_visible_letter_height = $qualityFilter.FirstLineHeight + 0.5 / $scale -ge 11
+        vendor_role_visible_letter_height = $vendorRole.FirstLineHeight + 0.5 / $scale -ge 12
+        text_has_dense_strokes = [Math]::Min($mastery.DenseFraction, $name.DenseFraction) -ge (0.43 * [Math]::Min(1.0, $scale))
+        wrapped_name_fits_above_price = $wrapped.Bottom - $wrapped.Top -gt 24 -and $wrapped.Bottom -lt $price.Top
+    }
+    return [pscustomobject]@{ checks=$checks; mastery=$mastery; first_gold_item_name=$name; quality_filter=$qualityFilter; vendor_role=$vendorRole }
+}
+
+if ($ScreenshotPath) {
+    $ScreenshotPath = (Resolve-Path -LiteralPath $ScreenshotPath).Path
+    $text = Measure-TextReadability $ScreenshotPath
+    $passed = @($text.checks.Values | Where-Object { -not $_ }).Count -eq 0
+    $result = [ordered]@{ passed=$passed; screenshot=$ScreenshotPath; text_readability=$text }
+    $outputFullPath = [IO.Path]::GetFullPath($OutputPath)
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($outputFullPath))
+    [IO.File]::WriteAllText($outputFullPath, (ConvertTo-Json -Depth 7 $result))
+    $result | ConvertTo-Json -Depth 7
+    if (-not $passed -and -not $ReportOnly) { throw 'Visible text readability regression; inspect saved JSON.' }
+    return
+}
+
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('swtor-native-measure-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($directory)
 $outputFullPath = [IO.Path]::GetFullPath($OutputPath)
@@ -249,7 +315,7 @@ try {
     $window = $process.MainWindowHandle
     if ($window -eq [IntPtr]::Zero) { throw 'Launched app has no native window.' }
     [void][SwtorMeasureWindow]::ShowWindow($window, 9)
-    [SwtorVisualProbe]::Activate($window)
+    [SwtorMeasureWindow]::Activate($window)
     Start-Sleep -Milliseconds 500
     $client = New-Object 'SwtorMeasureWindow+Rect'
     $null = [SwtorMeasureWindow]::GetClientRect($window, [ref]$client)
@@ -261,6 +327,7 @@ try {
         @{ Name='filter'; X=52; Y=207; Clickable=$true },
         @{ Name='shop'; X=140; Y=280; Clickable=$true },
         @{ Name='ordinary-return'; X=700; Y=240; Clickable=$false },
+        @{ Name='inventory-help'; X=1299; Y=670; Clickable=$true },
         @{ Name='empty-bag'; X=1133; Y=127; Clickable=$false },
         @{ Name='scrollbar'; X=282; Y=269; Clickable=$true },
         @{ Name='occupied-bag'; X=1133; Y=127; Clickable=$true; Action='buy' },
@@ -291,7 +358,7 @@ try {
             throw 'Pointer target is outside our unobscured client; input stopped.'
         }
         $asset = if ($target.Clickable) { 'pointer.png' } else { 'cursor.png' }
-        $expectedPath = Join-Path $PSScriptRoot "../../src/assets/$asset"
+        $expectedPath = Join-Path $PSScriptRoot "../assets/$asset"
         $expectedSize = [int][Math]::Round(32 * $ScaleFactor)
         $failureImage = "$imageBase-$($target.Name)-failed-cursor.png"
         $cursor = [SwtorVisualProbe]::Cursor($expectedPath, $expectedSize, $failureImage)
@@ -305,14 +372,17 @@ try {
             Passed = $cursor.MatchesSource -and $cursor.Visible -and
                 $cursor.HotspotX -eq $expectedX -and $cursor.HotspotY -eq $expectedY
         }
-        if ($target.Name -in @('ordinary', 'filter', 'shop')) {
+        if ($target.Name -in @('ordinary', 'filter', 'shop', 'inventory-help', 'empty-bag', 'occupied-bag')) {
             Save-SmokeScreenshot $process ('-' + $target.Name)
         }
     }
     $overview = "$imageBase-ordinary.png"
     $filterImage = "$imageBase-filter.png"
     $shopImage = "$imageBase-shop.png"
-    $shopCurrency = [SwtorVisualProbe]::Currency($overview, [Drawing.Rectangle]::new(61, 282, 200, 30))
+    $helpImage = "$imageBase-inventory-help.png"
+    $afterHelp = "$imageBase-empty-bag.png"
+    $lowerBag = [Drawing.Rectangle]::new(1120, 480, 356, 128)
+    $shopCurrency = [SwtorVisualProbe]::Currency($overview, [Drawing.Rectangle]::new(61, 282, 207, 33))
     $balanceCurrency = [SwtorVisualProbe]::Currency($overview, [Drawing.Rectangle]::new(1110, 627, 378, 30))
     $tooltipCurrency = $null
     try {
@@ -322,19 +392,28 @@ try {
         $tooltipCurrency = [SwtorVisualProbe]::Currency($shopImage, [Drawing.Rectangle]::new(303, 302, 312, 433))
     } catch { if (-not $ReportOnly) { throw } }
     $nameInk = [SwtorVisualProbe]::Ink($overview, [Drawing.Rectangle]::new(61, 255, 207, 32), $true)
+    $textReadability = Measure-TextReadability $overview
+    $purchaseNotice = [SwtorVisualProbe]::Text("$imageBase-occupied-bag.png", [Drawing.Rectangle]::new(335, 697, 720, 25), $true)
     $filterHover = [SwtorVisualProbe]::Difference($overview, $filterImage, [Drawing.Rectangle]::new(15, 192, 74, 31))
-    $shopHover = [SwtorVisualProbe]::Difference($overview, $shopImage, [Drawing.Rectangle]::new(15, 254, 260, 52))
+    $shopHover = [SwtorVisualProbe]::Difference($overview, $shopImage, [Drawing.Rectangle]::new(15, 254, 260, 64))
     $checks = [ordered]@{
+        purchase_notice_visible_letter_height = $purchaseNotice.FirstLineHeight + 0.5 / $ScaleFactor -ge 13
         cursor_samples = @($samples | Where-Object { -not $_.Passed }).Count -eq 0
         ordinary_restored = $samples[0].Cursor.BitmapSha256 -eq $samples[3].Cursor.BitmapSha256
         cursor_bitmaps_distinct = $samples[0].Cursor.BitmapSha256 -ne $samples[1].Cursor.BitmapSha256
         filter_and_shop_hover_visible = $filterHover -gt 1 -and $shopHover -gt 1
+        inventory_help_appears_above_balance = [SwtorVisualProbe]::Difference($overview, $helpImage, $lowerBag) -gt 1
+        inventory_help_closes_on_leave = [SwtorVisualProbe]::Difference($overview, $afterHelp, $lowerBag) -eq 0
+        inventory_help_leaves_controls_visible =
+            [SwtorVisualProbe]::Difference($overview, $helpImage, [Drawing.Rectangle]::new(1110, 629, 378, 26)) -eq 0 -and
+            [SwtorVisualProbe]::Difference($overview, $helpImage, [Drawing.Rectangle]::new(1145, 689, 304, 32)) -eq 0
         currency_centers_within_one_physical_pixel =
-            [Math]::Abs($shopCurrency.CenterDeltaY) * $client.bottom / 745 -le 1 -and
-            [Math]::Abs($balanceCurrency.CenterDeltaY) * $client.bottom / 745 -le 1
+            [Math]::Abs($shopCurrency.CenterDeltaPixels) -le 1 -and
+            [Math]::Abs($balanceCurrency.CenterDeltaPixels) -le 1
         tooltip_currency_present_and_aligned = $null -ne $tooltipCurrency -and
-            [Math]::Abs($tooltipCurrency.CenterDeltaY) * $client.bottom / 745 -le 1
+            [Math]::Abs($tooltipCurrency.CenterDeltaPixels) -le 1
     }
+    foreach ($entry in $textReadability.checks.GetEnumerator()) { $checks[$entry.Key] = $entry.Value }
     $passed = @($checks.Values | Where-Object { -not $_ }).Count -eq 0
     $result = [ordered]@{
         passed = $passed; checks = $checks
@@ -344,11 +423,13 @@ try {
         cursor_samples = $samples
         currency = @{ shop=$shopCurrency; balance=$balanceCurrency; tooltip=$tooltipCurrency }
         first_gold_item_name_ink = $nameInk
+        purchase_notice = $purchaseNotice
+        text_readability = $textReadability
         hover_region_mean_rgb_change = @{ filter=$filterHover; shop=$shopHover }
-        screenshots = @{ overview=$overview; shop_tooltip=$shopImage }
+        screenshots = @{ overview=$overview; shop_tooltip=$shopImage; inventory_help=$helpImage }
     }
     [IO.File]::WriteAllText($outputFullPath, (ConvertTo-Json -Depth 7 $result))
-    if ($passed) { Remove-Item -LiteralPath $filterImage }
+    if ($passed) { Remove-Item -LiteralPath $filterImage,$afterHelp }
     [pscustomobject]@{ passed=$passed; checks=$checks; result_path=$outputFullPath } | ConvertTo-Json -Depth 3
     if (-not $passed -and -not $ReportOnly) { throw 'Windows visual regression failed; inspect saved JSON and images.' }
 } finally {

@@ -1,0 +1,36 @@
+import { BrowserBoldText, ReadingText } from "typography.slint";
+import { GameTouchArea } from "cursors.slint";
+
+component HelpLine inherits ReadingText {
+    font-size: 15px;
+    color: #d4d1cb;
+    wrap: word-wrap;
+}
+
+export component InventoryHelp inherits Rectangle {
+    background: transparent;
+    label := BrowserBoldText {
+        x: (parent.width - self.width) / 2; width: self.preferred-width; height: parent.height;
+        text: "Помощь"; font-size: 17px; vertical-alignment: center;
+        color: trigger.has-hover ? #8fd8ed : #d4d1cb;
+    }
+    trigger := GameTouchArea {
+        x: label.x - 6px; width: label.width + 12px; height: parent.height;
+    }
+
+    if trigger.has-hover: Rectangle {
+        width: root.width; height: content.preferred-height;
+        y: -self.height - 28px;
+        background: #050e15f5; border-color: #64b9d5; border-width: 1px; border-radius: 5px;
+        content := VerticalLayout {
+            padding: 14px; spacing: 7px;
+            BrowserBoldText { text: "Предметы"; color: #d4d1cb; }
+            HelpLine { text: "ПКМ в магазине — купить предмет, в сумке — надеть, на персонаже — снять."; }
+            HelpLine { text: "Ctrl + ЛКМ по предмету открывает редактор. Чтобы установить модификацию, нажми ПКМ по ней в сумке. Чтобы извлечь её, нажми ПКМ по занятому гнезду."; }
+            HelpLine { text: "Alt + ЛКМ по предмету в сумке — удалить с подтверждением."; }
+            HelpLine { text: "Перетащи предмет в свободную ячейку, чтобы переместить его."; }
+            BrowserBoldText { text: "Сохранение готового билда"; color: #d4d1cb; }
+            HelpLine { text: "Нажми «Сохранить билд» и введи имя. Открыть сборку можно в разделе «Сохранённые билды»."; }
+        }
+    }
+}

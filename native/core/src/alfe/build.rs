@@ -1,0 +1,722 @@
+use super::*;
+use crate::{Catalog, Character, Item, RawStats, Stats, EQUIPMENT_SLOTS};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuildRequest {
+    pub discipline: String,
+    #[serde(default)]
+    pub slots: Option<Vec<usize>>,
+    #[serde(default)]
+    pub augments: Augments,
+    /// Explicit item rating is strict; None uses category maxima up to the data default.
+    #[serde(default)]
+    pub rating: Option<u32>,
+    #[serde(default)]
+    pub guild: Option<GuildBonus>,
+    #[serde(default)]
+    pub stim: Option<Stim>,
+    #[serde(default)]
+    pub accuracy_goal: Option<AccuracyGoal>,
+    #[serde(default)]
+    pub alacrity_goal: Option<i64>,
+    #[serde(default)]
+    pub gcd: Option<GcdTarget>,
+    #[serde(default)]
+    pub shield_goal: Option<i64>,
+    /// Explicit shell catalog indexes, keyed by destination equipment slot.
+    #[serde(default)]
+    pub modular: BTreeMap<usize, usize>,
+}
+impl BuildRequest {
+    pub fn for_discipline(discipline: &str) -> Self {
+        Self {
+            discipline: discipline.into(),
+            slots: None,
+            augments: Augments::Lowest,
+            rating: None,
+            guild: None,
+            stim: None,
+            accuracy_goal: None,
+            alacrity_goal: None,
+            gcd: None,
+            shield_goal: None,
+            modular: BTreeMap::new(),
+        }
+    }
+}
+#[derive(Clone)]
+struct Step {
+    slot: usize,
+    parent: bool,
+    options: Vec<usize>,
+}
+#[derive(Clone)]
+struct State {
+    raw: RawStats,
+    cost: u64,
+    preference: usize,
+    choices: Vec<usize>,
+}
+
+fn role_item(item: &Item, role: Role) -> bool {
+    let s = item.stats;
+    match role {
+        Role::Tank => s.accuracy == 0 && s.alacrity == 0 && s.critical == 0,
+        Role::Healer => s.defense == 0 && s.shield == 0 && s.absorb == 0 && s.accuracy == 0,
+        Role::Damage => s.defense == 0 && s.shield == 0 && s.absorb == 0,
+    }
+}
+// Accuracy is limited to these gear/enhancement destinations. Augments may
+// supply it everywhere except the helmet, whose entire assembly stays at zero.
+fn slot_item(item: &Item, slot: usize, role: Role) -> bool {
+    role != Role::Damage
+        || item.stats.accuracy == 0
+        || (slot != 0 && (item.category == "augment" || [2, 3, 4, 6, 9].contains(&slot)))
+}
+fn ranked(
+    catalog: &Catalog,
+    mut candidates: Vec<usize>,
+    strict: Option<u32>,
+    target: u32,
+) -> Result<Vec<usize>, String> {
+    let rating = if let Some(rating) = strict {
+        rating
+    } else {
+        candidates
+            .iter()
+            .map(|i| catalog.items[*i].rating)
+            .filter(|r| *r <= target)
+            .max()
+            .ok_or("No compatible item at or below target rating")?
+    };
+    candidates.retain(|i| catalog.items[*i].rating == rating);
+    if candidates.is_empty() {
+        Err(format!("No compatible item at requested rating {rating}"))
+    } else {
+        Ok(candidates)
+    }
+}
+fn steps(
+    catalog: &Catalog,
+    request: &BuildRequest,
+    profile: &Discipline,
+    defaults: &BuildDefaults,
+) -> Result<Vec<Step>, String> {
+    let slots = request.slots.clone().unwrap_or_else(|| (0..14).collect());
+    if slots.is_empty()
+        || slots.iter().any(|s| *s >= 14)
+        || slots.iter().copied().collect::<HashSet<_>>().len() != slots.len()
+    {
+        return Err("Slots must contain distinct equipment destinations (0–13)".into());
+    }
+    if request.modular.keys().any(|s| !slots.contains(s)) {
+        return Err("A requested shell is outside the selected slots".into());
+    }
+    let implant_map = implants();
+    let mut result = vec![];
+    for slot in slots {
+        let category = EQUIPMENT_SLOTS[slot];
+        let mut candidates;
+        if let Some(index) = request.modular.get(&slot) {
+            let item = catalog.items.get(*index).ok_or("Unknown shell")?;
+            if item.category != category
+                || !item.components.iter().any(|c| c != "augment")
+                || !slot_item(item, slot, profile.role)
+            {
+                return Err("Requested shell is incompatible with slot".into());
+            }
+            candidates = vec![*index];
+        } else {
+            candidates = catalog
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.category == category && item.rating > 0)
+                .filter(|(_, item)| slot_item(item, slot, profile.role))
+                .filter(|(_, item)| {
+                    if category == "implant" {
+                        let name = &profile.implants[slot - 10];
+                        let stat = implant_map
+                            .iter()
+                            .find(|i| &i.name == name)
+                            .map(|i| i.stat.as_str());
+                        match stat {
+                            Some("critical") => item.stats.critical > 0,
+                            Some("alacrity") => item.stats.alacrity > 0,
+                            Some("shield") => item.stats.shield > 0,
+                            Some("absorb") => item.stats.absorb > 0,
+                            _ => false,
+                        }
+                    } else if category == "relic" {
+                        if profile.role == Role::Tank {
+                            item.name.ends_with("Shield Matrix") || item.name.ends_with("Avoidance")
+                        } else {
+                            item.name.ends_with(if slot == 12 {
+                                "Focused Retribution"
+                            } else {
+                                "Serendipitous Assault"
+                            })
+                        }
+                    } else {
+                        role_item(item, profile.role)
+                            && (category == "ear"
+                                // DPS armor can come from any compatible line. Weapons are class-specific.
+                                || (profile.role == Role::Damage && slot <= 6)
+                                || profile.keywords.iter().any(|k| item.name.contains(k)))
+                    }
+                })
+                .map(|(i, _)| i)
+                .collect();
+            candidates = ranked(catalog, candidates, request.rating, defaults.target_rating)
+                .map_err(|e| format!("{category}: {e}"))?;
+        }
+        let components = &catalog.items[candidates[0]].components;
+        if candidates
+            .iter()
+            .any(|i| catalog.items[*i].components != *components)
+        {
+            return Err(
+                "Select an explicit shell when candidates have different socket layouts".into(),
+            );
+        }
+        result.push(Step {
+            slot,
+            parent: true,
+            options: candidates.clone(),
+        });
+        for component in components {
+            if component == "augment" && request.augments == Augments::None {
+                continue;
+            }
+            let options: Vec<_> = catalog
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| {
+                    item.category == *component
+                        && role_item(item, profile.role)
+                        && slot_item(item, slot, profile.role)
+                })
+                .map(|(i, _)| i)
+                .collect();
+            let (strict, target) = if component == "augment" {
+                let min = catalog
+                    .items
+                    .iter()
+                    .filter(|i| i.category == "augment")
+                    .map(|i| i.rating)
+                    .min()
+                    .ok_or("No augments in catalog")?;
+                (
+                    Some(match request.augments {
+                        Augments::Rating(r) => r,
+                        _ => min,
+                    }),
+                    defaults.target_rating,
+                )
+            } else {
+                (request.rating, defaults.target_rating)
+            };
+            let options = ranked(catalog, options, strict, target)
+                .map_err(|e| format!("{component}: {e}"))?;
+            result.push(Step {
+                slot,
+                parent: false,
+                options,
+            });
+        }
+    }
+    Ok(result)
+}
+// Secondary objective is lexicographic: remaining role stats, then general stats,
+// class keyword preference and price. All primary target contributions are in the DP key.
+fn secondary(
+    state: &State,
+    role: Role,
+) -> (
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    std::cmp::Reverse<usize>,
+    std::cmp::Reverse<u64>,
+) {
+    let s = state.raw;
+    (
+        if role == Role::Tank {
+            s.absorb
+        } else {
+            s.critical
+        },
+        if role == Role::Tank {
+            s.defense
+        } else {
+            s.power
+        },
+        s.mastery,
+        s.endurance,
+        s.ft_power,
+        std::cmp::Reverse(state.preference),
+        std::cmp::Reverse(state.cost),
+    )
+}
+/// Every component is minimized lexicographically. Reachable intervals use the
+/// same key, so pruning cannot trade a missed floor for a smaller rating excess.
+#[derive(Clone, Copy, Debug)]
+struct Score([f64; 7]);
+impl PartialEq for Score {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+impl Eq for Score {}
+impl PartialOrd for Score {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Score {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0
+            .iter()
+            .zip(other.0)
+            .map(|(a, b)| a.total_cmp(&b))
+            .find(|ordering| !ordering.is_eq())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }
+}
+fn interval_distance(target: i64, low: i128, high: i128) -> f64 {
+    (low - i128::from(target))
+        .max(i128::from(target) - high)
+        .max(0) as f64
+}
+fn score_interval(
+    accuracy: (f64, f64),
+    alacrity: (i128, i128),
+    shield: (i128, i128),
+    role: Role,
+    requirements: &Requirements,
+) -> Score {
+    let (a_low, a_high) = accuracy;
+    let l_low = (alacrity.0 - i128::from(requirements.alacrity)) as f64;
+    let l_high = (alacrity.1 - i128::from(requirements.alacrity)) as f64;
+    let shield_distance = interval_distance(requirements.shield, shield.0, shield.1);
+    if role == Role::Damage {
+        Score([
+            u8::from(a_high < 0.0 || l_high < 0.0) as f64,
+            u8::from(a_high < 0.0) as f64,
+            (-a_high).max(0.0),
+            (-l_high).max(0.0),
+            a_low.max(0.0),
+            l_low.max(0.0),
+            shield_distance,
+        ])
+    } else {
+        // Healers and explicit tank alacrity targets are floors too; retain the
+        // existing accuracy/shield distance objective and all secondary ties.
+        Score([
+            u8::from(l_high < 0.0) as f64,
+            (-l_high).max(0.0),
+            a_low.max(-a_high).max(0.0) + l_low.max(0.0) + shield_distance,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ])
+    }
+}
+fn stim_options(role: Role, requested: Option<Stim>) -> Vec<Stim> {
+    match (role, requested) {
+        (_, Some(s)) => vec![s],
+        (Role::Healer, _) => vec![Stim::Versatile],
+        (Role::Tank, _) => vec![Stim::Fortitude],
+        _ => vec![Stim::Versatile, Stim::Proficient],
+    }
+}
+fn stim_buffs(buffs: &crate::Buffs, stim: Stim) -> crate::Buffs {
+    let mut b = buffs.clone();
+    b.stim_mastery = stim == Stim::Versatile;
+    b.stim_accuracy = stim == Stim::Proficient;
+    b.stim_endurance = stim == Stim::Fortitude;
+    b
+}
+fn evaluate(
+    raw: RawStats,
+    buffs: &crate::Buffs,
+    role: Role,
+    goal: AccuracyGoal,
+    request: &BuildRequest,
+    requirements: &Requirements,
+) -> (Score, Stim) {
+    let mut best = None;
+    for stim in stim_options(role, request.stim) {
+        let stats = Stats::calculate(raw, &stim_buffs(buffs, stim));
+        let accuracy = goal.signed_difference(&stats);
+        let score = score_interval(
+            (accuracy, accuracy),
+            (raw.alacrity.into(), raw.alacrity.into()),
+            (raw.shield.into(), raw.shield.into()),
+            role,
+            requirements,
+        );
+        if best.as_ref().is_none_or(|(old, _)| score < *old) {
+            best = Some((score, stim));
+        }
+    }
+    best.unwrap()
+}
+fn lower_bound(
+    raw: RawStats,
+    remaining: ([i128; 3], [i128; 3]),
+    buffs: &crate::Buffs,
+    role: Role,
+    goal: AccuracyGoal,
+    request: &BuildRequest,
+    requirements: &Requirements,
+) -> Score {
+    let (lo, hi) = remaining;
+    let accuracy_difference = |value: i128, stim| {
+        // Rating targets need no percentage calculation, preserving exact units.
+        if let AccuracyGoal::Rating(target) = goal {
+            return (value + if stim == Stim::Proficient { 264 } else { 0 } - i128::from(target))
+                as f64;
+        }
+        let raw = RawStats {
+            accuracy: value.clamp(i128::from(i64::MIN) + 264, i128::from(i64::MAX) - 264) as i64,
+            ..RawStats::default()
+        };
+        goal.signed_difference(&Stats::calculate(raw, &stim_buffs(buffs, stim)))
+    };
+    stim_options(role, request.stim)
+        .into_iter()
+        .map(|stim| {
+            score_interval(
+                (
+                    accuracy_difference(i128::from(raw.accuracy) + lo[0], stim),
+                    accuracy_difference(i128::from(raw.accuracy) + hi[0], stim),
+                ),
+                (
+                    i128::from(raw.alacrity) + lo[1],
+                    i128::from(raw.alacrity) + hi[1],
+                ),
+                (
+                    i128::from(raw.shield) + lo[2],
+                    i128::from(raw.shield) + hi[2],
+                ),
+                role,
+                requirements,
+            )
+        })
+        .min()
+        .unwrap()
+}
+fn add_stats(raw: RawStats, item: RawStats) -> Result<RawStats, String> {
+    macro_rules! sum { ($($field:ident),*) => { Ok(RawStats {
+        $($field: raw.$field.checked_add(item.$field).ok_or("Stat overflow")?,)*
+    }) }; }
+    sum!(mastery, endurance, power, ft_power, accuracy, alacrity, critical, shield, absorb, defense)
+}
+
+/// Redistribute the selected augments without changing any aggregate stat or
+/// price. An exact assignment maximizes matching tertiary stats, respecting the
+/// helmet restriction even for modular shells.
+fn arrange_augments(
+    catalog: &Catalog,
+    steps: &[Step],
+    choices: &mut [usize],
+    role: Role,
+) -> Result<(), String> {
+    let mut positions = steps
+        .iter()
+        .enumerate()
+        .filter(|(n, step)| !step.parent && catalog.items[choices[*n]].category == "augment")
+        .map(|(n, step)| (step.slot, n))
+        .collect::<Vec<_>>();
+    positions.sort_unstable();
+    if positions.len() < 2 {
+        return Ok(());
+    }
+    if positions.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err("An equipment item can have only one augment socket".into());
+    }
+    let mut parents = [RawStats::default(); 14];
+    for (step, index) in steps.iter().zip(choices.iter()) {
+        if catalog.items[*index].category != "augment" {
+            parents[step.slot] = add_stats(parents[step.slot], catalog.items[*index].stats)?;
+        }
+    }
+    let matches = |parent: RawStats, augment: RawStats| {
+        [
+            (parent.accuracy, augment.accuracy),
+            (parent.alacrity, augment.alacrity),
+            (parent.critical, augment.critical),
+            (parent.shield, augment.shield),
+            (parent.absorb, augment.absorb),
+            (parent.defense, augment.defense),
+        ]
+        .into_iter()
+        .any(|(a, b)| a > 0 && b > 0)
+    };
+    let mut augments = positions
+        .iter()
+        .map(|(_, n)| choices[*n])
+        .collect::<Vec<_>>();
+    augments.sort_unstable();
+    // At most fourteen augment sockets in the equipment layout. Store the
+    // best next choice for each subset, so no search path needs to be cloned.
+    let full = (1usize << positions.len()) - 1;
+    let mut assignments: Vec<Option<(usize, usize)>> = vec![None; full + 1];
+    assignments[full] = Some((0, 0));
+    for mask in (0..full).rev() {
+        let (slot, _) = positions[mask.count_ones() as usize];
+        for (n, index) in augments.iter().enumerate() {
+            if mask & (1 << n) != 0 || !slot_item(&catalog.items[*index], slot, role) {
+                continue;
+            }
+            let Some((rest, _)) = assignments[mask | (1 << n)] else {
+                continue;
+            };
+            let score = rest + usize::from(matches(parents[slot], catalog.items[*index].stats));
+            // Sorted item indexes make equal-scoring assignments reproducible.
+            if assignments[mask].is_none_or(|(old_score, _)| score > old_score) {
+                assignments[mask] = Some((score, n));
+            }
+        }
+    }
+    let mut mask = 0;
+    for (_, step) in positions {
+        let (_, n) = assignments[mask].ok_or("No compatible augment assignment")?;
+        choices[step] = augments[n];
+        mask |= 1 << n;
+    }
+    Ok(())
+}
+
+pub fn assemble(catalog: &Catalog, request: &BuildRequest) -> Result<Character, String> {
+    assemble_with_defaults(catalog, request, &build_defaults())
+}
+/// Injectable defaults permit future catalog tiers without changing solver logic.
+pub fn assemble_with_defaults(
+    catalog: &Catalog,
+    request: &BuildRequest,
+    defaults: &BuildDefaults,
+) -> Result<Character, String> {
+    let mut profile = resolve_discipline(&request.discipline)?;
+    profile.stats_requirement.alacrity =
+        request.alacrity_target(&profile, request.guild.unwrap_or(defaults.guild))?;
+    if let Some(value) = request.shield_goal {
+        if !(0..=1_000_000).contains(&value) {
+            return Err("Invalid stat target".into());
+        }
+        profile.stats_requirement.shield = value;
+    }
+    if let Some(goal) = request.accuracy_goal {
+        goal.validate()?;
+    }
+    let goal = request.accuracy_target(&profile);
+    goal.validate()?;
+    let mut fresh = Character::default();
+    apply_profile(
+        &mut fresh,
+        catalog,
+        &profile,
+        Some(request.guild.unwrap_or(defaults.guild)),
+        request.stim,
+        Some(goal),
+    )?;
+    let steps = steps(catalog, request, &profile, defaults)?;
+    let initial = State {
+        raw: fresh.base,
+        cost: 0,
+        preference: 0,
+        choices: vec![],
+    };
+    let mut seed = initial.clone();
+    let mut seed_affordable = true;
+    for step in &steps {
+        let item = &catalog.items[step.options[0]];
+        let Some(cost) = seed
+            .cost
+            .checked_add(item.price)
+            .filter(|cost| *cost <= fresh.balance)
+        else {
+            seed_affordable = false;
+            break;
+        };
+        seed.raw = add_stats(seed.raw, item.stats)?;
+        seed.cost = cost;
+    }
+    let upper = if seed_affordable {
+        Some(
+            evaluate(
+                seed.raw,
+                &fresh.buffs,
+                profile.role,
+                goal,
+                request,
+                &profile.stats_requirement,
+            )
+            .0,
+        )
+    } else {
+        None
+    };
+    // Reachable intervals give a safe lower bound; no beam width or search truncation.
+    let mut remaining = vec![([0i128; 3], [0i128; 3]); steps.len() + 1];
+    for n in (0..steps.len()).rev() {
+        let mut lo = [i128::MAX; 3];
+        let mut hi = [i128::MIN; 3];
+        for index in &steps[n].options {
+            let s = catalog.items[*index].stats;
+            for (k, v) in [s.accuracy, s.alacrity, s.shield].into_iter().enumerate() {
+                lo[k] = lo[k].min(i128::from(v));
+                hi[k] = hi[k].max(i128::from(v));
+            }
+        }
+        for k in 0..3 {
+            lo[k] += remaining[n + 1].0[k];
+            hi[k] += remaining[n + 1].1[k];
+        }
+        remaining[n] = (lo, hi);
+    }
+    let mut states = vec![initial];
+    for (n, step) in steps.iter().enumerate() {
+        let mut next: HashMap<(i64, i64, i64, u64), State> = HashMap::new();
+        for previous in states {
+            for index in &step.options {
+                let item = &catalog.items[*index];
+                let Some(cost) = previous
+                    .cost
+                    .checked_add(item.price)
+                    .filter(|c| *c <= fresh.balance)
+                else {
+                    continue;
+                };
+                let raw = add_stats(previous.raw, item.stats)?;
+                if upper.is_some_and(|upper| {
+                    lower_bound(
+                        raw,
+                        remaining[n + 1],
+                        &fresh.buffs,
+                        profile.role,
+                        goal,
+                        request,
+                        &profile.stats_requirement,
+                    ) > upper
+                }) {
+                    continue;
+                }
+                let preference = previous.preference
+                    + profile
+                        .keywords
+                        .iter()
+                        .position(|k| item.name.contains(k))
+                        .unwrap_or(profile.keywords.len());
+                let mut candidate = State {
+                    raw,
+                    cost,
+                    preference,
+                    choices: vec![],
+                };
+                let key = (raw.accuracy, raw.alacrity, raw.shield, cost);
+                if next.get(&key).is_some_and(|old| {
+                    secondary(old, profile.role) >= secondary(&candidate, profile.role)
+                }) {
+                    continue;
+                }
+                candidate.choices = previous.choices.clone();
+                candidate.choices.push(*index);
+                next.insert(key, candidate);
+            }
+        }
+        states = next.into_values().collect();
+        // Stable tie order also makes repeated requests reproducible.
+        states.sort_by(|a, b| a.choices.cmp(&b.choices));
+        if states.is_empty() {
+            return Err("No affordable compatible build".into());
+        }
+    }
+    let mut best = states
+        .into_iter()
+        .min_by(|a, b| {
+            let sa = evaluate(
+                a.raw,
+                &fresh.buffs,
+                profile.role,
+                goal,
+                request,
+                &profile.stats_requirement,
+            )
+            .0;
+            let sb = evaluate(
+                b.raw,
+                &fresh.buffs,
+                profile.role,
+                goal,
+                request,
+                &profile.stats_requirement,
+            )
+            .0;
+            sa.cmp(&sb)
+                .then_with(|| secondary(b, profile.role).cmp(&secondary(a, profile.role)))
+                .then_with(|| a.choices.cmp(&b.choices))
+        })
+        .ok_or("No compatible build")?;
+    let chosen_stim = evaluate(
+        best.raw,
+        &fresh.buffs,
+        profile.role,
+        goal,
+        request,
+        &profile.stats_requirement,
+    )
+    .1;
+    if request.is_full_build() {
+        let stats = Stats::calculate(best.raw, &stim_buffs(&fresh.buffs, chosen_stim));
+        if profile.role == Role::Damage && goal.signed_difference(&stats) < 0.0 {
+            let values = match goal {
+                AccuracyGoal::Rating(target) => format!("{} / {target}", stats.buffed_accuracy),
+                AccuracyGoal::Percent(target) => {
+                    format!("{:.3}% / {target:.3}%", stats.accuracy_white_percent)
+                }
+            };
+            return Err(format!("Requested accuracy floor is unreachable with a complete compatible build ({values})"));
+        }
+        if best.raw.alacrity < profile.stats_requirement.alacrity {
+            return Err(format!(
+                "Requested alacrity floor is unreachable with a complete compatible build ({} / {})",
+                best.raw.alacrity, profile.stats_requirement.alacrity
+            ));
+        }
+    }
+    arrange_augments(catalog, &steps, &mut best.choices, profile.role)?;
+    for (step, index) in steps.iter().zip(best.choices) {
+        let bag = fresh.buy(catalog, index).map_err(|e| e.to_string())?;
+        if step.parent {
+            let equipped = fresh.equip(catalog, bag).map_err(|e| e.to_string())?;
+            // Duplicate categories can target their second destination alone.
+            if equipped != step.slot {
+                fresh.equipment.swap(equipped, step.slot);
+            }
+        } else {
+            let parent = fresh.equipment[step.slot].ok_or("Missing shell")?;
+            let modification = fresh.inventory[bag].ok_or("Missing purchased module")?;
+            fresh
+                .install_modification(catalog, parent, bag, modification)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    apply_profile(
+        &mut fresh,
+        catalog,
+        &profile,
+        Some(request.guild.unwrap_or(defaults.guild)),
+        Some(chosen_stim),
+        Some(goal),
+    )?;
+    Ok(fresh)
+}

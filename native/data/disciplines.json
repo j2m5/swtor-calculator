@@ -1,0 +1,489 @@
+[
+  {
+    "name": "Immortal/Defense",
+    "passive": "accuracy",
+    "boundToClass": "Juggernaut/Guardian",
+    "role": "tank",
+    "statsRequirement": {
+      "shield": 5000,
+      "accuracy": 0,
+      "alacrity": 0
+    },
+    "keywords": [
+      "Bulwark",
+      "Duelist"
+    ],
+    "implants": [
+      "Retaliator Package",
+      "Force Resistance Package (Shield)"
+    ]
+  },
+  {
+    "name": "Vengeance/Vigilance",
+    "passive": "none",
+    "boundToClass": "Juggernaut/Guardian",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Pummeler",
+      "Force Healer",
+      "Force Lord"
+    ],
+    "implants": [
+      "Fearless Victor Package",
+      "Champion Precision Package"
+    ]
+  },
+  {
+    "name": "Rage/Focus",
+    "passive": "none",
+    "boundToClass": "Juggernaut/Guardian",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Pummeler",
+      "Force Healer",
+      "Force Lord"
+    ],
+    "implants": [
+      "Fearless Victor Package",
+      "Champion Precision Package"
+    ]
+  },
+  {
+    "name": "Annihilation/Watchman",
+    "passive": "none",
+    "boundToClass": "Marauder/Sentinel",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Pummeler",
+      "Force Healer",
+      "Force Lord"
+    ],
+    "implants": [
+      "Berserker's Call Package",
+      "Dispatcher Package"
+    ]
+  },
+  {
+    "name": "Carnage/Combat",
+    "passive": "alacrity",
+    "boundToClass": "Marauder/Sentinel",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 1123
+    },
+    "keywords": [
+      "Pummeler",
+      "Force Healer",
+      "Force Lord"
+    ],
+    "implants": [
+      "Fearless Victor Package",
+      "Dispatcher Package"
+    ]
+  },
+  {
+    "name": "Fury/Concentration",
+    "passive": "none",
+    "boundToClass": "Marauder/Sentinel",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Pummeler",
+      "Force Healer",
+      "Force Lord"
+    ],
+    "implants": [
+      "Fearless Victor Package",
+      "Berserker's Call Package"
+    ]
+  },
+  {
+    "name": "Corruption/Seer",
+    "passive": "none",
+    "boundToClass": "Sorcerer/Sage",
+    "role": "heal",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 0,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Force Healer",
+      "Mender",
+      "Med Tech"
+    ],
+    "implants": [
+      "Unmatched Haste Package",
+      "Revitalize Package"
+    ]
+  },
+  {
+    "name": "Lightning/Telekinetics",
+    "passive": "none",
+    "boundToClass": "Sorcerer/Sage",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Force Lord",
+      "Force Healer",
+      "Pummeler"
+    ],
+    "implants": [
+      "Gathering Storm Package",
+      "Unmatched Haste Package"
+    ]
+  },
+  {
+    "name": "Madness/Balance",
+    "passive": "none",
+    "boundToClass": "Sorcerer/Sage",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Force Lord",
+      "Force Healer",
+      "Pummeler"
+    ],
+    "implants": [
+      "Gathering Storm Package",
+      "Unmatched Haste Package"
+    ]
+  },
+  {
+    "name": "Darkness/Kinetic Combat",
+    "passive": "accuracy",
+    "boundToClass": "Assassin/Shadow",
+    "role": "tank",
+    "statsRequirement": {
+      "shield": 5000,
+      "accuracy": 0,
+      "alacrity": 0
+    },
+    "keywords": [
+      "Duelist",
+      "Bulwark"
+    ],
+    "implants": [
+      "Force Resistance Package (Absorb)",
+      "Ballast Point Package"
+    ]
+  },
+  {
+    "name": "Deception/Infiltration",
+    "passive": "none",
+    "boundToClass": "Assassin/Shadow",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Force Lord",
+      "Force Healer",
+      "Pummeler"
+    ],
+    "implants": [
+      "Dynamic Force Package",
+      "Force Training Package"
+    ]
+  },
+  {
+    "name": "Hatred/Serenity",
+    "passive": "none",
+    "boundToClass": "Assassin/Shadow",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Force Lord",
+      "Force Healer",
+      "Pummeler"
+    ],
+    "implants": [
+      "Dynamic Force Package",
+      "Force Training Package"
+    ]
+  },
+  {
+    "name": "Marksmanship/Sharpshooter",
+    "passive": "none",
+    "boundToClass": "Sniper/Gunslinger",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Targeter",
+      "Boltblaster",
+      "Mender",
+      "Med Tech"
+    ],
+    "implants": [
+      "Locked and Loaded Package",
+      "Improved Targeting Package"
+    ]
+  },
+  {
+    "name": "Engineering/Saboteur",
+    "passive": "none",
+    "boundToClass": "Sniper/Gunslinger",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Targeter",
+      "Boltblaster",
+      "Mender",
+      "Med Tech"
+    ],
+    "implants": [
+      "Locked and Loaded Package",
+      "Energy Regulators Package"
+    ]
+  },
+  {
+    "name": "Virulence/Dirty Fighting",
+    "passive": "none",
+    "boundToClass": "Sniper/Gunslinger",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Targeter",
+      "Boltblaster",
+      "Mender",
+      "Med Tech"
+    ],
+    "implants": [
+      "Locked and Loaded Package",
+      "Improved Targeting Package"
+    ]
+  },
+  {
+    "name": "Medicine/Sawbones",
+    "passive": "none",
+    "boundToClass": "Operative/Scoundrel",
+    "role": "heal",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 0,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Mender",
+      "Force Healer",
+      "Med Tech"
+    ],
+    "implants": [
+      "Tactician Package",
+      "Aggressive Treatment Package"
+    ]
+  },
+  {
+    "name": "Concealment/Scrapper",
+    "passive": "none",
+    "boundToClass": "Operative/Scoundrel",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Targeter",
+      "Boltblaster",
+      "Mender",
+      "Med Tech"
+    ],
+    "implants": [
+      "Locked and Loaded Package",
+      "Tactician Package"
+    ]
+  },
+  {
+    "name": "Lethality/Ruffian",
+    "passive": "none",
+    "boundToClass": "Operative/Scoundrel",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Targeter",
+      "Boltblaster",
+      "Mender",
+      "Med Tech"
+    ],
+    "implants": [
+      "Locked and Loaded Package",
+      "Tactician Package"
+    ]
+  },
+  {
+    "name": "Bodyguard/Combat Medic",
+    "passive": "none",
+    "boundToClass": "Mercenary/Commando",
+    "role": "heal",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 0,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Med Tech",
+      "Mender",
+      "Force Healer"
+    ],
+    "implants": [
+      "Concentrated Fire Package",
+      "Overcharged Cells Package"
+    ]
+  },
+  {
+    "name": "Arsenal/Gunnery",
+    "passive": "alacrity",
+    "boundToClass": "Mercenary/Commando",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 1123
+    },
+    "keywords": [
+      "Boltblaster",
+      "Targeter",
+      "Med Tech",
+      "Mender"
+    ],
+    "implants": [
+      "Concentrated Fire Package",
+      "Overcharged Cells Package"
+    ]
+  },
+  {
+    "name": "Innovative Ordnance/Assault Specialist",
+    "passive": "none",
+    "boundToClass": "Mercenary/Commando",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Boltblaster",
+      "Targeter",
+      "Med Tech",
+      "Mender"
+    ],
+    "implants": [
+      "Concentrated Fire Package",
+      "Overcharged Cells Package"
+    ]
+  },
+  {
+    "name": "Shield Tech/Shield Specialist",
+    "passive": "accuracy",
+    "boundToClass": "Powertech/Vanguard",
+    "role": "tank",
+    "statsRequirement": {
+      "shield": 6000,
+      "accuracy": 0,
+      "alacrity": 0
+    },
+    "keywords": [
+      "Demolisher",
+      "Bulwark",
+      "Duelist"
+    ],
+    "implants": [
+      "Supercommando Package",
+      "Mandalorian Armaments Package"
+    ]
+  },
+  {
+    "name": "Advanced Prototype/Tactics",
+    "passive": "none",
+    "boundToClass": "Powertech/Vanguard",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Boltblaster",
+      "Targeter",
+      "Med Tech",
+      "Mender"
+    ],
+    "implants": [
+      "Shock Trooper Package",
+      "Mandalorian Armaments Package"
+    ]
+  },
+  {
+    "name": "Pyrotech/Plasmatech",
+    "passive": "none",
+    "boundToClass": "Powertech/Vanguard",
+    "role": "dps",
+    "statsRequirement": {
+      "shield": 0,
+      "accuracy": 2694,
+      "alacrity": 2054
+    },
+    "keywords": [
+      "Boltblaster",
+      "Targeter",
+      "Med Tech",
+      "Mender"
+    ],
+    "implants": [
+      "Shock Trooper Package",
+      "Mandalorian Armaments Package"
+    ]
+  }
+]

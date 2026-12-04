@@ -1,0 +1,53 @@
+﻿import { ItemRow } from "models.slint";
+import { ArtworkImage } from "artwork.slint";
+import { GameTouchArea } from "cursors.slint";
+import { ReadingText } from "typography.slint";
+export struct EditorSocket { label: string, occupied: bool, item: ItemRow, summary: string }
+export global ItemEditorController {
+    in-out property <bool> opened: false;
+    in-out property <string> parent-id;
+    in-out property <ItemRow> parent;
+    in-out property <[EditorSocket]> sockets;
+    callback extract(int);
+    callback close();
+}
+export component ItemEditor inherits Rectangle {
+    callback hover-item(ItemRow, bool);
+    width: 300px; height: 350px;
+    visible: ItemEditorController.opened;
+    background: #05131c; border-color: #2893b7; border-width: 1px; border-radius: 5px;
+    // Capture only the panel, leaving every inventory cell outside it available.
+    GameTouchArea { interactive-cursor: false; }
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: 20px; background: #2893b7;
+        ReadingText { x: 275px; width: 25px; height: 20px; text: "×"; color: #ddd; font-size: 22px; horizontal-alignment: center; vertical-alignment: center;
+            GameTouchArea { clicked => { ItemEditorController.close(); } }
+        }
+    }
+    Rectangle {
+        x: 8px; y: 25px; width: 284px; height: 44px; background: transparent;
+        ArtworkImage { x: 0px; y: 4px; width: 35px; height: 35px; original: ItemEditorController.parent.icon; }
+        ReadingText { x: 43px; width: 241px; height: 44px; text: ItemEditorController.parent.name; color: ItemEditorController.parent.name-color; font-size: 15px; wrap: word-wrap; }
+        GameTouchArea { changed has-hover => { root.hover-item(ItemEditorController.parent, self.has-hover); } }
+    }
+    for socket[index] in ItemEditorController.sockets: Rectangle {
+        x: 8px; y: 78px + index * 49px; width: 284px; height: 45px;
+        background: hit.has-hover ? #0c3a52 : transparent;
+        Rectangle { x: 0px; y: 42px; width: 284px; height: 1px; background: #85827d; }
+        Rectangle {
+            x: 3px; y: 3px; width: 35px; height: 35px;
+            background: transparent; border-width: 1px; border-color: socket.occupied ? socket.item.quality : #0c3a52; border-radius: 3px;
+            if socket.occupied: ArtworkImage { x: 1px; y: 1px; width: 33px; height: 33px; original: socket.item.icon; }
+        }
+        ReadingText { x: 46px; y: 0px; width: 232px; height: 21px; text: socket.label; color: #ddd; font-size: 15px; }
+        ReadingText { x: 46px; y: 21px; width: 232px; height: 22px; text: socket.occupied ? socket.summary : "Пустой слот"; color: socket.occupied ? socket.item.name-color : #85827d; font-size: 15px; overflow: elide; }
+        hit := GameTouchArea {
+            interactive-cursor: socket.occupied;
+            pointer-event(event) => {
+                if socket.occupied && event.button == PointerEventButton.right && event.kind == PointerEventKind.up
+                    && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta { ItemEditorController.extract(index); }
+            }
+            changed has-hover => { root.hover-item(socket.item, self.has-hover && socket.occupied); }
+        }
+    }
+}

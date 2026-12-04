@@ -1,5 +1,12 @@
 import { ArtworkImage } from "artwork.slint";
 
+// Give the fine stems of Open Sans a little more coverage at small screen sizes.
+export component ReadingText inherits Text {
+    stroke: self.color;
+    stroke-width: 0.2px;
+    stroke-style: outside;
+}
+
 // Electron's sole @font-face is Open Sans Regular. Chromium synthesizes bold;
 // Slint's software renderer currently synthesizes italic, but not bold. Outline
 // the same live glyphs to preserve that distinction without a substitute font.
@@ -25,7 +32,7 @@ export component CreditAmount inherits Rectangle {
     ArtworkImage {
         x: root.start-x; y: (root.height - self.height) / 2;
         width: 16px; height: 16px;
-        original: @image-url("../../src/assets/credit_symbol_green.png");
+        original: @image-url("../assets/credit_symbol_green.png");
     }
     amount-text := Text {
         x: root.start-x + 16px; y: 0px;

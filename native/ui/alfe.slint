@@ -1,0 +1,372 @@
+import { ArtworkImage } from "artwork.slint";
+import { ReadingText, BrowserBoldText } from "typography.slint";
+import { GameTouchArea } from "cursors.slint";
+import { BlueScrollBar, ListView } from "controls.slint";
+import { Dialogs, DialogKind } from "builds.slint";
+
+export struct AlfeChatRow { id: string, title: string, preview: string, updated: string }
+export struct AlfeMessageRow {
+    id: string, role: string, text: string, time: string, pending: bool,
+    options: [string], choices-active: bool,
+}
+
+export global AlfeController {
+    in-out property <bool> opened: false;
+    in-out property <[AlfeChatRow]> chats;
+    in-out property <[AlfeMessageRow]> messages;
+    in-out property <string> selected-id;
+    in-out property <string> title;
+    in-out property <string> draft;
+    in-out property <string> undo-id;
+    in-out property <bool> pending;
+    in-out property <string> status;
+    in-out property <bool> revealing;
+    in-out property <bool> retryable;
+    in-out property <int> scroll-generation;
+    callback open();
+    callback close();
+    callback new-chat();
+    callback select-chat(string);
+    callback choose-reply(string, string);
+    callback send();
+    callback undo-change(string);
+    callback stop();
+    callback retry();
+    callback reveal-all();
+}
+
+component ChatButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> quiet;
+    callback activated();
+    border-radius: 4px;
+    border-width: root.quiet ? 0px : 1px;
+    border-color: root.primary ? #5ba6b7 : #355361;
+    background: root.primary ? (hit.has-hover ? #20576a : #174454)
+        : hit.has-hover ? #17303e : root.quiet ? transparent : #10232f;
+    opacity: root.enabled ? 1 : 0.4;
+    ReadingText {
+        text: root.label; color: root.primary ? #eef7f7 : #c5d5dc;
+        font-size: 14px; horizontal-alignment: center; vertical-alignment: center;
+    }
+    hit := GameTouchArea { enabled: root.enabled; clicked => { root.activated(); } }
+}
+
+component ReplyChoice inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <length> width-limit;
+    callback picked();
+    width: clamp(caption.preferred-width + 28px, 72px, root.width-limit);
+    height: max(34px, caption.preferred-height + 10px);
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: !root.active ? #334853 : focus.has-focus ? #b7e5df : hit.has-hover ? #75b8bf : #437983;
+    background: !root.active ? #14242e : hit.pressed ? #285461 : hit.has-hover ? #204654 : #183641;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.active;
+    accessible-action-default => { if root.active { root.picked(); } }
+    caption := ReadingText {
+        x: 14px; width: root.width - 28px; height: root.height;
+        text: root.label; font-size: 15px; color: root.active ? #d1efeb : #9aaeb8;
+        horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+    }
+    focus := FocusScope {
+        enabled: root.active;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.picked(); return accept; }
+            return reject;
+        }
+    }
+    hit := GameTouchArea { enabled: root.active; clicked => { root.picked(); } }
+}
+
+// Keep the outlined Open Sans glyphs and use the read-only input for native text selection.
+component MessageText inherits ReadingText {
+    wrap: word-wrap;
+    accessible-role: none;
+    TextInput {
+        width: root.width; height: root.height;
+        text: root.text; read-only: true; single-line: false; wrap: root.wrap;
+        font-family: root.font-family; font-size: root.font-size;
+        vertical-alignment: top; color: transparent;
+        selection-background-color: #326074; selection-foreground-color: #ffffff;
+        key-pressed(event) => {
+            if event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta {
+                if event.text == "с" || event.text == "С" || event.text == "\u{3}" {
+                    self.copy();
+                    return accept;
+                }
+                if event.text == "ф" || event.text == "Ф" || event.text == "\u{1}" {
+                    self.select-all();
+                    return accept;
+                }
+            }
+            return reject;
+        }
+    }
+}
+
+export component AlfeDialog inherits Rectangle {
+    private property <bool> action-dialog-open: Dialogs.kind != DialogKind.none;
+    changed action-dialog-open => { if !self.action-dialog-open { compose.focus(); } }
+    // This surface catches clicks everywhere around the modal as well.
+    background: #02080de8;
+    GameTouchArea { interactive-cursor: false; }
+    keyboard := FocusScope {
+        init => { compose.focus(); }
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { AlfeController.close(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            x: 120px; y: 48px; width: 1260px; height: 650px;
+            background: #0b1822; border-radius: 7px;
+            border-width: 1px; border-color: #3a6172;
+            clip: true;
+            Rectangle { x: 0px; y: 0px; width: parent.width; height: 2px; background: #71acb5; }
+
+            // Conversation library: a restrained warm accent identifies Alfe.
+            Rectangle {
+                x: 1px; y: 2px; width: 278px; height: 647px; background: #0b141d;
+                Rectangle {
+                    x: 22px; y: 25px; width: 48px; height: 48px;
+                    background: #172d35; border-radius: 24px; clip: true;
+                    ArtworkImage { width: 48px; height: 48px; original: @image-url("../assets/alfe.png"); }
+                }
+                BrowserBoldText { x: 83px; y: 25px; width: 170px; height: 26px; text: "Alfe"; font-size: 22px; color: #e6ca82; }
+                ReadingText { x: 83px; y: 53px; width: 170px; height: 21px; text: "Экипировка и билды"; color: #95a9b5; font-size: 12px; }
+                ChatButton {
+                    x: 20px; y: 98px; width: 238px; height: 40px;
+                    label: "+  Новый чат"; primary: true;
+                    activated => { AlfeController.new-chat(); compose.focus(); }
+                }
+                ReadingText { x: 23px; y: 163px; width: 234px; height: 20px; text: "ВАШИ РАЗГОВОРЫ"; font-size: 11px; letter-spacing: 1px; color: #7d95a4; }
+                if AlfeController.chats.length == 0: ReadingText {
+                    x: 23px; y: 201px; width: 223px; height: 60px;
+                    text: "Здесь появятся ваши чаты."; wrap: word-wrap; font-size: 14px; color: #8d9fab;
+                }
+                history := ListView {
+                    x: 12px; y: 194px; width: 248px; height: 373px;
+                    private property <length> max-offset: max(0px, AlfeController.chats.length * 84px - self.height);
+                    changed max-offset => { if self.offset > self.max-offset { self.offset = self.max-offset; } }
+                    content-width: self.width; interactive: false;
+                    for chat in AlfeController.chats: Rectangle {
+                        width: history.width; height: 84px;
+                        private property <bool> selected: chat.id == AlfeController.selected-id;
+                        Rectangle {
+                            x: 0px; y: 0px; width: parent.width; height: 77px;
+                            background: parent.selected ? #17313e : chat-hit.has-hover ? #112430 : transparent;
+                            border-radius: 4px;
+                            border-width: parent.selected ? 1px : 0px; border-color: #365869;
+                        }
+                        Rectangle { x: 0px; y: 13px; width: 2px; height: 49px; background: parent.selected ? #d5bc78 : transparent; }
+                        BrowserBoldText { x: 12px; y: 10px; width: bin.x - self.x - 4px; height: 22px; text: chat.title; overflow: elide; font-size: 14px; color: parent.selected ? #e4edef : #b6c8d1; }
+                        ReadingText { x: 12px; y: 34px; width: 224px; height: 18px; text: chat.preview; overflow: elide; font-size: 12px; color: #90a5b1; }
+                        ReadingText { x: 12px; y: 55px; width: 224px; height: 16px; text: chat.updated; overflow: elide; font-size: 10px; color: #718996; }
+                        chat-hit := GameTouchArea {
+                            clicked => { AlfeController.select-chat(chat.id); compose.focus(); }
+                            scroll-event(event) => { history.offset = clamp(history.offset - event.delta-y, 0px, history.max-offset); return accept; }
+                        }
+                        bin := Rectangle {
+                            x: parent.width - self.width - 6px; y: 3px; width: 33px; height: 30px;
+                            border-radius: 4px; background: bin-hit.has-hover ? #3a2a2b : transparent;
+                            accessible-role: button; accessible-label: "Удалить чат «" + chat.title + "»";
+                            accessible-action-default => { bin-hit.clicked(); }
+                            Path {
+                                x: 8px; y: 6px; width: 17px; height: 18px; viewbox-width: 20; viewbox-height: 20;
+                                commands: "M2 5 H18 M7 5 V2.5 H13 V5 M4.5 5 L5.5 18 H14.5 L15.5 5 M8 8 V15 M12 8 V15";
+                                fill: transparent; stroke-width: 1.5px; stroke: bin-hit.has-hover ? #f1b1a2 : #93aab6;
+                            }
+                            bin-hit := GameTouchArea {
+                                clicked => { Dialogs.open(DialogKind.delete-chat, chat.id, chat.title); }
+                                scroll-event(event) => { return chat-hit.scroll-event(event); }
+                            }
+                        }
+                    }
+                }
+                BlueScrollBar { x: 266px; y: history.y; height: history.height; content-height: AlfeController.chats.length * 84px; offset <=> history.offset; }
+                Rectangle { x: 20px; y: 585px; width: 238px; height: 1px; background: #253947; }
+                ChatButton { x: 16px; y: 600px; width: 246px; height: 32px; quiet: true; label: "←  Вернуться к калькулятору"; activated => { AlfeController.close(); } }
+            }
+            Rectangle { x: 279px; y: 2px; width: 1px; height: 647px; background: #2a414f; }
+
+            Rectangle {
+                x: 280px; y: 2px; width: 979px; height: 647px; background: transparent;
+                private property <bool> follow-bottom: true;
+                private property <int> generation: AlfeController.scroll-generation;
+                changed generation => { self.follow-bottom = true; conversation.offset = max(0px, conversation.content-height - conversation.height); }
+                BrowserBoldText {
+                    x: 30px; y: AlfeController.pending ? 24px : 33px; width: 806px; height: 28px;
+                    text: AlfeController.title == "" ? "Новый разговор" : AlfeController.title;
+                    font-size: 18px; color: #e1eaee; overflow: elide;
+                }
+                if AlfeController.pending: ReadingText {
+                    x: 30px; y: 57px; width: 826px; height: 20px;
+                    text: "Alfe работает над запросом…"; font-size: 12px; color: #d5bc78;
+                }
+                ChatButton { x: 921px; y: 20px; width: 36px; height: 36px; quiet: true; label: "×"; activated => { AlfeController.close(); } }
+                Rectangle { x: 30px; y: 93px; width: 919px; height: 1px; background: #263d4a; }
+
+                if AlfeController.messages.length == 0: Rectangle {
+                    x: 70px; y: 140px; width: 800px; height: 340px; background: transparent;
+                    Rectangle { x: 364px; y: 0px; width: 72px; height: 72px; border-radius: 36px; clip: true; background: #233642;
+                        ArtworkImage { width: 72px; height: 72px; original: @image-url("../assets/alfe.png"); }
+                    }
+                    BrowserBoldText { x: 0px; y: 94px; width: parent.width; height: 35px; text: "Что соберём?"; font-size: 25px; horizontal-alignment: center; color: #e5e9e7; }
+                    ReadingText { x: 110px; y: 146px; width: 580px; height: 63px; text: "Опишите задачу: подобрать экипировку, сравнить характеристики или собрать билд для вашей дисциплины."; wrap: word-wrap; horizontal-alignment: center; font-size: 15px; color: #a4b7c2; }
+                    ChatButton {
+                        x: 268px; y: 215px; width: 264px; height: 36px;
+                        label: "Что умеет Alfe?"; enabled: !AlfeController.pending;
+                        activated => { AlfeController.draft = "Что ты умеешь?"; AlfeController.send(); compose.focus(); }
+                    }
+                    ChatButton {
+                        x: 63px; y: 266px; width: 330px; height: 36px;
+                        label: "Собери билд для Darkness"; quiet: true;
+                        activated => { AlfeController.draft = "Собери билд для Darkness"; compose.focus(); }
+                    }
+                    ChatButton {
+                        x: 407px; y: 266px; width: 330px; height: 36px;
+                        label: "Покажи характеристики персонажа"; quiet: true;
+                        activated => { AlfeController.draft = "Покажи характеристики персонажа"; compose.focus(); }
+                    }
+                }
+
+                conversation := Flickable {
+                    visible: AlfeController.messages.length > 0;
+                    x: 24px; y: 108px; width: 925px;
+                    height: 392px - (AlfeController.status != "" ? 55px : 0px) - (AlfeController.revealing ? 32px : 0px);
+                    content-width: self.width;
+                    content-height: message-stack.preferred-height;
+                    in-out property <length> offset;
+                    changed offset => { self.content-y = -self.offset; }
+                    changed content-y => { self.offset = -self.content-y; parent.follow-bottom = self.content-height - self.height - self.offset < 40px; }
+                    changed content-height => { if parent.follow-bottom { self.offset = max(0px, self.content-height - self.height); } }
+                    interactive: true;
+                    mouse-drag-pan-enabled: false;
+                    message-stack := VerticalLayout {
+                        width: conversation.width; height: self.preferred-height;
+                        padding: 6px; spacing: 18px;
+                        for message[index] in AlfeController.messages: Rectangle {
+                            private property <bool> user: message.role == "user";
+                            private property <bool> tool: message.role == "tool";
+                            private property <bool> show-options: message.options.length > 0
+                                && (!message.choices-active || !AlfeController.revealing);
+                            private property <bool> show-undo: message.id == AlfeController.undo-id;
+                            height: message-body.preferred-height + 57px + (self.show-options ? choice-stack.preferred-height + 8px : 0px) + (self.show-undo ? 44px : 0px);
+                            background: transparent;
+                            Rectangle {
+                                x: parent.user ? 92px : 0px; width: parent.width - (parent.user ? 92px : 0px);
+                                height: parent.height; border-radius: 5px;
+                                background: parent.user ? #152e3e : parent.tool ? #102831 : message.role == "error" ? #2a2424 : #101f2a;
+                                border-width: parent.tool ? 1px : 0px; border-color: #29444f;
+                            }
+                            ReadingText {
+                                x: parent.user ? 108px : 16px; y: 10px; width: 710px; height: 18px;
+                                text: (parent.user ? "ВЫ" : parent.tool ? (message.pending ? "◦  ВЫПОЛНЯЕТСЯ" : "✓  ДЕЙСТВИЕ") : message.role == "error" ? "ОШИБКА" : "ALFE") + (message.time != "" ? "  ·  " + message.time : "");
+                                color: parent.user ? #9cbacc : parent.tool ? #8ec0be : message.role == "error" ? #dfac99 : #d5bc78;
+                                font-size: 10px; letter-spacing: 0.7px;
+                            }
+                            if AlfeController.revealing && index == AlfeController.messages.length - 1 && message.role == "assistant": GameTouchArea {
+                                clicked => { AlfeController.reveal-all(); }
+                            }
+                            message-body := MessageText {
+                                x: parent.user ? 108px : 16px; y: 36px;
+                                width: parent.width - (parent.user ? 124px : 32px);
+                                height: self.preferred-height; text: message.text;
+                                font-size: parent.tool ? 14px : 15px;
+                                color: parent.tool ? #b6cbd0 : #dce5e9;
+                            }
+                            if message.id == AlfeController.undo-id: ChatButton {
+                                x: message-body.x;
+                                y: message-body.y + message-body.height + 8px + (parent.show-options ? choice-stack.preferred-height + 8px : 0px);
+                                width: 284px; height: 34px;
+                                label: "Отменить последнее изменение";
+                                enabled: !AlfeController.pending && !AlfeController.revealing;
+                                activated => { AlfeController.undo-change(message.id); compose.focus(); }
+                            }
+                            choice-stack := VerticalLayout {
+                                visible: parent.show-options;
+                                x: message-body.x; y: message-body.y + message-body.height + 8px;
+                                width: message-body.width; height: self.preferred-height; spacing: 6px;
+                                for pair in ceil(message.options.length / 2): HorizontalLayout {
+                                    alignment: start; spacing: 8px;
+                                    for column in min(2, message.options.length - pair * 2): ReplyChoice {
+                                        label: message.options[pair * 2 + column];
+                                        active: message.choices-active;
+                                        width-limit: (choice-stack.width - 8px) / 2;
+                                        picked => { AlfeController.choose-reply(message.id, self.label); compose.focus(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                BlueScrollBar { x: 960px; y: conversation.y; height: conversation.height; content-height: conversation.content-height; offset <=> conversation.offset; }
+
+                if AlfeController.revealing: ChatButton {
+                    x: 30px; y: conversation.y + conversation.height + 2px; width: 148px; height: 28px;
+                    quiet: true; label: "Показать сразу"; activated => { AlfeController.reveal-all(); }
+                }
+                if AlfeController.status != "": Rectangle {
+                    x: 30px; y: 452px; width: 919px; height: 48px;
+                    background: #211f23; border-radius: 4px; clip: true;
+                    status-scroll := Flickable {
+                        x: 10px; y: 5px; width: parent.width - (AlfeController.retryable ? 144px : 20px); height: 38px;
+                        content-width: self.width; content-height: status-text.preferred-height;
+                        status-text := ReadingText { width: status-scroll.width; height: self.preferred-height; text: AlfeController.status; color: #e3b59b; wrap: word-wrap; font-size: 12px; }
+                    }
+                    if AlfeController.retryable: ChatButton { x: 784px; y: 7px; width: 126px; height: 34px; label: "Повторить"; enabled: !AlfeController.pending; activated => { AlfeController.retry(); } }
+                }
+
+                Rectangle {
+                    x: 30px; y: 516px; width: 919px; height: 85px;
+                    background: #07121b; border-radius: 5px;
+                    border-width: 1px; border-color: compose.has-focus ? #77a8b7 : #35505f;
+                    input-scroll := Flickable {
+                        x: 14px; y: 12px; width: 737px; height: 61px;
+                        content-width: self.width; content-height: max(self.height, compose.preferred-height);
+                        compose := TextInput {
+                            width: input-scroll.width; height: max(input-scroll.height, self.preferred-height);
+                            text <=> AlfeController.draft;
+                            single-line: false; wrap: word-wrap;
+                            color: #e5edf0; font-size: 15px; selection-background-color: #326074;
+                            cursor-position-changed(position) => { input-scroll.content-y = clamp(input-scroll.content-y, min(0px, input-scroll.height - position.y - 22px), min(0px, -position.y + 2px)); }
+                            key-pressed(event) => {
+                                // Slint's built-in shortcuts only recognize Latin letters.
+                                // Winit maps macOS Command to control; Meta stays an OS shortcut.
+                                if event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt && !event.modifiers.shift
+                                    && (event.text == "м" || event.text == "М" || event.text == "v" || event.text == "V") {
+                                    self.paste();
+                                    return accept;
+                                }
+                                if event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt && !event.modifiers.shift
+                                    && (event.text == "ф" || event.text == "Ф" || event.text == "a" || event.text == "A" || event.text == "\u{1}") {
+                                    self.select-all();
+                                    return accept;
+                                }
+                                if event.text == Key.Return && !event.modifiers.shift {
+                                    if !AlfeController.pending && AlfeController.draft != "" { AlfeController.send(); }
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+                        if AlfeController.draft == "": ReadingText { x: 0px; y: 0px; width: input-scroll.width; height: 26px; vertical-alignment: top; text: "Напишите Alfe…"; color: #6f8998; font-size: 15px; }
+                    }
+                    ChatButton {
+                        x: 769px; y: 23px; width: 134px; height: 39px;
+                        label: AlfeController.pending ? "■  Остановить" : "Отправить  ↑";
+                        primary: !AlfeController.pending;
+                        enabled: AlfeController.pending || AlfeController.draft != "";
+                        activated => { if AlfeController.pending { AlfeController.stop(); } else { AlfeController.send(); compose.focus(); } }
+                    }
+                }
+                ReadingText { x: 32px; y: 613px; width: 915px; height: 17px; text: "Enter — отправить     Shift + Enter — новая строка"; font-size: 11px; color: #7893a2; }
+            }
+        }
+    }
+}

@@ -1,0 +1,111 @@
+import { ReadingText, BrowserBoldText } from "typography.slint";
+import { GameTouchArea } from "cursors.slint";
+import { BlueScrollBar, GameButton, ListView } from "controls.slint";
+
+export struct SavedBuild { key: string, name: string }
+export enum DialogKind { none, save, load, delete-build, reset-character, delete-item, delete-chat }
+
+export global Dialogs {
+    in-out property <DialogKind> kind: DialogKind.none;
+    in-out property <string> value;
+    in-out property <string> subject;
+    in-out property <string> error;
+    callback submit-calculator-action();
+    callback confirm-chat-deletion(string);
+    public function submit() {
+        if self.kind == DialogKind.delete-chat { self.confirm-chat-deletion(self.value); }
+        else if self.kind != DialogKind.none { self.submit-calculator-action(); }
+    }
+    public function open(kind: DialogKind, value: string, subject: string) {
+        self.value = value;
+        self.subject = subject;
+        self.error = "";
+        self.kind = kind;
+    }
+    public function close() { self.kind = DialogKind.none; self.error = ""; }
+}
+
+export component BuildsPage inherits Rectangle {
+    in property <[SavedBuild]> entries;
+    in property <string> notice;
+    in property <bool> unavailable;
+    callback load(string);
+    callback refresh();
+    private property <length> offset;
+    private property <length> row-height: 50px;
+    changed entries => { self.offset = 0px; }
+    background: transparent;
+    BrowserBoldText { x: 0px; y: 0px; width: root.width; height: 36px; text: "Сохранённые билды"; font-size: 23px; color: #d4d1cb; }
+    GameButton { x: 0px; y: 48px; width: 188px; height: 34px; label: "Сохранить текущий"; activated => { Dialogs.open(DialogKind.save, "", ""); } }
+    GameButton { x: 200px; y: 48px; width: 176px; height: 34px; label: "Загрузить по ключу"; activated => { Dialogs.open(DialogKind.load, "", ""); } }
+    if root.unavailable: GameButton { x: 388px; y: 48px; width: 165px; height: 34px; label: "Повторить"; activated => { root.refresh(); } }
+    if !root.unavailable && root.entries.length == 0: ReadingText {
+        x: 0px; y: 134px; width: root.width; height: 32px; text: "Нет сохранённых билдов"; font-size: 16px; color: #b7c3ca;
+    }
+    if root.entries.length > 0: Rectangle {
+        y: 108px; width: root.width; height: 39px; background: #0e3662;
+        for column in [{x: 14, title: "Имя"}, {x: 436, title: "Ключ"}, {x: 713, title: "Действия"}]: BrowserBoldText {
+            x: column.x * 1px; width: 220px; height: parent.height; vertical-alignment: center; text: column.title; font-size: 15px; color: #e2e4e6;
+        }
+    }
+    list := ListView {
+        x: 0px; y: 147px; width: root.width - 12px; height: root.height - 217px;
+        content-width: self.width; offset <=> root.offset; interactive: false;
+        for entry in root.entries: Rectangle {
+            width: list.width; height: root.row-height; background: #071d2980;
+            GameTouchArea {
+                interactive-cursor: false;
+                scroll-event(event) => { root.offset = clamp(root.offset - event.delta-y, 0px, max(0px, root.entries.length * root.row-height - list.height)); return accept; }
+            }
+            ReadingText { x: 14px; width: 401px; height: parent.height; text: entry.name; wrap: word-wrap; overflow: elide; vertical-alignment: center; font-size: 15px; color: #d4d1cb; }
+            TextInput {
+                x: 436px; width: 261px; height: parent.height;
+                text: entry.key; read-only: true; single-line: true;
+                vertical-alignment: center; font-size: 14px; color: #c3ced4;
+            }
+            GameButton { x: 713px; y: 9px; width: 112px; height: 32px; label: "Загрузить"; activated => { root.load(entry.key); } }
+            GameButton { x: 835px; y: 9px; width: 104px; height: 32px; label: "Удалить"; activated => { Dialogs.open(DialogKind.delete-build, entry.key, entry.name); } }
+            Rectangle { y: parent.height - 1px; height: 1px; background: #23414e; }
+        }
+    }
+    BlueScrollBar { x: root.width - 7px; y: list.y; height: list.height; content-height: root.entries.length * root.row-height; offset <=> root.offset; }
+    ReadingText { y: root.height - 60px; width: root.width; height: 54px; text: root.notice; wrap: word-wrap; font-size: 15px; color: #e9bd54; }
+}
+
+export component ActionDialog inherits Rectangle {
+    private property <bool> needs-input: Dialogs.kind == DialogKind.save || Dialogs.kind == DialogKind.load;
+    private property <string> action: Dialogs.kind == DialogKind.save ? "Сохранить" : Dialogs.kind == DialogKind.load ? "Загрузить" : Dialogs.kind == DialogKind.reset-character ? "Сбросить" : "Удалить";
+    background: #020910bf;
+    GameTouchArea { interactive-cursor: false; }
+    keyboard := FocusScope {
+        init => { if root.needs-input { entry.focus(); } else { self.focus(); } }
+        key-pressed(event) => {
+            if event.text == Key.Escape { Dialogs.close(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 510px; height: 248px; background: #071b28; border-width: 1px; border-color: #3b849d; border-radius: 6px;
+            BrowserBoldText {
+                x: 24px; y: 20px; width: 462px; height: 33px; color: #e2e4e6; font-size: 21px;
+                text: Dialogs.kind == DialogKind.save ? "Сохранить билд" : Dialogs.kind == DialogKind.load ? "Загрузить билд" : Dialogs.kind == DialogKind.delete-build ? "Удалить сохранённый билд?" : Dialogs.kind == DialogKind.reset-character ? "Сбросить текущий билд?" : Dialogs.kind == DialogKind.delete-chat ? "Удалить чат и все сообщения?" : "Удалить предмет?";
+            }
+            ReadingText {
+                x: 24px; y: 67px; width: 462px; height: root.needs-input ? 25px : Dialogs.kind == DialogKind.delete-chat ? 48px : 72px; wrap: word-wrap; overflow: elide; color: #c3ced4; font-size: 15px;
+                text: Dialogs.kind == DialogKind.save ? "Имя билда" : Dialogs.kind == DialogKind.load ? "Ключ сохранённого билда" : Dialogs.kind == DialogKind.reset-character ? "Экипировка, бонусы, инвентарь и баланс вернутся к начальным значениям." : Dialogs.subject;
+            }
+            if Dialogs.kind == DialogKind.delete-chat: ReadingText {
+                x: 24px; y: 122px; width: 462px; height: 20px; font-size: 13px; color: #9eb4bf;
+                text: "Если Alfe ещё отвечает в этом чате, запрос остановится.";
+            }
+            Rectangle {
+                visible: root.needs-input;
+                x: 24px; y: 97px; width: 462px; height: 39px; background: #04121c; border-color: entry.has-focus ? #64b9d5 : #326276; border-width: 1px;
+                entry := TextInput { x: 8px; width: parent.width - 16px; height: parent.height; single-line: true; vertical-alignment: center; font-size: 16px; color: #f0f0ed; text <=> Dialogs.value; accepted => { Dialogs.submit(); } }
+            }
+            ReadingText { x: 24px; y: 143px; width: 462px; height: 44px; wrap: word-wrap; text: Dialogs.error; font-size: 14px; color: #ffba97; }
+            GameButton { x: 24px; y: 194px; width: 156px; height: 34px; label: root.action; activated => { Dialogs.submit(); } }
+            GameButton { x: 192px; y: 194px; width: 117px; height: 34px; label: "Отмена"; activated => { Dialogs.close(); } }
+        }
+    }
+}

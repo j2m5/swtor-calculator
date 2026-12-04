@@ -2146,5 +2146,36 @@
     "icon": "red-crystal.png",
     "quality": "artifact",
     "price": 21
+  },
+  {
+    "name": "Dread Guard's Corrupted Mask",
+    "aliases": [
+      "Dreadful Mask"
+    ],
+    "category": "helmet",
+    "rating": 0,
+    "icon": "dread-guards-corrupted-mask.png",
+    "quality": "moddable",
+    "components": [
+      "armoring",
+      "mod",
+      "enhancement",
+      "augment"
+    ],
+    "price": 21
+  },
+  {
+    "name": "Crest of the Dread Master",
+    "category": "helmet",
+    "rating": 0,
+    "icon": "crest-of-the-dread-master.png",
+    "quality": "legendary",
+    "components": [
+      "armoring",
+      "mod",
+      "enhancement",
+      "augment"
+    ],
+    "price": 21
   }
 ]

@@ -51,8 +51,8 @@ fn snapshot(ui: &CalculatorWindow) -> Result<Snapshot, String> {
         .iter()
         .map(|row| if row.occupied { row.item.id } else { -1 })
         .collect();
-    if bag.len() != 108 || gear.len() != 14 {
-        return Err("displayed slot models must contain 108 bag and 14 gear slots".into());
+    if bag.len() < 108 || gear.len() != 14 {
+        return Err("displayed slot models must contain at least 108 bag and 14 gear slots".into());
     }
     let accuracy_row = ui
         .get_stat_rows()
@@ -76,22 +76,111 @@ fn execute(ui: &CalculatorWindow, measurement: &Measurement, command: &str) -> R
     let before = snapshot(ui)?;
     match command {
         "inspect" => {
+            let dialogs = ui.global::<crate::Dialogs>();
+            let alfe = ui.global::<crate::AlfeController>();
+            let alfe_chats: Vec<_> = alfe
+                .get_chats()
+                .iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "id": row.id.as_str(), "title": row.title.as_str(),
+                        "preview": row.preview.as_str(), "updated": row.updated.as_str(),
+                    })
+                })
+                .collect();
+            let alfe_messages: Vec<_> = alfe
+                .get_messages()
+                .iter()
+                .map(|row| serde_json::json!({
+                    "id": row.id.as_str(), "role": row.role.as_str(),
+                    "text": row.text.as_str(), "time": row.time.as_str(),
+                    "pending": row.pending,
+                    "options": row.options.iter().map(|option| option.to_string()).collect::<Vec<_>>(),
+                    "choices_active": row.choices_active,
+                    "visible_words": row.text.split_whitespace().count(),
+                }))
+                .collect();
+            let displayed_equipment: Vec<_> = ui
+                .get_gear_rows()
+                .iter()
+                .map(|row| {
+                    serde_json::json!({"occupied":row.occupied,"item":row.item.id,
+                    "name":row.item.name.as_str(),"rating":row.item.rating.as_str(),
+                    "detail":row.item.detail.as_str()})
+                })
+                .collect();
+            let displayed_bag: Vec<_> = ui
+                .get_bag_rows()
+                .iter()
+                .map(|row| {
+                    serde_json::json!({"occupied":row.occupied,"item":row.item.id,
+                    "name":row.item.name.as_str(),"detail":row.item.detail.as_str()})
+                })
+                .collect();
+            let saved_builds: Vec<_> = ui
+                .get_saved_builds()
+                .iter()
+                .map(|row| serde_json::json!({"key":row.key.as_str(),"name":row.name.as_str()}))
+                .collect();
+            let buffs: Vec<_> = ui
+                .get_buff_rows()
+                .iter()
+                .map(|row| serde_json::json!({"label":row.label.as_str(),"active":row.active}))
+                .collect();
             return measurement.inspect(
                 &before.bag,
                 &before.gear,
                 before.accuracy,
                 &before.catalog,
                 before.shop_scroll_y,
-            )
+                ui.get_vendor_comment().as_str(),
+                serde_json::json!({
+                    "active_page": format!("{:?}", ui.get_page()),
+                    "dialog_kind": format!("{:?}", dialogs.get_kind()),
+                    "dialog_value": dialogs.get_value().as_str(),
+                    "dialog_error": dialogs.get_error().as_str(),
+                    "saved_build_count": saved_builds.len(),
+                    "saved_builds": saved_builds,
+                    "status": ui.get_status().as_str(),
+                    "balance": ui.get_balance().as_str(),
+                    "buffs": buffs,
+                    "alfe": {
+                        "opened": alfe.get_opened(),
+                        "selected_id": alfe.get_selected_id().as_str(),
+                        "title": alfe.get_title().as_str(),
+                        "draft": alfe.get_draft().as_str(),
+                        "pending": alfe.get_pending(),
+                        "undo_id": alfe.get_undo_id().as_str(),
+                        "status": alfe.get_status().as_str(),
+                        "revealing": alfe.get_revealing(),
+                        "retryable": alfe.get_retryable(),
+                        "scroll_generation": alfe.get_scroll_generation(),
+                        "chats": alfe_chats,
+                        "messages": alfe_messages,
+                        "displayed_equipment": displayed_equipment,
+                        "displayed_bag": displayed_bag,
+                    },
+                }),
+            );
         }
         "ready" => {}
         "purchase" => {
-            validate_benchmark("ready", &before.catalog, &before.bag)?;
+            validate_benchmark(
+                "ready",
+                &before.catalog,
+                &before.bag,
+                measurement.catalog_len,
+            )?;
             // Same callback used by the shop TouchArea's ordinary right click.
             ui.invoke_buy(before.catalog[0]);
         }
         "fill" => {
-            validate_benchmark("purchase", &before.catalog, &before.bag)?;
+            validate_benchmark(
+                "purchase",
+                &before.catalog,
+                &before.bag,
+                measurement.catalog_len,
+            )?;
             for index in 1..108 {
                 ui.invoke_buy(before.catalog[index]);
             }
@@ -102,7 +191,7 @@ fn execute(ui: &CalculatorWindow, measurement: &Measurement, command: &str) -> R
     // is dispatched by the shown window's event loop. Timestamp immediately after
     // rereading and verifying those models; this is not a frame-presentation probe.
     let after = snapshot(ui)?;
-    validate_benchmark(command, &after.catalog, &after.bag)?;
+    validate_benchmark(command, &after.catalog, &after.bag, measurement.catalog_len)?;
     measurement.acknowledge(
         command,
         after.catalog.len(),
@@ -111,8 +200,13 @@ fn execute(ui: &CalculatorWindow, measurement: &Measurement, command: &str) -> R
     )
 }
 
-fn validate_benchmark(phase: &str, catalog: &[i32], bag: &[i32]) -> Result<(), String> {
-    if catalog.len() != 176
+fn validate_benchmark(
+    phase: &str,
+    catalog: &[i32],
+    bag: &[i32],
+    expected_items: usize,
+) -> Result<(), String> {
+    if catalog.len() != expected_items
         || bag.len() != 108
         || catalog
             .iter()
@@ -120,7 +214,7 @@ fn validate_benchmark(phase: &str, catalog: &[i32], bag: &[i32]) -> Result<(), S
             .any(|(index, id)| *id != index as i32)
     {
         return Err(
-            "benchmark requires the complete original-order catalog176 and bag108 models".into(),
+            "benchmark requires the complete original-order catalog and 108 inventory slots".into(),
         );
     }
     let valid = match phase {
@@ -146,24 +240,31 @@ mod tests {
 
     #[test]
     fn purchase_validation_checks_the_actual_displayed_original_item_id() {
-        let catalog: Vec<i32> = (0..176).collect();
+        let catalog: Vec<i32> = (0..swtor_core::Catalog::load().items.len() as i32).collect();
         let mut bag = vec![-1; 108];
-        assert!(validate_benchmark("purchase", &catalog, &bag).is_err());
+        assert!(validate_benchmark("purchase", &catalog, &bag, catalog.len()).is_err());
         bag[0] = 15;
-        assert!(validate_benchmark("purchase", &catalog, &bag).is_err());
+        assert!(validate_benchmark("purchase", &catalog, &bag, catalog.len()).is_err());
         bag[0] = 0;
-        assert!(validate_benchmark("purchase", &catalog, &bag).is_ok());
+        assert!(validate_benchmark("purchase", &catalog, &bag, catalog.len()).is_ok());
+        assert!(validate_benchmark(
+            "purchase",
+            &catalog[..catalog.len() - 1],
+            &bag,
+            catalog.len()
+        )
+        .is_err());
     }
 
     #[test]
     fn full_bag_validation_requires_each_normal_purchase_to_reach_the_ui() {
-        let catalog: Vec<i32> = (0..176).collect();
+        let catalog: Vec<i32> = (0..swtor_core::Catalog::load().items.len() as i32).collect();
         let mut bag: Vec<i32> = (0..108).collect();
-        assert!(validate_benchmark("fill", &catalog, &bag).is_ok());
+        assert!(validate_benchmark("fill", &catalog, &bag, catalog.len()).is_ok());
         bag[107] = -1;
-        assert!(validate_benchmark("fill", &catalog, &bag).is_err());
+        assert!(validate_benchmark("fill", &catalog, &bag, catalog.len()).is_err());
         bag[107] = 0;
-        assert!(validate_benchmark("fill", &catalog, &bag).is_err());
-        assert!(validate_benchmark("ready", &catalog, &[-1; 108]).is_ok());
+        assert!(validate_benchmark("fill", &catalog, &bag, catalog.len()).is_err());
+        assert!(validate_benchmark("ready", &catalog, &[-1; 108], catalog.len()).is_ok());
     }
 }

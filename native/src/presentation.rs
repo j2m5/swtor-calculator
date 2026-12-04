@@ -4,7 +4,13 @@ use slint::{Color, ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use swtor_core::{Catalog, Character, Item, OwnedItem, Stats, EQUIPMENT_SLOTS};
+use swtor_core::{
+    saves::BuildStore, ActionError, Catalog, Character, Item, OwnedItem, Stats, EQUIPMENT_SLOTS,
+};
+
+mod alfe;
+mod editor;
+mod library;
 
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
@@ -31,7 +37,7 @@ const CATEGORIES: &[&str] = &[
     "augment",
     "crystal",
 ];
-const QUALITIES: &[&str] = &["prototype", "artifact", "legendary"];
+const QUALITIES: &[&str] = &["prototype", "artifact", "legendary", "moddable"];
 const RATINGS: &[&str] = &["340", "344"];
 
 fn choices(group: &str) -> &'static [&'static str] {
@@ -192,6 +198,33 @@ struct BuffInfo {
     group: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VendorComments {
+    on_load: Vec<String>,
+    on_buy: Vec<String>,
+}
+
+impl VendorComments {
+    fn load() -> Self {
+        serde_json::from_str(include_str!("../data/vendor-comments.json"))
+            .expect("parse vendor dialogue")
+    }
+
+    fn greeting(&self) -> &str {
+        &self.on_load[fastrand::usize(..self.on_load.len())]
+    }
+
+    fn after_purchase(&self, previous: &str) -> &str {
+        let count = self.on_buy.len();
+        let choice = match self.on_buy.iter().position(|line| line == previous) {
+            Some(last) if count > 1 => (last + fastrand::usize(1..count)) % count,
+            _ => fastrand::usize(..count),
+        };
+        &self.on_buy[choice]
+    }
+}
+
 #[derive(Default)]
 struct Icons(HashMap<String, Image>);
 
@@ -207,10 +240,13 @@ impl Icons {
 }
 
 fn item_row(index: usize, item: &Item, icons: &mut Icons) -> ItemRow {
-    let color = match item.quality.as_str() {
-        "prototype" => Color::from_rgb_u8(0x1d, 0x8c, 0xfe),
-        "artifact" => Color::from_rgb_u8(0x6c, 0x14, 0xc8),
-        _ => Color::from_rgb_u8(0xe9, 0xbd, 0x54),
+    let rgb = Color::from_rgb_u8;
+    let gold = rgb(0xe9, 0xbd, 0x54);
+    let (quality, name_color) = match item.quality.as_str() {
+        "prototype" => (rgb(0x1d, 0x8c, 0xfe), rgb(0x61, 0xaf, 0xff)),
+        "artifact" => (rgb(0x6c, 0x14, 0xc8), rgb(0xb6, 0x8b, 0xf1)),
+        "moddable" => (rgb(0xd9, 0x78, 0x0e), rgb(0xff, 0xa2, 0x45)),
+        _ => (gold, gold),
     };
     let rating = if item.rating == 0 {
         "не определён".into()
@@ -232,20 +268,11 @@ fn item_row(index: usize, item: &Item, icons: &mut Icons) -> ItemRow {
         id: index as i32,
         name: item.name.as_str().into(),
         icon: icons.get(&item.icon),
-        quality: color.into(),
+        quality,
+        name_color,
         detail: detail.join("\n").into(),
         rating: format!("Рейтинг {rating}").into(),
         price: item.price.to_string().into(),
-    }
-}
-
-fn slot_row(label: &str, owned: Option<OwnedItem>, items: &[ItemRow]) -> SlotRow {
-    SlotRow {
-        label: label.into(),
-        occupied: owned.is_some(),
-        item: owned
-            .map(|owned| items[owned.item].clone())
-            .unwrap_or_default(),
     }
 }
 
@@ -256,14 +283,29 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
 struct Screen {
     catalog: Catalog,
     character: Character,
+    vendor: VendorComments,
     items: Vec<ItemRow>,
     filters: Filters,
     bag: Rc<VecModel<SlotRow>>,
     gear: Rc<VecModel<SlotRow>>,
     buffs: Rc<VecModel<BuffRow>>,
+    database: std::cell::OnceCell<BuildStore>,
+    revision: u64,
+    alfe_undo: Option<alfe::UndoChange>,
+    undo_notes: HashMap<String, String>,
+    agent_save_request: Option<(swtor_core::saves::ChatTurnHandle, Character)>,
+    pending_deletion: Option<(usize, OwnedItem)>,
 }
 
 impl Screen {
+    fn character_changed(&mut self, window: &CalculatorWindow) {
+        self.revision += 1;
+        self.alfe_undo = None;
+        window
+            .global::<crate::AlfeController>()
+            .set_undo_id("".into());
+    }
+
     fn new(window: &CalculatorWindow) -> Self {
         let catalog = Catalog::load();
         let character = Character::default();
@@ -296,21 +338,33 @@ impl Screen {
         let gear = Rc::new(VecModel::from(
             EQUIPMENT_SLOTS
                 .iter()
-                .map(|label| slot_row(label, None, &items))
+                .map(|label| SlotRow {
+                    label: (*label).into(),
+                    ..SlotRow::default()
+                })
                 .collect::<Vec<_>>(),
         ));
         window.set_bag_rows(bag.clone().into());
         window.set_gear_rows(gear.clone().into());
         window.set_buff_rows(buffs.clone().into());
         window.set_balance(character.balance.to_string().into());
+        let vendor = VendorComments::load();
+        window.set_vendor_comment(vendor.greeting().into());
         let screen = Self {
             catalog,
             character,
+            vendor,
             items,
             filters: Filters::default(),
             bag,
             gear,
             buffs,
+            database: std::cell::OnceCell::new(),
+            revision: 0,
+            alfe_undo: None,
+            undo_notes: HashMap::new(),
+            agent_save_request: None,
+            pending_deletion: None,
         };
         screen.show_shop(window);
         screen.show_stats(window);
@@ -331,18 +385,28 @@ impl Screen {
     }
 
     fn show_stats(&self, window: &CalculatorWindow) {
-        window.set_stat_rows(model(stat_rows(&self.character.stats(&self.catalog))));
+        let stats = self.character.stats(&self.catalog);
+        window.set_stat_rows(model(stat_rows(&stats)));
+        if window.get_page() == crate::Page::Dashboard {
+            crate::dashboard::refresh(window, &stats, &self.character, &self.catalog);
+        }
     }
 
     fn show_bag_cell(&self, i: usize) {
-        self.bag
-            .set_row_data(i, slot_row("", self.character.inventory[i], &self.items));
+        // Taking a legacy overflow item moves the last cell into its place.
+        // Only the source and the old tail can change.
+        while self.bag.row_count() > self.character.inventory.len() {
+            self.bag.remove(self.bag.row_count() - 1);
+        }
+        if let Some(&owned) = self.character.inventory.get(i) {
+            self.bag.set_row_data(i, self.owned_slot_row("", owned));
+        }
     }
 
     fn show_gear_slot(&self, i: usize) {
         self.gear.set_row_data(
             i,
-            slot_row(EQUIPMENT_SLOTS[i], self.character.equipment[i], &self.items),
+            self.owned_slot_row(EQUIPMENT_SLOTS[i], self.character.equipment[i]),
         );
     }
 
@@ -351,17 +415,32 @@ impl Screen {
         window: &CalculatorWindow,
         action: Action,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let before = self.character.clone();
         let status = match action {
             Action::Buy(index) => {
                 let i = usize::try_from(index)?;
                 let cell = self.character.buy(&self.catalog, i)?;
                 self.show_bag_cell(cell);
                 window.set_balance(self.character.balance.to_string().into());
+                window.set_vendor_comment(
+                    self.vendor
+                        .after_purchase(window.get_vendor_comment().as_str())
+                        .into(),
+                );
                 format!("Куплено: {}", self.items[i].name)
             }
             Action::Equip(cell) => {
                 let cell = usize::try_from(cell)?;
-                let slot = self.character.equip(&self.catalog, cell)?;
+                let slot = match self.character.equip(&self.catalog, cell) {
+                    Err(ActionError::NotEquippable) => {
+                        if !window.global::<crate::ItemEditorController>().get_opened() {
+                            return Err("Сначала открой предмет для установки модификации".into());
+                        }
+                        self.editor_install(window, cell)?;
+                        return Ok(());
+                    }
+                    result => result?,
+                };
                 self.show_bag_cell(cell);
                 self.show_gear_slot(slot);
                 self.show_stats(window);
@@ -376,6 +455,7 @@ impl Screen {
                 self.show_gear_slot(slot);
                 self.show_bag_cell(cell);
                 self.show_stats(window);
+                self.refresh_editor(window);
                 format!("Снято: {}", self.bag.row_data(cell).unwrap().item.name)
             }
             Action::Move(from, to) => {
@@ -384,6 +464,17 @@ impl Screen {
                 self.show_bag_cell(from);
                 self.show_bag_cell(to);
                 format!("Предмет перемещён в ячейку {}", to + 1)
+            }
+            Action::Edit(equipped, index) => {
+                let index = usize::try_from(index)?;
+                let slots = if equipped {
+                    self.character.equipment.as_slice()
+                } else {
+                    &self.character.inventory
+                };
+                let owned = slots.get(index).copied().flatten().ok_or("Ячейка пуста")?;
+                self.open_editor(window, owned)?;
+                String::new()
             }
             Action::Buff(index) => {
                 let i = usize::try_from(index)?;
@@ -395,6 +486,9 @@ impl Screen {
                 String::new()
             }
         };
+        if self.character != before {
+            self.character_changed(window);
+        }
         window.set_status(status.into());
         Ok(())
     }
@@ -405,11 +499,15 @@ enum Action {
     Equip(i32),
     Unequip(i32),
     Move(i32, i32),
+    Edit(bool, i32),
     Buff(i32),
 }
 
 pub fn attach(window: &CalculatorWindow) {
     let screen = Rc::new(RefCell::new(Screen::new(window)));
+    editor::attach(window, screen.clone());
+    library::attach(window, screen.clone());
+    alfe::attach(window, screen.clone());
     let dispatch = {
         let screen = screen.clone();
         let app = window.as_weak();
@@ -429,6 +527,8 @@ pub fn attach(window: &CalculatorWindow) {
     window.on_unequip(move |i| unequip(Action::Unequip(i)));
     let bonus = dispatch.clone();
     window.on_toggle_buff(move |i| bonus(Action::Buff(i)));
+    let edit = dispatch.clone();
+    window.on_edit_item(move |equipped, i| edit(Action::Edit(equipped, i)));
     window.on_move_item(move |from, to| dispatch(Action::Move(from, to)));
 
     let app = window.as_weak();

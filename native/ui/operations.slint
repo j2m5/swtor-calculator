@@ -1,0 +1,133 @@
+﻿import { ArtworkImage } from "artwork.slint";
+import { GameTouchArea } from "cursors.slint";
+import { ReadingText } from "typography.slint";
+
+export struct PylonRow {
+    target: int, center: int, committed: bool, left-steps: int, right-steps: int,
+}
+export global OperationsController {
+    in-out property <bool> opened: false;
+    in-out property <[PylonRow]> rows;
+    in-out property <int> mode: 0;
+    in-out property <int> current-row: 3;
+    in-out property <string> message;
+    callback calibrate(int, bool, int);
+    callback rotate(int);
+    callback commit();
+    callback reset();
+    callback set-mode(int);
+    callback open-pylons();
+    callback back();
+}
+component PylonSymbol inherits ArtworkImage {
+    in property <int> color-index;
+    original: root.color-index == 0 ? @image-url("../assets/ev-red.png")
+        : root.color-index == 1 ? @image-url("../assets/ev-purple.png")
+        : root.color-index == 2 ? @image-url("../assets/ev-white.png")
+        : root.color-index == 3 ? @image-url("../assets/ev-yellow.png")
+        : root.color-index == 4 ? @image-url("../assets/ev-blue.png")
+        : @image-url("../assets/ev-green.png");
+}
+component PylonButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 30px;
+    border-radius: 15px;
+    border-width: 1px;
+    border-color: #2893b7;
+    background: touch.has-hover && root.enabled ? #2893b7 : #0c3a52;
+    opacity: root.enabled ? 1 : 0.5;
+    ReadingText {
+        text: root.text; color: #ddd; font-size: 15px;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    touch := GameTouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+export component OperationsPage inherits Rectangle {
+    background: transparent;
+    if !OperationsController.opened: Rectangle {
+        background: transparent;
+        link := ReadingText {
+            x: 0px; y: 8px; width: self.preferred-width; height: 30px;
+            text: "Eternity Vault - The Ancient Pylons"; color: #fdd31c; font-size: 15px;
+            vertical-alignment: center;
+            GameTouchArea { clicked => { OperationsController.open-pylons(); } }
+        }
+    }
+    if OperationsController.opened: Rectangle {
+        background: transparent;
+        PylonButton { x: 0px; y: 0px; width: 145px; text: "← Операции"; clicked => { OperationsController.back(); } }
+        preview := Rectangle {
+            x: (parent.width - 1100px) / 2; y: 34px; width: 440px; height: 440px;
+            background: transparent;
+            ArtworkImage { x: 0px; y: 25.74px; width: 440px; height: 382.8px; original: @image-url("../assets/hexagon.png"); }
+            // Exact source grid positions: 22,19,15,9,5,2 in six-color order.
+            for cell in 25: Rectangle {
+                x: Math.mod(cell, 5) * 88px; y: floor(cell / 5) * 88px; width: 88px; height: 88px;
+                background: transparent;
+                if cell == 22 || cell == 19 || cell == 15 || cell == 9 || cell == 5 || cell == 2: PylonSymbol {
+                    width: 88px; height: 88px;
+                    color-index: cell == 22 ? 0 : cell == 19 ? 1 : cell == 15 ? 2 : cell == 9 ? 3 : cell == 5 ? 4 : 5;
+                }
+            }
+            ReadingText {
+                x: 100px; y: 159px; width: 240px; height: 100px;
+                text: OperationsController.current-row >= 0 ? "\{OperationsController.current-row + 1}" : "";
+                color: #ddd; font-size: 75px; horizontal-alignment: center; vertical-alignment: center;
+            }
+            ReadingText {
+                x: 100px; y: OperationsController.current-row >= 0 ? 259px : 205px;
+                width: 240px; height: 28px;
+                text: OperationsController.current-row >= 0 ? "Текущий ряд" : "Пилон собран";
+                color: #ddd; font-size: 15px; horizontal-alignment: center;
+            }
+        }
+        pylon := Rectangle {
+            x: preview.x + 526px; y: 34px; width: 574px; height: 580px;
+            background: transparent;
+            for row[index] in OperationsController.rows: Rectangle {
+                x: 0px; y: index * 88px; width: 574px; height: 88px;
+                background: transparent;
+                if OperationsController.mode == 0: Rectangle {
+                    x: 0px; y: 0px; width: 124px; height: 88px; background: transparent;
+                    PylonButton { y: 10px; width: 124px; text: "Влево (Л/П)"; enabled: !row.committed; clicked => { OperationsController.calibrate(index, false, -1); } }
+                    PylonButton { y: 48px; width: 124px; text: "Влево (Центр)"; enabled: !row.committed; clicked => { OperationsController.calibrate(index, true, -1); } }
+                }
+                if OperationsController.mode == 1: ReadingText {
+                    x: 0px; width: 124px; height: 88px; text: "\{row.left-steps} раз(а)"; color: #ddd; font-size: 15px; horizontal-alignment: center; vertical-alignment: center;
+                }
+                PylonSymbol { x: 134px; width: 88px; height: 88px; color-index: row.target; }
+                PylonSymbol { x: 243px; width: 88px; height: 88px; color-index: row.center; }
+                PylonSymbol { x: 352px; width: 88px; height: 88px; color-index: row.target; }
+                if OperationsController.mode == 0: Rectangle {
+                    x: 450px; width: 124px; height: 88px; background: transparent;
+                    PylonButton { y: 10px; width: 124px; text: "Вправо (Л/П)"; enabled: !row.committed; clicked => { OperationsController.calibrate(index, false, 1); } }
+                    PylonButton { y: 48px; width: 124px; text: "Вправо (Центр)"; enabled: !row.committed; clicked => { OperationsController.calibrate(index, true, 1); } }
+                }
+                if OperationsController.mode == 1: ReadingText {
+                    x: 450px; width: 124px; height: 88px; text: "\{row.right-steps} раз(а)"; color: #ddd; font-size: 15px; horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            PylonButton { x: 8px; y: 372px; width: 274px; text: "Режим калибровки пилона"; clicked => { OperationsController.set-mode(0); } }
+            PylonButton { x: 292px; y: 372px; width: 274px; text: "Режим вращения пилона"; clicked => { OperationsController.set-mode(1); } }
+            if OperationsController.mode == 1 && OperationsController.current-row >= 0: Rectangle {
+                x: 0px; y: 422px; width: 574px; height: 117px; background: transparent;
+                PylonButton { x: 130px; y: 0px; width: 85px; text: "Влево"; clicked => { OperationsController.rotate(-1); } }
+                PylonButton { x: 225px; y: 0px; width: 124px; text: "Фиксация"; clicked => { OperationsController.commit(); } }
+                PylonButton { x: 359px; y: 0px; width: 85px; text: "Вправо"; clicked => { OperationsController.rotate(1); } }
+                ReadingText {
+                    x: 0px; y: 40px; width: 574px; height: 77px;
+                    text: "Для сборки текущего ряда нужно повернуть пилон:\n\{OperationsController.rows[OperationsController.current-row].left-steps} раз(а) влево, или\n\{OperationsController.rows[OperationsController.current-row].right-steps} раз(а) вправо";
+                    color: #ddd; font-size: 15px; horizontal-alignment: center;
+                }
+            }
+            PylonButton { x: 245px; y: OperationsController.mode == 1 && OperationsController.current-row >= 0 ? 545px : 422px; width: 84px; text: "Сброс"; clicked => { OperationsController.reset(); } }
+        }
+        if OperationsController.message != "": ReadingText {
+            x: preview.x; y: 490px; width: 440px; height: 60px;
+            text: OperationsController.message; color: #fdd31c; font-size: 15px;
+            horizontal-alignment: center; wrap: word-wrap;
+        }
+    }
+}

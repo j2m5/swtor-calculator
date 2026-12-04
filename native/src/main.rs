@@ -1,7 +1,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod alfe;
 mod artwork;
+mod dashboard;
 mod measurement;
+mod operations;
 mod presentation;
 mod probe;
 
@@ -9,7 +12,10 @@ slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
     let window = CalculatorWindow::new()?;
+    window.set_physical_control_is_meta(cfg!(target_os = "macos"));
     artwork::attach(&window);
+    dashboard::attach(&window);
+    operations::attach(&window);
     presentation::attach(&window);
     let _measurement_timer = probe::attach(&window);
     window.run()

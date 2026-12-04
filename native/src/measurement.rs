@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 pub struct Measurement {
     directory: PathBuf,
+    pub catalog_len: usize,
 }
 
 impl Measurement {
@@ -12,6 +13,7 @@ impl Measurement {
             .filter(|value| !value.is_empty())
             .map(|directory| Self {
                 directory: directory.into(),
+                catalog_len: swtor_core::Catalog::load().items.len(),
             })
     }
 
@@ -29,6 +31,7 @@ impl Measurement {
         Ok(Some(command))
     }
 
+    /// Optional read-only page/dialog state, published atomically with inventory.
     pub fn inspect(
         &self,
         bag: &[i32],
@@ -36,14 +39,25 @@ impl Measurement {
         accuracy: i64,
         visible: &[i32],
         shop_scroll_y: f32,
+        vendor_comment: &str,
+        pages: serde_json::Value,
     ) -> Result<(), String> {
-        if bag.len() != 108 || gear.len() != 14 || !shop_scroll_y.is_finite() {
+        if bag.len() < 108 || gear.len() != 14 || !shop_scroll_y.is_finite() {
             return Err(
-                "inspection requires 108 bag slots, 14 gear slots and finite scroll position"
+                "inspection requires at least 108 bag slots, 14 gear slots and finite scroll position"
                     .into(),
             );
         }
-        let json = format!("{{\"bag_catalog_ids\":{bag:?},\"gear_catalog_ids\":{gear:?},\"accuracy\":{accuracy},\"visible_catalog_ids\":{visible:?},\"shop_scroll_y\":{shop_scroll_y}}}");
+        let json = serde_json::to_vec(&serde_json::json!({
+            "bag_catalog_ids": bag,
+            "gear_catalog_ids": gear,
+            "accuracy": accuracy,
+            "visible_catalog_ids": visible,
+            "shop_scroll_y": shop_scroll_y,
+            "vendor_comment": vendor_comment,
+            "pages": pages,
+        }))
+        .map_err(|error| error.to_string())?;
         let pending = self.directory.join("inspect.tmp");
         std::fs::write(&pending, json).map_err(|error| error.to_string())?;
         std::fs::rename(pending, self.directory.join("inspect.json"))
@@ -72,7 +86,7 @@ impl Measurement {
             _ => return Err(format!("unknown acknowledgement phase: {phase}")),
         };
         if expected.is_some()
-            && (catalog_count != 176 || bag_slots != 108 || Some(occupied) != expected)
+            && (catalog_count != self.catalog_len || bag_slots != 108 || Some(occupied) != expected)
         {
             return Err(format!("unexpected displayed model for {phase}: catalog={catalog_count}, bag={bag_slots}, occupied={occupied}"));
         }
@@ -98,7 +112,10 @@ mod tests {
             std::process::id()
         ));
         std::fs::create_dir(&directory).unwrap();
-        Measurement { directory }
+        Measurement {
+            directory,
+            catalog_len: swtor_core::Catalog::load().items.len(),
+        }
     }
 
     #[test]
@@ -116,12 +133,15 @@ mod tests {
     #[test]
     fn acknowledgement_requires_the_complete_expected_gui_model() {
         let measurement = fixture();
-        assert!(measurement.acknowledge("purchase", 176, 108, 0).is_err());
-        assert!(measurement.acknowledge("purchase", 175, 108, 1).is_err());
-        assert!(measurement.acknowledge("fill", 176, 107, 108).is_err());
-        assert!(measurement.acknowledge("../escape", 176, 108, 1).is_err());
+        let count = measurement.catalog_len;
+        assert!(measurement.acknowledge("purchase", count, 108, 0).is_err());
+        assert!(measurement
+            .acknowledge("purchase", count - 1, 108, 1)
+            .is_err());
+        assert!(measurement.acknowledge("fill", count, 107, 108).is_err());
+        assert!(measurement.acknowledge("../escape", count, 108, 1).is_err());
         assert!(!measurement.directory.join("purchase.json").exists());
-        measurement.acknowledge("purchase", 176, 108, 1).unwrap();
+        measurement.acknowledge("purchase", count, 108, 1).unwrap();
         let json = std::fs::read_to_string(measurement.directory.join("purchase.json")).unwrap();
         assert!(json.contains("\"phase\":\"purchase\""));
         assert!(json.contains("\"occupied\":1"));
@@ -135,15 +155,37 @@ mod tests {
         let mut bag = [-1; 108];
         bag[1] = 12;
         assert!(measurement
-            .inspect(&bag[..107], &[-1; 14], 0, &[12], 0.0)
+            .inspect(
+                &bag[..107],
+                &[-1; 14],
+                0,
+                &[12],
+                0.0,
+                "",
+                serde_json::Value::Null
+            )
             .is_err());
         measurement
-            .inspect(&bag, &[-1; 14], 640, &[12, 24], 31.0)
+            .inspect(
+                &bag,
+                &[-1; 14],
+                640,
+                &[12, 24],
+                31.0,
+                "Тест: \"готово\"\n\\",
+                serde_json::json!({"active_page":"Builds"}),
+            )
             .unwrap();
         let json = std::fs::read_to_string(measurement.directory.join("inspect.json")).unwrap();
-        assert!(json.contains("\"bag_catalog_ids\":[-1, 12, -1"));
-        assert!(json.contains("\"accuracy\":640"));
-        assert!(json.contains("\"visible_catalog_ids\":[12, 24]"));
+        let inspection: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(inspection["bag_catalog_ids"][1], 12);
+        assert_eq!(inspection["accuracy"], 640);
+        assert_eq!(inspection["pages"]["active_page"], "Builds");
+        assert_eq!(
+            inspection["visible_catalog_ids"],
+            serde_json::json!([12, 24])
+        );
+        assert_eq!(inspection["vendor_comment"], "Тест: \"готово\"\n\\");
         std::fs::remove_dir_all(measurement.directory).unwrap();
     }
 }

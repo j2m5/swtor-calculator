@@ -1,0 +1,324 @@
+use super::{search_disciplines, BuildRequest};
+use crate::{Catalog, Character, Stats, EQUIPMENT_SLOTS};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::LazyLock};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Role {
+    #[serde(rename = "dps", alias = "damage")]
+    Damage,
+    #[serde(rename = "heal", alias = "healer")]
+    Healer,
+    #[serde(rename = "tank")]
+    Tank,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stim {
+    Versatile,
+    Proficient,
+    Fortitude,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccuracyGoal {
+    Rating(i64),
+    Percent(f64),
+}
+impl AccuracyGoal {
+    pub fn validate(self) -> Result<(), String> {
+        match self {
+            Self::Rating(v) if (0..=1_000_000).contains(&v) => Ok(()),
+            Self::Percent(v) if v.is_finite() && (0.0..=200.0).contains(&v) => Ok(()),
+            _ => Err("Invalid accuracy target".into()),
+        }
+    }
+    pub fn signed_difference(self, stats: &Stats) -> f64 {
+        match self {
+            Self::Rating(v) => (i128::from(stats.buffed_accuracy) - i128::from(v)) as f64,
+            Self::Percent(v) => stats.accuracy_white_percent - v,
+        }
+    }
+    pub fn deviation(self, stats: &Stats) -> f64 {
+        self.signed_difference(stats).abs()
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Augments {
+    #[default]
+    Lowest,
+    Rating(u32),
+    None,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuildBonus {
+    #[default]
+    Fortune,
+    Alacrity,
+    None,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GcdTarget {
+    #[default]
+    #[serde(rename = "1.4")]
+    Standard,
+    #[serde(rename = "1.3")]
+    Fast,
+}
+
+impl BuildRequest {
+    pub fn is_full_build(&self) -> bool {
+        self.slots.as_ref().is_none_or(|slots| {
+            slots.len() == EQUIPMENT_SLOTS.len()
+                && (0..EQUIPMENT_SLOTS.len()).all(|slot| slots.contains(&slot))
+        })
+    }
+
+    pub fn accuracy_target(&self, profile: &Discipline) -> AccuracyGoal {
+        let floor = profile.stats_requirement.accuracy;
+        let goal = self.accuracy_goal.unwrap_or(AccuracyGoal::Rating(floor));
+        if profile.role != Role::Damage || !self.is_full_build() {
+            return goal;
+        }
+        match goal {
+            AccuracyGoal::Rating(rating) => AccuracyGoal::Rating(rating.max(floor)),
+            // Percent targets in requests use total white accuracy, including the companion bonus.
+            AccuracyGoal::Percent(percent) => AccuracyGoal::Percent(percent.max(110.0)),
+        }
+    }
+
+    pub fn gcd_target(&self, profile: &Discipline) -> Option<GcdTarget> {
+        self.gcd.or_else(|| {
+            (profile.role != Role::Tank && (self.alacrity_goal.is_none() || self.is_full_build()))
+                .then_some(GcdTarget::Standard)
+        })
+    }
+
+    pub fn alacrity_target(&self, profile: &Discipline, guild: GuildBonus) -> Result<i64, String> {
+        let requested = self.alacrity_goal.unwrap_or(0);
+        if !(0..=1_000_000).contains(&requested) {
+            return Err("Invalid stat target".into());
+        }
+        let Some(gcd) = self.gcd_target(profile) else {
+            return Ok(requested);
+        };
+        let passive = profile.passive == Passive::Alacrity;
+        let zeal = guild == GuildBonus::Alacrity;
+        let floor = match (gcd, zeal, passive) {
+            (GcdTarget::Standard, false, false) => 2054,
+            (GcdTarget::Standard, false, true) => 1123,
+            (GcdTarget::Standard, true, false) => 560,
+            (GcdTarget::Standard, true, true) => 0,
+            (GcdTarget::Fast, true, false) => 3209,
+            (GcdTarget::Fast, true, true) => 2134,
+            (GcdTarget::Fast, false, _) => {
+                return Err("A 1.3s GCD requires the Zeal guild bonus".into())
+            }
+        };
+        Ok(floor.max(requested))
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Passive {
+    None,
+    Alacrity,
+    Accuracy,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Requirements {
+    pub accuracy: i64,
+    pub alacrity: i64,
+    pub shield: i64,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Discipline {
+    pub name: String,
+    #[serde(rename = "boundToClass")]
+    pub bound_to_class: String,
+    pub role: Role,
+    #[serde(rename = "statsRequirement")]
+    pub stats_requirement: Requirements,
+    pub keywords: Vec<String>,
+    pub implants: Vec<String>,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    pub passive: Passive,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Implant {
+    pub name: String,
+    pub stat: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BuildDefaults {
+    #[serde(rename = "targetRating")]
+    pub target_rating: u32,
+    pub guild: GuildBonus,
+}
+#[derive(Deserialize)]
+struct AlfeGlossary {
+    classes: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    disciplines: BTreeMap<String, Vec<String>>,
+    contexts: Vec<DisciplineContext>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct DisciplineContext {
+    pub terms: Vec<String>,
+    #[serde(flatten)]
+    pub target: ContextTarget,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum ContextTarget {
+    Role(Role),
+    Disciplines(Vec<String>),
+}
+
+impl ContextTarget {
+    pub fn applies_to(&self, profile: &Discipline) -> bool {
+        match self {
+            Self::Role(role) => profile.role == *role,
+            Self::Disciplines(names) => names.contains(&profile.name),
+        }
+    }
+}
+static ALFE_GLOSSARY: LazyLock<AlfeGlossary> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../data/alfe-glossary.json"))
+        .expect("validated Alfe glossary")
+});
+
+/// Canonical names and player aliases that can appear in either chat language.
+pub fn glossary_terms() -> impl Iterator<Item = &'static str> {
+    let glossary = &*ALFE_GLOSSARY;
+    let classes = glossary.classes.values().flat_map(|sides| {
+        sides.iter().flat_map(|(class, aliases)| {
+            std::iter::once(class.as_str()).chain(aliases.iter().map(String::as_str))
+        })
+    });
+    let disciplines = glossary
+        .disciplines
+        .iter()
+        .flat_map(|(pair, aliases)| pair.split('/').chain(aliases.iter().map(String::as_str)));
+    let roles = glossary
+        .contexts
+        .iter()
+        .flat_map(|context| context.terms.iter().map(String::as_str));
+    classes.chain(disciplines).chain(roles)
+}
+
+pub fn profiles() -> Vec<Discipline> {
+    let mut profiles: Vec<Discipline> =
+        serde_json::from_str(include_str!("../../../data/disciplines.json"))
+            .expect("validated profiles");
+    for profile in &mut profiles {
+        profile.aliases = ALFE_GLOSSARY
+            .disciplines
+            .get(&profile.name)
+            .expect("every profile has a glossary entry")
+            .clone();
+    }
+    profiles
+}
+pub fn implants() -> Vec<Implant> {
+    serde_json::from_str(include_str!("../../../data/implants.json")).expect("validated implants")
+}
+pub fn build_defaults() -> BuildDefaults {
+    serde_json::from_str(include_str!("../../../data/build-defaults.json"))
+        .expect("validated build defaults")
+}
+pub(super) fn class_aliases(pair: &str, class: &str) -> &'static [String] {
+    &ALFE_GLOSSARY.classes[pair][class]
+}
+pub(super) fn discipline_contexts() -> &'static [DisciplineContext] {
+    &ALFE_GLOSSARY.contexts
+}
+pub fn resolve_discipline(query: &str) -> Result<Discipline, String> {
+    let mut candidates = search_disciplines(query);
+    if candidates.len() == 1 {
+        Ok(candidates.remove(0))
+    } else if candidates.is_empty() {
+        Err(format!("Unknown discipline: {query}"))
+    } else {
+        Err(format!(
+            "Specify discipline: {}",
+            candidates
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    }
+}
+pub fn set_stim(character: &mut Character, stim: Stim) {
+    character.buffs.stim_mastery = stim == Stim::Versatile;
+    character.buffs.stim_accuracy = stim == Stim::Proficient;
+    character.buffs.stim_endurance = stim == Stim::Fortitude;
+}
+pub fn choose_stim(
+    role: Role,
+    gear: &Character,
+    catalog: &Catalog,
+    goal: AccuracyGoal,
+    requested: Option<Stim>,
+) -> Result<Stim, String> {
+    goal.validate()?;
+    if let Some(stim) = requested {
+        let valid = match role {
+            Role::Damage => stim != Stim::Fortitude,
+            Role::Healer => stim == Stim::Versatile,
+            Role::Tank => stim == Stim::Fortitude,
+        };
+        return if valid {
+            Ok(stim)
+        } else {
+            Err("Requested stim conflicts with the discipline role".into())
+        };
+    }
+    match role {
+        Role::Healer => Ok(Stim::Versatile),
+        Role::Tank => Ok(Stim::Fortitude),
+        Role::Damage => {
+            let mut candidate = gear.clone();
+            set_stim(&mut candidate, Stim::Versatile);
+            let red = goal.signed_difference(&candidate.stats(catalog));
+            set_stim(&mut candidate, Stim::Proficient);
+            let yellow = goal.signed_difference(&candidate.stats(catalog));
+            // Yellow only adds accuracy. Use it whenever red still falls short.
+            Ok(if red < 0.0 && yellow > red {
+                Stim::Proficient
+            } else {
+                Stim::Versatile
+            })
+        }
+    }
+}
+pub fn apply_profile(
+    character: &mut Character,
+    catalog: &Catalog,
+    profile: &Discipline,
+    guild: Option<GuildBonus>,
+    stim: Option<Stim>,
+    goal: Option<AccuracyGoal>,
+) -> Result<(), String> {
+    let mut next = character.clone();
+    next.buffs.discipline_alacrity = profile.passive == Passive::Alacrity;
+    next.buffs.discipline_accuracy = profile.passive == Passive::Accuracy;
+    let guild = guild.unwrap_or_else(|| build_defaults().guild);
+    next.buffs.guild_critical = guild == GuildBonus::Fortune;
+    next.buffs.guild_alacrity = guild == GuildBonus::Alacrity;
+    let selected = choose_stim(
+        profile.role,
+        &next,
+        catalog,
+        goal.unwrap_or(AccuracyGoal::Rating(profile.stats_requirement.accuracy)),
+        stim,
+    )?;
+    set_stim(&mut next, selected);
+    *character = next;
+    Ok(())
+}

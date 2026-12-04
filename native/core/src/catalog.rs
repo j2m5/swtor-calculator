@@ -4,6 +4,8 @@ use serde::Deserialize;
 #[derive(Clone, Debug, Deserialize)]
 pub struct Item {
     pub name: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
     pub category: String,
     pub quality: String,
     pub icon: String,
@@ -17,6 +19,12 @@ pub struct Item {
     pub secondarystat: u32,
     #[serde(skip)]
     pub stats: RawStats,
+}
+
+impl Item {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.name.as_str()).chain(self.aliases.iter().map(String::as_str))
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Catalog {

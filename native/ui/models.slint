@@ -1,0 +1,14 @@
+export struct ItemRow {
+    id: int,
+    name: string,
+    icon: image,
+    quality: color,
+    name-color: color,
+    detail: string,
+    rating: string,
+    price: string,
+}
+export struct SlotRow { label: string, item: ItemRow, occupied: bool }
+export struct StatRow { label: string, value: string, group: string }
+export struct BuffRow { label: string, icon: image, active: bool, group: string, detail: string }
+export struct FilterOption { label: string, value: string, selected: bool }

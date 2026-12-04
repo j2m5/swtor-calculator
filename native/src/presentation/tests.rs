@@ -1,4 +1,27 @@
 use super::*;
+use std::collections::HashSet;
+
+#[test]
+fn all_greetings_and_all_other_purchase_lines_are_reachable() {
+    let lines = VendorComments::load();
+    fastrand::seed(314);
+    let greetings: HashSet<_> = (0..512).map(|_| lines.greeting()).collect();
+    assert_eq!(greetings.len(), lines.on_load.len());
+    assert!(lines
+        .on_buy
+        .iter()
+        .all(|sale| !greetings.contains(sale.as_str())));
+    for previous in std::iter::once("").chain(lines.on_buy.iter().map(String::as_str)) {
+        let actual: HashSet<_> = (0..128).map(|_| lines.after_purchase(previous)).collect();
+        let eligible: HashSet<_> = lines
+            .on_buy
+            .iter()
+            .map(String::as_str)
+            .filter(|s| *s != previous)
+            .collect();
+        assert_eq!(actual, eligible);
+    }
+}
 
 #[test]
 fn selected_options_and_shop_share_original_ids_after_multiple_selections() {
@@ -25,7 +48,7 @@ fn selected_options_and_shop_share_original_ids_after_multiple_selections() {
     assert_eq!(filters.visible(&catalog).len(), 10);
     assert_eq!(
         Filters::default().visible(&catalog),
-        (0..176).collect::<Vec<_>>()
+        (0..catalog.items.len()).collect::<Vec<_>>()
     );
 }
 

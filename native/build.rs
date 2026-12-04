@@ -22,7 +22,7 @@ fn main() {
     }
     let mut source = String::from("fn icon_bytes(name: &str) -> &'static [u8] { match name {\n");
     for name in icons {
-        let path = format!("/../src/assets/{name}");
+        let path = format!("/assets/{name}");
         writeln!(
             source,
             "{name:?} => include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {path:?})),"

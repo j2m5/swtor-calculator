@@ -6,8 +6,8 @@ export component GameTouchArea inherits TouchArea {
     in property <bool> interactive-cursor: true;
     private property <float> device-scale: 1px / 1phx;
     private property <image> original: root.interactive-cursor
-        ? @image-url("../../src/assets/pointer.png")
-        : @image-url("../../src/assets/cursor.png");
+        ? @image-url("../assets/pointer.png")
+        : @image-url("../assets/cursor.png");
     private property <ArtworkRegion> full-image;
     private property <image> cursor-image: ArtworkSampler.sample(root.original,
         root.full-image, round(root.original.width * root.device-scale),

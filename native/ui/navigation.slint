@@ -1,0 +1,28 @@
+import { ReadingText } from "typography.slint";
+import { GameTouchArea } from "cursors.slint";
+
+export enum Page { home, dashboard, operations, builds }
+
+component PageLink inherits Rectangle {
+    in property <string> label;
+    in property <bool> current;
+    callback activated;
+    background: transparent;
+    ReadingText {
+        text: root.label; font-size: 15px;
+        color: root.current ? #96a4a8 : hit.has-hover ? #8fd8ed : #d4d1cb;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    hit := GameTouchArea { clicked => { root.activated(); } }
+}
+
+export component PageNavigation inherits Rectangle {
+    in property <Page> page;
+    callback navigate(Page);
+    width: 509px; height: 30px; background: transparent;
+    PageLink { x: 0px; width: 90px; label: "Главная"; current: root.page == Page.home; activated => { root.navigate(Page.home); } }
+    PageLink { x: 96px; width: 121px; label: "Подробнее"; current: root.page == Page.dashboard; activated => { root.navigate(Page.dashboard); } }
+    PageLink { x: 221px; width: 106px; label: "Операции"; current: root.page == Page.operations; activated => { root.navigate(Page.operations); } }
+    PageLink { x: 331px; width: 178px; label: "Сохранённые билды"; current: root.page == Page.builds; activated => { root.navigate(Page.builds); } }
+    for offset in [91, 216, 326]: Text { x: offset * 1px; width: 8px; height: parent.height; vertical-alignment: center; text: "/"; color: #647d89; font-size: 14px; }
+}

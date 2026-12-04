@@ -25,6 +25,7 @@ if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
 $ExecutableSha256 = (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash
 $ExecutableBytes = (Get-Item -LiteralPath $Executable).Length
+$bundledCatalog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '../data/catalog.json') | ConvertFrom-Json
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Drawing;
@@ -32,8 +33,23 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class SwtorMeasureWindow {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint first, uint second, bool attach);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
+    public static void Activate(IntPtr window) {
+        uint current = GetCurrentThreadId();
+        uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+        bool attached = current != foreground && AttachThreadInput(current, foreground, true);
+        try {
+            BringWindowToTop(window);
+            SetForegroundWindow(window);
+        } finally {
+            if (attached) AttachThreadInput(current, foreground, false);
+        }
+    }
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr destination, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr context);
@@ -67,7 +83,7 @@ public static class SwtorMeasureWindow {
             bool printed;
             try { printed = PrintWindow(window, target, 3); } finally { graphics.ReleaseHdc(target); }
             bool textured = false;
-            if (printed) using (Bitmap source = Crop(client, 21, 267)) {
+            if (printed) using (Bitmap source = Crop(client, 21, 272)) {
                 double[] texture = Texture(source);
                 textured = texture[0] >= 16 && texture[1] >= 35;
             }
@@ -109,7 +125,7 @@ public static class SwtorMeasureWindow {
     public static double[] InspectArtwork(IntPtr window, bool firstBag, bool lastBag) {
         int method;
         using (Bitmap client = CaptureClient(window, out method))
-        using (Bitmap source = Crop(client, 21, 267)) {
+        using (Bitmap source = Crop(client, 21, 272)) {
             double[] reference = Texture(source);
             double[] result = new double[] { reference[0], reference[1], 0, 0, 0, 0, 255, method, -1 };
             if (firstBag) using (Bitmap target = Crop(client, 1120, 114)) {
@@ -146,7 +162,7 @@ function Wait-Acknowledgement($Process, [string]$Directory, [string]$Phase, [int
         Start-Sleep -Milliseconds 5
     }
     $ack = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-    if ($ack.phase -ne $Phase -or $ack.catalog_count -ne 176 -or $ack.bag_slots -ne 108 -or $ack.occupied -ne $Occupied) {
+    if ($ack.phase -ne $Phase -or $ack.catalog_count -ne $bundledCatalog.Count -or $ack.bag_slots -ne 108 -or $ack.occupied -ne $Occupied) {
         throw "Unexpected displayed GUI model: $(ConvertTo-Json -Compress $ack)"
     }
     if ($ack.unix_micros -le 0) { throw 'Acknowledgement lacks its GUI update timestamp.' }
@@ -241,8 +257,8 @@ function Read-Inspection($Process, [string]$Directory) {
         if ([DateTime]::UtcNow -gt $deadline) { throw 'App did not acknowledge read-only inspect command.' }
         Start-Sleep -Milliseconds 5
     }
-    $snapshot = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-    if ($snapshot.bag_catalog_ids.Count -ne 108 -or $snapshot.gear_catalog_ids.Count -ne 14) {
+    $snapshot = Get-Content -Raw -Encoding UTF8 -LiteralPath $path | ConvertFrom-Json
+    if ($snapshot.bag_catalog_ids.Count -lt 108 -or $snapshot.gear_catalog_ids.Count -ne 14) {
         throw 'Inspection is not the complete displayed bag and gear model.'
     }
     return $snapshot
@@ -297,19 +313,23 @@ function Save-SmokeScreenshot($Process, [string]$Suffix = '') {
     } finally { $bitmap.Dispose() }
 }
 
-function Get-BagPixelDigest([IntPtr]$Window) {
-    # Actual desktop pixels inside bag0, excluding the slot border and cursor.
+function Get-BagPixelDigest([IntPtr]$Window,[ValidateRange(0,107)][int]$VisibleCell = 0) {
+    # Actual desktop pixels inside a visible bag cell, excluding the slot border.
+    Get-ClientPixelDigest $Window (1120 + ($VisibleCell % 9) * 42) (114 + [Math]::Floor($VisibleCell / 9) * 42) 27 27
+}
+
+function Get-ClientPixelDigest([IntPtr]$Window,[int]$X,[int]$Y,[int]$Width,[int]$Height) {
     if ([SwtorMeasureWindow]::GetForegroundWindow() -ne $Window) { throw 'Measured window lost foreground before pixel confirmation.' }
     Add-Type -AssemblyName System.Drawing
     $rect = New-Object 'SwtorMeasureWindow+Rect'
     $origin = New-Object 'SwtorMeasureWindow+Point'
-    if (-not [SwtorMeasureWindow]::GetClientRect($Window, [ref]$rect)) { throw 'Cannot locate bag pixel region.' }
-    $origin.x = [int][Math]::Round(1120 * $rect.right / 1500.0)
-    $origin.y = [int][Math]::Round(114 * $rect.bottom / 745.0)
-    if (-not [SwtorMeasureWindow]::ClientToScreen($Window, [ref]$origin)) { throw 'Cannot map bag pixel region to desktop.' }
-    $width = [Math]::Max(1, [int][Math]::Round(27 * $rect.right / 1500.0))
-    $height = [Math]::Max(1, [int][Math]::Round(27 * $rect.bottom / 745.0))
-    $bitmap = [Drawing.Bitmap]::new($width, $height)
+    if (-not [SwtorMeasureWindow]::GetClientRect($Window, [ref]$rect)) { throw 'Cannot locate client area.' }
+    $origin.x = [int][Math]::Round($X * $rect.right / 1500.0)
+    $origin.y = [int][Math]::Round($Y * $rect.bottom / 745.0)
+    if (-not [SwtorMeasureWindow]::ClientToScreen($Window, [ref]$origin)) { throw 'Cannot map client pixel region to desktop.' }
+    $pixelWidth = [Math]::Max(1, [int][Math]::Round($Width * $rect.right / 1500.0))
+    $pixelHeight = [Math]::Max(1, [int][Math]::Round($Height * $rect.bottom / 745.0))
+    $bitmap = [Drawing.Bitmap]::new($pixelWidth, $pixelHeight)
     try {
         $graphics = [Drawing.Graphics]::FromImage($bitmap)
         try { $graphics.CopyFromScreen($origin.x, $origin.y, 0, 0, $bitmap.Size) } finally { $graphics.Dispose() }
@@ -339,7 +359,7 @@ function Invoke-MouseSmoke {
         $window = $process.MainWindowHandle
         if ($window -eq [IntPtr]::Zero) { throw 'Smoke app has no native GUI window.' }
         [void][SwtorMeasureWindow]::ShowWindow($window, 9)
-        [void][SwtorMeasureWindow]::SetForegroundWindow($window)
+        [SwtorMeasureWindow]::Activate($window)
         Start-Sleep -Milliseconds 300
         if ($ScrollDiagnostics) {
             $initial = Read-Inspection $process $directory
@@ -367,9 +387,12 @@ function Invoke-MouseSmoke {
             $json
             return
         }
-        $catalogPath = Join-Path $PSScriptRoot '../data/catalog.json'
-        $catalog = Get-Content -Raw -Encoding UTF8 -LiteralPath $catalogPath | ConvertFrom-Json
-        if ($catalog.Count -ne 176) { throw "Bundled catalog JSON did not decode into176 items: $($catalog.Count)." }
+        $catalog = $bundledCatalog
+        $commentsPath = Join-Path $PSScriptRoot '../data/vendor-comments.json'
+        $comments = Get-Content -Raw -Encoding UTF8 -LiteralPath $commentsPath | ConvertFrom-Json
+        if (@($comments.onLoad).Count -eq 0 -or @($comments.onBuy).Count -lt 2) { throw 'Vendor comment data requires greetings and at least two purchase comments.' }
+        $greeting = Read-Inspection $process $directory
+        if ($comments.onLoad -cnotcontains $greeting.vendor_comment) { throw 'Initial displayed vendor comment is not an onLoad greeting.' }
         $helmetId = -1
         foreach ($index in 0..($catalog.Count - 1)) {
             if ($catalog[$index].name -eq "Rakata Force Lord's Helmet") { $helmetId = $index; break }
@@ -383,12 +406,14 @@ function Invoke-MouseSmoke {
         Invoke-PointerClick $window 214 244
         Invoke-PointerClick $window 700 210
         $filtered = Read-Inspection $process $directory
-        if ($filtered.visible_catalog_ids.Count -ge 176 -or $filtered.visible_catalog_ids.Count -eq 0) { throw 'Pointer filters did not narrow the real catalog.' }
+        if ($filtered.vendor_comment -cne $greeting.vendor_comment) { throw 'Pointer filters changed the displayed greeting without a purchase.' }
+        if ($filtered.visible_catalog_ids.Count -ge $catalog.Count -or $filtered.visible_catalog_ids.Count -eq 0) { throw 'Pointer filters did not narrow the real catalog.' }
         if ($filtered.visible_catalog_ids[0] -ne $helmetId) { throw "Filtered first row is $($filtered.visible_catalog_ids[0]), expected original catalog id $helmetId." }
         $emptyBagPixels = Get-BagPixelDigest $window
         Invoke-PointerClick $window 140 280 -Right
         $bought = Read-Inspection $process $directory
         if ($bought.bag_catalog_ids[0] -ne $helmetId) { throw 'Pointer purchase did not reach displayed bag slot0.' }
+        if ($comments.onBuy -cnotcontains $bought.vendor_comment) { throw 'Successful pointer purchase did not display an onBuy comment.' }
         Start-Sleep -Milliseconds 300
         $purchasedBagPixels = Get-BagPixelDigest $window
         if ($emptyBagPixels -eq $purchasedBagPixels) { throw 'GUI model changed but actual displayed bag0 interior pixels did not change after purchase.' }
@@ -401,20 +426,26 @@ function Invoke-MouseSmoke {
         Invoke-PointerDrag $window 1133 127 1175 127
         $moved = Read-Inspection $process $directory
         if ($moved.bag_catalog_ids[0] -ne -1 -or $moved.bag_catalog_ids[1] -ne $helmetId) { throw 'Pointer drag did not move bag0 to bag1.' }
+        if ($moved.vendor_comment -cne $bought.vendor_comment) { throw 'Moving an item changed the displayed vendor comment.' }
         Invoke-PointerClick $window 140 280 -Right
         $beforeRejected = Read-Inspection $process $directory
+        if ($beforeRejected.bag_catalog_ids[0] -ne $helmetId -or $beforeRejected.bag_catalog_ids[1] -ne $helmetId) { throw 'Second pointer purchase did not reach the displayed free bag slot.' }
+        if ($comments.onBuy -cnotcontains $beforeRejected.vendor_comment -or $beforeRejected.vendor_comment -ceq $bought.vendor_comment) { throw 'Second successful pointer purchase did not choose a different onBuy comment.' }
         Invoke-PointerDrag $window 1133 127 1175 127
         $rejected = Read-Inspection $process $directory
         if (($beforeRejected.bag_catalog_ids -join ',') -ne ($rejected.bag_catalog_ids -join ',')) { throw 'Dragging into an occupied slot mutated the displayed bag.' }
+        if ($rejected.vendor_comment -cne $beforeRejected.vendor_comment) { throw 'Rejected occupied drop changed the displayed vendor comment.' }
         Invoke-PointerClick $window 1175 127 -Right
         $equipped = Read-Inspection $process $directory
         if ($equipped.bag_catalog_ids[1] -ne -1 -or $equipped.gear_catalog_ids -notcontains $helmetId -or $equipped.accuracy -ne 640) { throw 'Pointer equip did not update displayed gear and Accuracy640.' }
+        if ($equipped.vendor_comment -cne $beforeRejected.vendor_comment) { throw 'Equipping an item changed the displayed vendor comment.' }
         Invoke-PointerClick $window 988 398 -Right
         $unequipped = Read-Inspection $process $directory
         if ($unequipped.gear_catalog_ids -contains $helmetId -or $unequipped.bag_catalog_ids[1] -ne $helmetId -or $unequipped.accuracy -ne 0) { throw 'Pointer unequip did not restore displayed bag and Accuracy0.' }
+        if ($unequipped.vendor_comment -cne $beforeRejected.vendor_comment) { throw 'Unequipping an item changed the displayed vendor comment.' }
         Invoke-PointerClick $window 275 207
         $reset = Read-Inspection $process $directory
-        if ($reset.visible_catalog_ids.Count -ne 176) { throw 'Pointer reset did not restore all176 catalog rows.' }
+        if ($reset.visible_catalog_ids.Count -ne $catalog.Count) { throw 'Pointer reset did not restore the full catalog.' }
         Invoke-PointerDrag $window 282 269 282 600
         $scrolled = Read-Inspection $process $directory
         if ($scrolled.shop_scroll_y -eq $reset.shop_scroll_y) { throw "Dragging custom scrollbar thumb did not change actual shop offset ($($reset.shop_scroll_y) -> $($scrolled.shop_scroll_y))." }
@@ -423,13 +454,36 @@ function Invoke-MouseSmoke {
         Start-Sleep -Milliseconds 150
         $wheeled = Read-Inspection $process $directory
         if ($wheeled.shop_scroll_y -eq $scrolled.shop_scroll_y) { throw 'Real mouse wheel did not change actual shop offset.' }
+        $longest = $comments.onBuy | Sort-Object -Property Length -Descending | Select-Object -First 1
+        for ($attempt=0; $attempt -lt 40; $attempt++) {
+            Invoke-PointerClick $window 140 280 -Right
+            $quoteState = Read-Inspection $process $directory
+            if ($quoteState.vendor_comment -ceq $longest) { break }
+        }
+        if ($quoteState.vendor_comment -cne $longest) { throw 'The longest purchase line was never shown.' }
+        [SwtorMeasureWindow]::Move($window,110,130)
+        Start-Sleep -Milliseconds 150
+        $quoteTop = Get-ClientPixelDigest $window 25 88 250 96
+        [SwtorMeasureWindow]::mouse_event(0x0800,0,0,4294966816,[UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 180
+        if ((Get-ClientPixelDigest $window 25 88 250 96) -eq $quoteTop) { throw 'The end of the longest purchase line is unreachable by scrolling.' }
+        if ((Read-Inspection $process $directory).shop_scroll_y -ne $quoteState.shop_scroll_y) { throw 'Scrolling the quote moved the shop catalog.' }
+        [SwtorMeasureWindow]::mouse_event(0x0800,0,0,480,[UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 180
+        if ((Get-ClientPixelDigest $window 25 88 250 96) -ne $quoteTop) { throw 'Scrolling back did not restore the beginning of the line.' }
+        Invoke-PointerClick $window 600 53
+        $details = Read-Inspection $process $directory
+        if ($details.pages.active_page -ne 'Dashboard') { throw 'Could not leave the home screen.' }
+        Invoke-PointerClick $window 485 53
+        $back = Read-Inspection $process $directory
+        if ($back.pages.active_page -ne 'Home' -or $comments.onLoad -cnotcontains $back.vendor_comment) { throw 'Returning to the main screen did not select an original opening line.' }
         $result = [ordered]@{
             mode = 'real Windows pointer smoke'; passed = $true; original_helmet_catalog_id = $helmetId
             executable = $Executable; executable_sha256 = $ExecutableSha256; executable_bytes = $ExecutableBytes
             purchase_pixel_confirmation = @{ empty_bag0_sha256 = $emptyBagPixels; purchased_bag0_sha256 = $purchasedBagPixels; wait_after_model_update_ms = 300 }
             timing_limit = 'Pixel confirmation is a separate smoke assertion after real filtered input and a render pause; benchmark startup measures process creation to GUI model update.'
-            checks = @('category and rating filters', 'purchase displayed original catalog item', 'drag to free cell', 'occupied drop rejected', 'equip Accuracy640', 'unequip Accuracy0', 'reset176', 'custom thumb drag', 'mouse wheel')
-            snapshots = @{ filtered = $filtered; bought = $bought; moved = $moved; occupied_drop = $rejected; equipped = $equipped; unequipped = $unequipped; reset = $reset; scrolled = $scrolled; wheeled = $wheeled }
+            checks = @('onLoad greeting survives filters', 'category and rating filters', 'purchase displayed original catalog item and onBuy comment', 'next successful purchase changes onBuy comment', 'drag to free cell preserves comment', 'occupied drop rejected and preserves comment', 'equip Accuracy640 preserves comment', 'unequip Accuracy0 preserves comment', 'reset restores full catalog', 'custom thumb drag', 'mouse wheel', 'long original vendor line scrolls independently in both directions', 'return home selects an original greeting')
+            snapshots = @{ greeting = $greeting; filtered = $filtered; bought = $bought; moved = $moved; second_purchase = $beforeRejected; occupied_drop = $rejected; equipped = $equipped; unequipped = $unequipped; reset = $reset; scrolled = $scrolled; wheeled = $wheeled }
         }
         $outputFullPath = [IO.Path]::GetFullPath($OutputPath)
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($outputFullPath))
@@ -519,7 +573,7 @@ $result = [ordered]@{
     executable = $Executable; measured_at_utc = [DateTime]::UtcNow.ToString('o')
     executable_sha256 = $ExecutableSha256; executable_bytes = $ExecutableBytes
     operating_system = [Environment]::OSVersion.VersionString; logical_client_size = @(1500, 745)
-    wait_seconds_after_state = 9; runs_per_state = 3; catalog_count = 176; bag_slots = 108
+    wait_seconds_after_state = 9; runs_per_state = 3; catalog_count = $bundledCatalog.Count; bag_slots = 108
     filled_purchase_sequence = 'Original catalog indices 0 through 107, dispatched through ordinary GUI buy callbacks.'
     startup_event = 'OS process creation timestamp to app-side verification that the first normal buy callback updated the displayed Slint bag model.'
     artwork_score_fields = @('shop0_unique_colors', 'shop0_spatial_channel_range', 'bag0_unique_colors', 'bag0_spatial_channel_range', 'bag107_unique_colors', 'bag107_spatial_channel_range', 'shop0_to_bag0_mean_absolute_rgb_difference', 'capture_method_1_PrintWindow_2_GetDC', 'bag0_to_adjacent_empty_mean_absolute_rgb_difference')

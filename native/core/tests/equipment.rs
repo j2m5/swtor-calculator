@@ -95,12 +95,66 @@ fn stim_discipline_and_guild_groups_reject_a_second_bonus_without_mutating() {
 #[test]
 fn catalog_can_be_loaded_without_external_files() {
     let catalog = Catalog::load();
-    assert_eq!(catalog.items.len(), 176);
+    assert_eq!(catalog.items.len(), 178);
     assert_eq!(catalog.items[0].name, "Intelligence Agent's Helmet");
-    assert_eq!(
-        catalog.items.last().unwrap().name,
-        "Advanced Red War Heros's Crystal"
-    );
+    assert_eq!(catalog.items[175].name, "Advanced Red War Heros's Crystal");
+}
+
+#[test]
+fn raid_masks_are_distinct_empty_shells_and_keep_their_modules_in_saved_builds() {
+    let catalog = Catalog::load();
+    let store = swtor_core::saves::BuildStore::open(":memory:").unwrap();
+    for (name, icon, quality) in [
+        (
+            "Dread Guard's Corrupted Mask",
+            "dread-guards-corrupted-mask.png",
+            "moddable",
+        ),
+        (
+            "Crest of the Dread Master",
+            "crest-of-the-dread-master.png",
+            "legendary",
+        ),
+    ] {
+        let id = catalog
+            .items
+            .iter()
+            .position(|i| i.name == name)
+            .expect(name);
+        assert!(id >= 176);
+        let item = &catalog.items[id];
+        assert_eq!(item.icon, icon);
+        assert_eq!(item.price, catalog.items[0].price);
+        assert_eq!(
+            item.components,
+            ["armoring", "mod", "enhancement", "augment"]
+        );
+        assert!(catalog.filter(&["helmet"], &[0], &[quality]).contains(&id));
+        let mut player = Character::default();
+        let bag = player.buy(&catalog, id).unwrap();
+        assert_eq!(player.equip(&catalog, bag).unwrap(), 0);
+        let helmet = player.equipment[0].unwrap();
+        assert_eq!(player.item_stats(&catalog, helmet), RawStats::default());
+        for (socket, category) in item.components.iter().enumerate() {
+            let module = catalog
+                .items
+                .iter()
+                .position(|i| &i.category == category)
+                .unwrap();
+            let bag = player.buy(&catalog, module).unwrap();
+            let owned = player.inventory[bag].unwrap();
+            assert_eq!(
+                player
+                    .install_modification(&catalog, helmet, bag, owned)
+                    .unwrap(),
+                socket
+            );
+        }
+        assert_eq!(player.modifications[&helmet.id].iter().flatten().count(), 4);
+        assert_ne!(player.item_stats(&catalog, helmet), RawStats::default());
+        let key = store.save(name, &player, &catalog).unwrap();
+        assert_eq!(store.load(&key, &catalog).unwrap(), player);
+    }
 }
 
 fn find(c: &Catalog, name: &str) -> usize {
@@ -117,7 +171,7 @@ fn filtered_purchase_uses_source_identity_and_reset_restores_all_items() {
     let mut p = Character::default();
     p.buy(&c, indices[0]).unwrap();
     assert_eq!(p.inventory[0].unwrap().item, indices[0]);
-    assert_eq!(c.filter(&[], &[], &[]).len(), 176);
+    assert_eq!(c.filter(&[], &[], &[]).len(), c.items.len());
     assert!(c.filter(&["missing"], &[], &[]).is_empty());
 }
 
@@ -131,7 +185,7 @@ fn multiple_selected_categories_ratings_and_qualities_preserve_legacy_order() {
     );
     // OR within each dimension, AND between dimensions, and no duplicates.
     let filtered = c.filter(&["helmet", "helmet"], &[0, 344], &["artifact", "legendary"]);
-    assert_eq!(filtered.len(), 11);
+    assert_eq!(filtered.len(), 12);
     assert_eq!(c.items[filtered[0]].name, "Intelligence Agent's Helmet");
     assert!(filtered.windows(2).all(|w| w[0] < w[1]));
 }
