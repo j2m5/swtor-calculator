@@ -1,0 +1,25 @@
+[Unit]
+Description=Dedicated AlfeAI HTTPS listener
+After=network.target alfeai.service
+Requires=alfeai.service
+
+[Service]
+DynamicUser=yes
+RuntimeDirectory=alfeai-edge
+RuntimeDirectoryMode=0700
+LoadCredential=server.pem:/etc/alfeai/tls/server.pem
+LoadCredential=server.key:/etc/alfeai/tls/server.key
+ExecStartPre=/usr/sbin/nginx -t -q -p /run/alfeai-edge -c /opt/alfeai/nginx.conf
+ExecStart=/usr/sbin/nginx -p /run/alfeai-edge -c /opt/alfeai/nginx.conf -g "daemon off;"
+Restart=on-failure
+RestartSec=2
+KillSignal=SIGQUIT
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -1,12 +1,12 @@
 use super::provider;
 #[path = "tests/augment_orders.rs"]
 mod augment_orders;
+#[path = "tests/refit.rs"]
+mod refit;
 #[path = "tests/role_builds.rs"]
 mod role_builds;
 #[path = "tests/theory_scope.rs"]
 mod theory_scope;
-#[path = "tests/refit.rs"]
-mod refit;
 use serde_json::json;
 use std::{
     io::{Read, Write},
@@ -209,7 +209,9 @@ fn sorc_medic_order_equips_corruption_and_answers_in_russian() {
     assert_eq!(result.reports.len(), 1);
     assert_eq!(result.reports[0].tool, "prepare_requested_build");
     assert_eq!(result.reports[0].result["source"], "model_tool_call");
-    let active = result.character.expect("the order must equip the active character");
+    let active = result
+        .character
+        .expect("the order must equip the active character");
     assert_eq!(active.equipment.iter().flatten().count(), 14);
     assert!(active.buffs.stim_mastery && active.buffs.guild_critical);
     assert!(
@@ -228,13 +230,13 @@ fn service_overload_keeps_the_requested_vengeance_build_and_preview() {
         (
             "собери билд на джагу в венге",
             false,
-            "Z.ai HTTP 429 (1305)",
+            "AI service HTTP 429 (1305)",
         ),
-        ("собери билд на джагу в венге", false, "DeepSeek HTTP 503"),
+        ("собери билд на джагу в венге", false, "AI service HTTP 503"),
         (
             "Recommend a Vengeance build with Zeal and GCD 1.3",
             true,
-            "DeepSeek HTTP 503",
+            "AI service HTTP 503",
         ),
     ] {
         let history = chat(prompt);
@@ -301,12 +303,12 @@ fn local_overload_recovery_respects_cancellation_and_other_service_errors() {
     let initial = Character::default();
     let history = chat("собери билд на джагу в венге");
     for (message, stop) in [
-        ("Z.ai HTTP 401", false),
-        ("Z.ai HTTP 429 (1308)", false),
-        ("Z.ai HTTP 429 (1305)", true),
-        ("DeepSeek HTTP 402", false),
-        ("DeepSeek HTTP 429", false),
-        ("DeepSeek HTTP 503", true),
+        ("AI service HTTP 401", false),
+        ("AI service HTTP 429 (1308)", false),
+        ("AI service HTTP 429 (1305)", true),
+        ("AI service HTTP 402", false),
+        ("AI service HTTP 429", false),
+        ("AI service HTTP 503", true),
     ] {
         let request = super::game_tools::grounded_build(&history).unwrap();
         let mut backend = Unavailable {
@@ -333,7 +335,7 @@ fn local_overload_recovery_respects_cancellation_and_other_service_errors() {
     }
     let freeform = chat("Why should I use a red stim?");
     let mut backend = Unavailable {
-        reason: "Z.ai HTTP 429 (1305)",
+        reason: "AI service HTTP 429 (1305)",
         calls: 0,
         stop: false,
     };
@@ -392,19 +394,19 @@ fn glm_receives_catalog_values_and_active_stim_before_answering_in_either_langua
 }
 
 #[test]
-fn glm_errors_distinguish_overload_and_credentials_in_the_players_language() {
+fn saved_service_errors_distinguish_overload_and_credentials_in_the_players_language() {
     let catalog = Catalog::load();
     for (msg, ru, en) in [
         ("Z.ai HTTP 429 (1305)", "перегруж", "overload"),
         ("Z.ai HTTP 429 (13050)", "лимит", "limit"),
-        ("Z.ai HTTP 401", "AI_API_KEY", "AI_API_KEY"),
-        ("DeepSeek HTTP 401", "AI_API_KEY", "AI_API_KEY"),
-        ("DeepSeek HTTP 402", "баланс", "balance"),
+        ("Z.ai HTTP 401", "авторизац", "authorization"),
+        ("DeepSeek HTTP 401", "авторизац", "authorization"),
+        ("DeepSeek HTTP 402", "недоступ", "unavailable"),
         ("DeepSeek HTTP 429", "лимит", "limit"),
         ("DeepSeek HTTP 503", "перегруж", "overload"),
         (
             "DeepSeek AI_API_KEY belongs to another service",
-            "сервиса",
+            "сервис",
             "service",
         ),
     ] {
@@ -419,7 +421,9 @@ fn chat_connection_errors_keep_the_remedy_without_naming_the_service_or_model() 
     for reason in [
         "missing AI_API_KEY",
         "invalid .env",
-        "model configuration: use glm-4.5-flash",
+        "missing AI_MODEL",
+        "missing AI_BASE_URL",
+        "invalid AI_EXTRA_BODY",
         "HTTP 401",
         "HTTP 403",
         "HTTP 429 (1305)",
@@ -430,7 +434,8 @@ fn chat_connection_errors_keep_the_remedy_without_naming_the_service_or_model() 
         "invalid response",
     ] {
         for russian in [true, false] {
-            let text = super::diagnostics::for_player(&format!("Z.ai {reason}"), russian, &catalog);
+            let text =
+                super::diagnostics::for_player(&format!("AI service {reason}"), russian, &catalog);
             assert!(
                 !text.contains("Z.ai") && !text.contains("glm-4.5-flash"),
                 "{text}"
@@ -468,134 +473,80 @@ fn chat_connection_errors_keep_the_remedy_without_naming_the_service_or_model() 
 }
 
 #[test]
-fn flash_default_and_explicit_hosted_or_local_settings_are_independent() {
-    let default = super::ProviderConfig::from_settings(None, None, 1000).unwrap();
-    assert_eq!(default.base_url, "https://api.deepseek.com");
-    assert_eq!(default.model.as_deref(), Some("deepseek-flash"));
-    for (base, model) in [
-        (None, Some("deepseek-flash")),
-        (Some("https://api.deepseek.com/"), None),
-        (Some("https://api.deepseek.com/v1/"), Some("deepseek-flash")),
+fn default_gateway_does_not_use_a_client_model() {
+    let config =
+        super::ProviderConfig::from_settings(None, Some("private-model".into()), 3000).unwrap();
+    assert_eq!(config.base_url, "https://78.17.221.62:18443/v1");
+    assert!(config.model.is_none());
+}
+#[test]
+fn remote_http_and_ambiguous_urls_are_rejected_but_local_discovery_still_works() {
+    for base in [
+        "http://models.example/v1",
+        "https://user@models.example/v1",
+        "https://models.example/v1?token=private",
+        "https://models.example/#path",
+        "file:///etc",
+        "https:///v1",
+        "https://models.example\\\\@other.example",
+        "https://models.example/has space",
     ] {
-        let configured = super::ProviderConfig::from_settings(
-            base.map(String::from),
-            model.map(String::from),
-            1000,
-        )
-        .unwrap();
-        assert_eq!(configured.base_url, default.base_url);
-        assert_eq!(configured.model, default.model);
+        assert!(
+            super::ProviderConfig::from_settings(Some(base.into()), Some("lab".into()), 1000)
+                .is_err(),
+            "{base}"
+        );
     }
-    let glm =
-        super::ProviderConfig::from_settings(None, Some("glm-4.5-flash".into()), 1000).unwrap();
-    assert_eq!(glm.base_url, "https://api.z.ai/api/paas/v4");
-    assert_eq!(
-        super::ProviderConfig::from_settings(Some(glm.base_url.clone()), None, 1000)
-            .unwrap()
-            .model,
-        glm.model
-    );
-    assert!(super::ProviderConfig::from_settings(
-        Some(default.base_url.clone()),
-        Some("deepseek-v4-pro".into()),
-        1000
-    )
-    .is_err());
     let local =
-        super::ProviderConfig::from_settings(None, Some("qwen3:1.7b".into()), 1000).unwrap();
-    assert!(local.base_url.starts_with("http://127.0.0.1:"));
-    for bad in [
-        "https://example.com/v1",
-        "https://api.z.ai.example/v4",
-        "http://api.z.ai/api/paas/v4",
-        "https://api.deepseek.com.example/v1",
-        "http://api.deepseek.com",
-        "https://api.deepseek.com/another-api",
-        "https://api.deepseek.com@other.example",
-    ] {
-        assert!(super::ProviderConfig::from_settings(Some(bad.into()), None, 1000).is_err());
-    }
+        super::ProviderConfig::from_settings(Some("http://127.0.0.1:11434/v1".into()), None, 1000)
+            .unwrap();
+    assert!(!local.is_hosted());
+    assert!(local.model.is_none());
 }
 
 #[test]
-#[ignore = "calls the selected hosted API with synthetic prompts; requires AI_API_KEY"]
-fn live_hosted_darkness_save_and_stim() {
-    use std::time::Instant;
-    use swtor_core::saves::BuildStore;
-    let config = super::ProviderConfig::from_env().unwrap();
-    assert!(
-        config.hosted_provider().is_some(),
-        "Select the hosted provider for this test."
-    );
+#[ignore = "calls the fixed gateway with a synthetic one-turn build; requires device approval"]
+fn live_gateway_engineering_318_build() {
+    let config = super::ProviderConfig::default();
     let catalog = Catalog::load();
-    let cancel = AtomicBool::new(false);
-    let store = BuildStore::open(":memory:").unwrap();
-    let mut history = chat("собери сина танка без аугментов");
-    let start = Instant::now();
-    let build = super::run(
+    let result = super::run(
         &config,
         &catalog,
         &Character::default(),
-        &history,
-        &cancel,
+        &chat("Собери шмот на снайпера инженера с 86-ми аугментами"),
+        &AtomicBool::new(false),
         |_| {},
-    )
-    .unwrap();
-    let character = build.character.unwrap();
-    assert!(build.text.contains("Darkness"));
-    assert_eq!(character.equipment.iter().flatten().count(), 14);
-    assert!(
-        character.buffs.stim_endurance
-            && character.buffs.discipline_accuracy
-            && character.buffs.guild_critical
     );
-    assert!(!character
-        .modifications
-        .values()
-        .flatten()
-        .flatten()
-        .any(|i| catalog.items[i.item].category == "augment"));
-    eprintln!(
-        "Darkness: 14 equipped, 0 augments, {:?}, source {}",
-        start.elapsed(),
-        build.reports[0].result["source"]
+    let build = result.unwrap_or_else(|error| {
+        let public = super::diagnostics::for_player(&error, false, &catalog);
+        eprintln!("{public}");
+        panic!("Gateway deployment smoke did not complete: {public}");
+    });
+    let report = build
+        .reports
+        .iter()
+        .find(|report| report.tool == "prepare_requested_build")
+        .expect("build receipt");
+    assert_eq!(report.result["source"], "model_tool_call");
+    assert_eq!(
+        report.arguments["tool_arguments"],
+        json!({"discipline":"Engineering/Saboteur","augments":{"rating":318}})
     );
-    history.push(ChatMessage {
-        role: "assistant".into(),
-        content: build.text,
-    });
-    history.extend(chat("сохрани его"));
-    let save = super::run(&config, &catalog, &character, &history, &cancel, |_| {}).unwrap();
-    assert!(save.ask_save_name);
-    let turn = store.begin_turn(None, "сохрани его").unwrap();
-    store
-        .finish_turn(
-            &turn,
-            &save.text,
-            &serde_json::to_string(&save.reports).unwrap(),
-            None,
-        )
-        .unwrap();
-    let key = store
-        .name_turn_build(&turn, "Darkness без аугментов", &character, &catalog)
-        .unwrap();
-    assert_eq!(store.load(&key, &catalog).unwrap(), character);
-    history.push(ChatMessage {
-        role: "assistant".into(),
-        content: save.text,
-    });
-    history.extend(chat(
-        "Почему в этом билде выбран синий стим и какие характеристики он даёт?",
-    ));
-    let start = Instant::now();
-    let reply = super::run(&config, &catalog, &character, &history, &cancel, |_| {}).unwrap();
-    eprintln!("Stim ({:?}): {}", start.elapsed(), reply.text);
-    assert!(reply.character.is_none());
-    assert!(super::language::matches(&reply.text, true, &catalog));
-    assert!(reply.text.contains("264") && reply.text.contains("109"));
-    assert!(!reply.text.contains("15%") && !reply.text.contains("15 %"));
+    let player = build.character.expect("Engineering build");
+    assert_eq!(player.equipment.iter().flatten().count(), 14);
+    for owned in player.equipment.iter().flatten() {
+        let socket = catalog.items[owned.item]
+            .components
+            .iter()
+            .position(|c| c == "augment")
+            .expect("augment socket");
+        let installed = player.modifications[&owned.id][socket].expect("installed augment");
+        let augment = &catalog.items[installed.item];
+        assert_eq!(augment.category, "augment");
+        assert_eq!(augment.rating, 318);
+        assert!(augment.name.ends_with(" 86"));
+    }
 }
-
 #[test]
 fn read_only_question_cannot_buy_and_buy_cannot_equip() {
     let catalog = Catalog::load();
@@ -927,6 +878,7 @@ fn current_save_command_uses_the_equipped_character_even_without_a_model_tool_ca
         base_url: "http://127.0.0.1:9/v1".into(),
         model: Some("offline".into()),
         timeout_ms: 100,
+        ..Default::default()
     };
     let title = "Скаундрель Медик Ω 7.0";
     for (prompt, explicit_name) in [
@@ -1176,6 +1128,7 @@ fn fake_http_multistep_calls_real_tools_and_preserves_wire_metadata() {
             base_url,
             model: Some("fixture".into()),
             timeout_ms: 5000,
+            ..Default::default()
         },
         &Catalog::load(),
         &Character::default(),
@@ -1806,10 +1759,7 @@ fn order_validation_counts_compound_number_words_without_using_the_item_name_rat
 #[ignore = "requires an explicitly configured local model"]
 fn live_local_discipline_clarifications_respect_mode_and_modifiers() {
     let config = super::ProviderConfig::from_env().unwrap();
-    assert!(
-        config.hosted_provider().is_none(),
-        "Select a local model for this test."
-    );
+    assert!(!config.is_hosted(), "Select a local model for this test.");
     assert!(config.model.is_some());
     let catalog = Catalog::load();
     let initial = Character::default();
@@ -1891,10 +1841,7 @@ fn live_local_discipline_clarifications_respect_mode_and_modifiers() {
 #[ignore = "requires an explicitly configured local model; set ALFE_MODEL and ALFE_LIVE_PROMPT"]
 fn live_local_model_turn() {
     let config = super::ProviderConfig::from_env().unwrap();
-    assert!(
-        config.hosted_provider().is_none(),
-        "Select a local model for this test."
-    );
+    assert!(!config.is_hosted(), "Select a local model for this test.");
     assert!(
         config.model.is_some(),
         "Set ALFE_MODEL explicitly for this live check"
@@ -2044,6 +1991,7 @@ fn cancelling_a_pending_choice_closes_it_locally() {
         base_url: "http://127.0.0.1:9/v1".into(),
         model: Some("no-server".into()),
         timeout_ms: 100,
+        ..Default::default()
     };
     for (first, question, decline) in [
         (
@@ -2582,6 +2530,7 @@ fn explicit_connection_check_reports_the_responding_model_only_after_a_completio
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             )),
+            ..Default::default()
         };
         let result = super::run(
             &config,
@@ -2608,6 +2557,7 @@ fn cloud_model_names_and_remote_ollama_metadata_are_rejected() {
             base_url: "http://127.0.0.1:9/v1".into(),
             model: Some(model.into()),
             timeout_ms: 10,
+            ..Default::default()
         };
         let result = super::HttpBackend::connect(&config, &AtomicBool::new(false));
         assert!(matches!(result,Err(error) if error.contains("cloud models are not used")));
@@ -2678,16 +2628,22 @@ fn reply_language_repairs_wrong_prose_and_clarifications_without_tools() {
         ),
     ] {
         let mut model = BilingualModel {
-            clarification: clarification.then(|| call("clarify", "clarify", json!({"question":wrong}))),
+            clarification: clarification
+                .then(|| call("clarify", "clarify", json!({"question":wrong}))),
             translation: Some(json!({"role":"assistant","content":fixed})),
         };
         if !clarification {
             // Test the translator itself: unsupported factual prose may no longer
             // pass through the player-facing theorycraft policy.
             let translated = super::reply_text::verified(
-                &mut model, &catalog, wrong, super::language::russian(&chat(prompt)),
-                false, &AtomicBool::new(false),
-            ).unwrap();
+                &mut model,
+                &catalog,
+                wrong,
+                super::language::russian(&chat(prompt)),
+                false,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
             assert_eq!(translated, fixed, "{prompt}");
             assert!(model.translation.is_none());
             continue;
@@ -2743,10 +2699,19 @@ fn reply_language_rejects_another_wrong_answer_or_actions_during_a_rewrite() {
             call("s", "save_build", json!({"name":"Invented"})),
         ),
     ] {
-        let mut model = Script { replies: vec![second], seen: vec![] };
+        let mut model = Script {
+            replies: vec![second],
+            seen: vec![],
+        };
         let result = super::reply_text::verified(
-            &mut model, &Catalog::load(), first, true, false, &AtomicBool::new(false),
-        ).unwrap();
+            &mut model,
+            &Catalog::load(),
+            first,
+            true,
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert!(result.contains("по-русски"), "{result}");
         assert_eq!(model.seen.len(), 1);
     }
@@ -2756,10 +2721,7 @@ fn reply_language_rejects_another_wrong_answer_or_actions_during_a_rewrite() {
 #[ignore = "requires an explicitly configured local model"]
 fn live_local_chat_switches_reply_language_with_the_players_question() {
     let config = super::ProviderConfig::from_env().unwrap();
-    assert!(
-        config.hosted_provider().is_none(),
-        "Select a local model for this test."
-    );
+    assert!(!config.is_hosted(), "Select a local model for this test.");
     assert!(config.model.is_some());
     let catalog = Catalog::load();
     let mut conversation = Vec::new();
@@ -2802,8 +2764,16 @@ fn live_local_chat_switches_reply_language_with_the_players_question() {
 #[test]
 fn greetings_and_help_introduce_scope_in_the_players_language_without_tool_calls() {
     let catalog = Catalog::load();
-    for (prompt, russian) in [("Привет", true), ("Hello", false), ("Что ты умеешь?", true), ("What can you do?", false)] {
-        let mut model = Script { replies: vec![], seen: vec![] };
+    for (prompt, russian) in [
+        ("Привет", true),
+        ("Hello", false),
+        ("Что ты умеешь?", true),
+        ("What can you do?", false),
+    ] {
+        let mut model = Script {
+            replies: vec![],
+            seen: vec![],
+        };
         let result = run_with_backend(
             &mut model,
             &catalog,
@@ -2813,7 +2783,10 @@ fn greetings_and_help_introduce_scope_in_the_players_language_without_tool_calls
             |_| {},
         )
         .unwrap();
-        assert!(result.text.contains("SWTOR") && super::language::matches(&result.text, russian, &catalog));
+        assert!(
+            result.text.contains("SWTOR")
+                && super::language::matches(&result.text, russian, &catalog)
+        );
         assert!(model.seen.is_empty() && result.reports.is_empty() && result.character.is_none());
     }
 }
@@ -3241,10 +3214,7 @@ fn empty_search_before_unresolved_purchase_still_returns_a_question() {
 #[ignore = "requires explicitly configured local model; performs an isolated two-turn draft purchase"]
 fn live_local_clarification_purchase() {
     let config = super::ProviderConfig::from_env().unwrap();
-    assert!(
-        config.hosted_provider().is_none(),
-        "Select a local model for this test."
-    );
+    assert!(!config.is_hosted(), "Select a local model for this test.");
     assert!(config.model.is_some());
     let catalog = Catalog::load();
     let initial = Character::default();
@@ -3541,6 +3511,7 @@ fn clickable_clarification_discipline_choices_keep_original_constraints_and_side
         base_url: "http://127.0.0.1:9/v1".into(),
         model: Some("offline".into()),
         timeout_ms: 100,
+        ..Default::default()
     };
     for (prompt, expected) in [
         (
@@ -3679,6 +3650,7 @@ fn clickable_clarification_catalog_ambiguity_does_not_require_a_provider() {
         base_url: "https://example.invalid/v1".into(),
         model: Some("offline".into()),
         timeout_ms: 100,
+        ..Default::default()
     };
     let result = super::run(
         &config,
@@ -3710,6 +3682,7 @@ fn clickable_clarification_named_purchase_tie_preserves_quantity_for_each_visibl
         base_url: "http://127.0.0.1:9/v1".into(),
         model: Some("offline".into()),
         timeout_ms: 100,
+        ..Default::default()
     };
     for prompt in [
         "buy two Advanced Blist Augment 74",

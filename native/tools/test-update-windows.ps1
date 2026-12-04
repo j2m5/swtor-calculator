@@ -47,7 +47,6 @@ try {
         Copy-Item -LiteralPath (Join-Path $nativeRoot $entry) -Destination (Join-Path $source 'native') -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'package-windows.ps1') -Destination (Join-Path $source 'native/tools')
-    Copy-Item -LiteralPath (Join-Path $repo 'env.example') -Destination (Join-Path $source 'env.example')
     $manifestPath = Join-Path $source 'native/Cargo.toml'
     $lockPath = Join-Path $source 'native/Cargo.lock'
     $manifestText = [IO.File]::ReadAllText($manifestPath)

@@ -3,7 +3,7 @@ members = ["core"]
 resolver = "2"
 
 [workspace.package]
-version = "0.2.0-beta.3"
+version = "0.2.0-beta.4"
 
 [package]
 name = "swtor-calculator"
@@ -17,15 +17,17 @@ path = "src/main.rs"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-dotenvy = "0.15"
 fastrand = "2"
+getrandom = "0.2"
 image = { version = "0.25", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 swtor-core = { path = "core" }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "software-renderer-path", "compat-1-2"] }
 tokio = { version = "1", features = ["rt", "net", "time", "macros"] }
+tempfile = "3"
 
 [target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["blocking"] }

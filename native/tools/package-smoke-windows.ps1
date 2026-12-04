@@ -7,7 +7,7 @@ if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { throw "Distribution
 $archivePath = (Resolve-Path -LiteralPath $Archive).ProviderPath
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$expected = @('swtor-calculator.exe', 'env.example', 'README.txt')
+$expected = @('swtor-calculator.exe', 'README.txt')
 $unpacked = Join-Path ([IO.Path]::GetTempPath()) ('swtor-package-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($unpacked)
 try {
@@ -15,7 +15,7 @@ try {
     try {
         $names = @($zip.Entries | ForEach-Object { $_.FullName })
         if ($names.Count -ne $expected.Count -or (Compare-Object $expected $names -CaseSensitive)) {
-            throw 'The ZIP must contain only the executable, env.example and README.txt at its root.'
+            throw 'The ZIP must contain only the executable and README.txt at its root.'
         }
         foreach ($entry in $zip.Entries) {
             if ($entry.Length -eq 0) { throw "Empty package file: $($entry.Name)" }
@@ -23,9 +23,6 @@ try {
         }
     } finally { $zip.Dispose() }
 
-    $template = Get-Content -LiteralPath (Join-Path $unpacked 'env.example') -Encoding UTF8
-    $settings = @($template | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') })
-    if ($settings.Count -ne 1 -or $settings[0] -cne 'AI_API_KEY=') { throw 'Expected an empty API key template.' }
     $exe = Join-Path $unpacked 'swtor-calculator.exe'
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
     if (-not $version -or [IO.Path]::GetFileName($archivePath) -cne "swtor-calculator-$version-windows-x64.zip") {

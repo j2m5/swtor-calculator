@@ -1,0 +1,9 @@
+[Unit]
+Description=Renew the AlfeAI gateway IP certificate
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/alfeai/issue-tls.sh 78.17.221.62
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes

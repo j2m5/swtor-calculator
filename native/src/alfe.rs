@@ -1,6 +1,8 @@
 //! Alfe model runtime. The caller publishes a returned draft at most once.
 #[path = "alfe/provider.rs"]
 pub mod provider;
+#[path = "alfe/device.rs"]
+mod device;
 #[path = "alfe/hosted.rs"]
 mod hosted;
 use serde::{Deserialize, Serialize};
@@ -48,65 +50,10 @@ mod save;
 #[path = "alfe/validation.rs"]
 mod validation;
 
-#[derive(Clone, Debug)]
-pub struct ProviderConfig {
-    pub base_url: String,
-    pub model: Option<String>,
-    pub timeout_ms: u64,
-}
-impl ProviderConfig {
-    pub fn from_env() -> Result<Self, String> {
-        Self::from_settings(
-            std::env::var("ALFE_BASE_URL").or_else(|_| std::env::var("SWTOR_ALFE_BASE_URL")).ok(),
-            std::env::var("ALFE_MODEL").ok().filter(|s| !s.trim().is_empty()),
-            std::env::var("ALFE_TIMEOUT_MS")
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(120_000),
-        )
-    }
+#[path = "alfe/settings.rs"]
+mod settings;
+pub use settings::ProviderConfig;
 
-    fn from_settings(
-        base: Option<String>,
-        model: Option<String>,
-        timeout_ms: u64,
-    ) -> Result<Self, String> {
-        let default_base = match model.as_deref() {
-            None | Some(hosted::DEEPSEEK_MODEL) => hosted::DEEPSEEK_BASE,
-            Some(hosted::ZAI_MODEL) => hosted::ZAI_BASE,
-            Some(_) => "http://127.0.0.1:11434/v1",
-        };
-        let endpoint = base.as_deref().unwrap_or(default_base).trim_end_matches('/');
-        let mut config = Self {
-            base_url: match endpoint {
-                "https://api.deepseek.com/v1" => hosted::DEEPSEEK_BASE,
-                _ => endpoint,
-            }.to_owned(),
-            model,
-            timeout_ms: timeout_ms.clamp(100, 600_000),
-        };
-        if let Some(host) = config.hosted_provider() {
-            if config.model.as_deref().is_some_and(|model| model != host.model()) {
-                return Err(format!("Invalid hosted model configuration: use {}", host.model()));
-            }
-            config.model = Some(host.model().into());
-        } else {
-            provider::validate_base(&config.base_url)?;
-            if config.model.as_deref().is_some_and(cloud_model) {
-                return Err(local_model_help());
-            }
-        }
-        Ok(config)
-    }
-
-    fn hosted_provider(&self) -> Option<hosted::Provider> {
-        match self.base_url.as_str() {
-            hosted::DEEPSEEK_BASE => Some(hosted::Provider::DeepSeek),
-            hosted::ZAI_BASE => Some(hosted::Provider::Zai),
-            _ => None,
-        }
-    }
-}
 fn cloud_model(name: &str) -> bool {
     name.to_ascii_lowercase().contains("cloud")
 }
@@ -122,11 +69,15 @@ struct HttpBackend {
 impl HttpBackend {
     fn connect(config: &ProviderConfig, cancel: &AtomicBool) -> Result<Self, String> {
         cancelled(cancel)?;
-        if let Some(host) = config.hosted_provider() {
+        if config.base_url.is_empty() {
+            return Err("AI service invalid development endpoint".into());
+        }
+        if config.is_hosted() {
+            let model = String::new();
             return Ok(Self {
                 config: config.clone(),
-                model: host.model().into(),
-                hosted: Some(hosted::Client::connect_for(config.timeout_ms, host)?),
+                model,
+                hosted: Some(hosted::Client::connect(config)?),
             });
         }
         provider::validate_base(&config.base_url)?;
@@ -462,7 +413,7 @@ fn run_inner(
             });
         }
     }
-    progress(ProgressEvent(match (config.hosted_provider().is_some(), russian) {
+    progress(ProgressEvent(match (config.is_hosted(), russian) {
         (true, true) => "Подключение к сервису…",
         (true, false) => "Connecting to the service…",
         (false, true) => "Подключение к локальной модели…",
@@ -497,7 +448,7 @@ fn run_inner(
                 .into());
             }
             return Ok(TurnResult {
-                text: match (config.hosted_provider().is_some(), russian) {
+                text: match (config.is_hosted(), russian) {
                     (true, true) => "Alfe на связи.".into(),
                     (true, false) => "Alfe is connected.".into(),
                     (false, true) => format!("На связи. Отвечает локальная модель {}.", backend.model),
@@ -840,7 +791,7 @@ fn grounded_source(
         Ok(reply) if called_with_arguments(&reply, name, expected_arguments) => Ok(GroundedSource::ModelToolCall),
         Ok(_) if name == "read_character" => Ok(GroundedSource::ValidatedExplicitQuestion),
         Ok(_) => Ok(GroundedSource::ValidatedExplicitCommand),
-        Err(error) if matches!(error.as_str(), hosted::ZAI_OVERLOADED | hosted::DEEPSEEK_OVERLOADED) =>
+        Err(error) if matches!(error.as_str(), hosted::OVERLOADED_429 | hosted::OVERLOADED_503) =>
             Ok(GroundedSource::LocalCalculatorOnOverload),
         Err(error) => Err(error),
     }

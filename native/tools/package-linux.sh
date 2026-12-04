@@ -32,24 +32,8 @@ if [[ ${#elf_header[@]} -ne 20 || ${elf_header[0]} -ne 127 || ${elf_header[1]} -
     echo "BINARY must be a 64-bit little-endian x86-64 ELF executable" >&2
     exit 1
 fi
-env_template="$source_root/env.example"
 readme="$script_dir/../packaging/README-linux.txt"
-[[ -f "$env_template" ]] || { echo "Missing $env_template" >&2; exit 1; }
 [[ -f "$readme" ]] || { echo "Missing $readme" >&2; exit 1; }
-awk '
-    /^[[:space:]]*($|#)/ { next }
-    {
-        line = $0
-        sub(/^[[:space:]]*/, "", line)
-        sub(/[[:space:]]*$/, "", line)
-        if (line != "AI_API_KEY=") invalid = 1
-        count++
-    }
-    END { exit !(count == 1 && !invalid) }
-' "$env_template" || {
-    echo "env.example must have exactly one noncomment entry, a blank AI_API_KEY=" >&2
-    exit 1
-}
 
 mkdir -p -- "$output_dir"
 output_dir=$(cd -- "$output_dir" && pwd -P)
@@ -61,7 +45,6 @@ trap 'exit 1' HUP INT TERM
 package_dir="$work_dir/swtor-calculator"
 mkdir -- "$package_dir"
 install -m 0755 -- "$binary" "$package_dir/swtor-calculator"
-install -m 0644 -- "$env_template" "$package_dir/env.example"
 sed "s/@VERSION@/$version/g" "$readme" > "$package_dir/README.txt"
 chmod 0644 "$package_dir/README.txt"
 

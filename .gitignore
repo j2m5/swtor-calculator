@@ -4,6 +4,8 @@
 .env
 .env.*
 !.env.example
+/server/ai.env
+/server/__pycache__/
 
 # Editor directories and files
 .idea

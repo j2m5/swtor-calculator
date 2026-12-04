@@ -41,9 +41,9 @@ function Expand-PrivateArchive([string]$Archive, [string]$Destination) {
     $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {
         $names = @($zip.Entries | ForEach-Object { $_.FullName })
-        $expected = @('swtor-calculator.exe', 'env.example', 'README.txt')
-        if ($names.Count -ne 3 -or (Compare-Object $expected $names -CaseSensitive)) {
-            throw 'Signed archive must contain only the EXE, env.example, and README.txt at its root.'
+        $expected = @('swtor-calculator.exe', 'README.txt')
+        if ($names.Count -ne $expected.Count -or (Compare-Object $expected $names -CaseSensitive)) {
+            throw 'Signed archive must contain only the EXE and README.txt at its root.'
         }
         foreach ($entry in $zip.Entries) {
             if ($entry.Length -eq 0) { throw 'Archive contains an empty distribution file.' }

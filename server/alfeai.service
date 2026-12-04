@@ -1,0 +1,23 @@
+[Unit]
+Description=AlfeAI calculator gateway
+After=network.target
+
+[Service]
+User=alfeai-svc
+Group=alfeai-svc
+EnvironmentFile=/etc/alfeai/ai.env
+StateDirectory=alfeai
+StateDirectoryMode=0700
+WorkingDirectory=/opt/alfeai
+ExecStart=/usr/bin/python3 -I -B /opt/alfeai/gateway.py serve
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

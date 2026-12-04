@@ -2,19 +2,31 @@
 pub(super) fn missed_floor(error: &str, russian: bool) -> Option<String> {
     let (reason, values) = error.split_once(" (").unwrap_or((error, ""));
     let (message, hint) = match (reason, russian) {
-        ("Requested accuracy floor is unreachable with a complete compatible build", true) =>
-            ("С указанными ограничениями полный билд не набирает нужную точность", "Можно изменить выбор стима или аугментов."),
-        ("Requested accuracy floor is unreachable with a complete compatible build", false) =>
-            ("The full build cannot reach the accuracy minimum with these constraints", "You can change the stim or augments."),
-        ("Requested alacrity floor is unreachable with a complete compatible build", true) =>
-            ("С указанными ограничениями полный билд не набирает нужную алакрити", "Можно изменить подбор экипировки, аугментов или гильдбафа."),
-        ("Requested alacrity floor is unreachable with a complete compatible build", false) =>
-            ("The full build cannot reach the alacrity minimum with these constraints", "You can change the equipment, augments or guild bonus."),
+        ("Requested accuracy floor is unreachable with a complete compatible build", true) => (
+            "С указанными ограничениями полный билд не набирает нужную точность",
+            "Можно изменить выбор стима или аугментов.",
+        ),
+        ("Requested accuracy floor is unreachable with a complete compatible build", false) => (
+            "The full build cannot reach the accuracy minimum with these constraints",
+            "You can change the stim or augments.",
+        ),
+        ("Requested alacrity floor is unreachable with a complete compatible build", true) => (
+            "С указанными ограничениями полный билд не набирает нужную алакрити",
+            "Можно изменить подбор экипировки, аугментов или гильдбафа.",
+        ),
+        ("Requested alacrity floor is unreachable with a complete compatible build", false) => (
+            "The full build cannot reach the alacrity minimum with these constraints",
+            "You can change the equipment, augments or guild bonus.",
+        ),
         _ => return None,
     };
     let measured = values.strip_suffix(')').and_then(|v| v.split_once(" / "));
     Some(match measured {
-        Some((actual, target)) if russian => format!("{message} ({} из {}). {hint}", actual.replace('.', ","), target.replace('.', ",")),
+        Some((actual, target)) if russian => format!(
+            "{message} ({} из {}). {hint}",
+            actual.replace('.', ","),
+            target.replace('.', ",")
+        ),
         Some((actual, target)) => format!("{message} ({actual} of {target}). {hint}"),
         None => format!("{message}. {hint}"),
     })
@@ -33,42 +45,76 @@ pub(crate) fn for_player(error: &str, russian: bool, catalog: &swtor_core::Catal
             en.to_owned()
         }
     };
+    for marker in [
+        "AI service device_pending ",
+        "Approval code: ",
+        "Код подтверждения: ",
+    ] {
+        if let Some((_, tail)) = text.split_once(marker) {
+            let code = tail
+                .split(|c: char| !c.is_ascii_hexdigit())
+                .next()
+                .unwrap_or_default();
+            if code.len() == 24
+                && code
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            {
+                return choose(
+                    &format!("Устройство ожидает подтверждения доступа. Код подтверждения: {code}. Передай этот код администратору сервиса и повтори запрос после подтверждения."),
+                    &format!("This device is waiting for approval. Approval code: {code}. Send this code to the service administrator, then retry after approval."),
+                );
+            }
+        }
+    }
     let http_code = lower
         .split_once("http ")
         .map(|(_, tail)| tail)
         .and_then(|tail| tail.get(..3))
         .filter(|code| code.bytes().all(|c| c.is_ascii_digit()));
     // Older chats can contain a localized service error instead of the raw transport diagnostic.
-    if text.contains("Z.ai") || text.starts_with("DeepSeek ") || text.starts_with("Invalid hosted model configuration") {
+    let local_server =
+        lower.contains("local model server") || lower.contains("локальный сервер модели");
+    let previous_reason = text.split_once(' ').map(|(_, reason)| reason);
+    let known_reason = matches!(
+        previous_reason,
+        Some(
+            "missing AI_API_KEY"
+                | "invalid AI_API_KEY"
+                | "invalid .env"
+                | "unreadable .env"
+                | "network error"
+                | "transport unavailable"
+                | "request timed out"
+                | "invalid response"
+                | "AI_API_KEY belongs to another service"
+        )
+    );
+    if text.starts_with("AI service ")
+        || (http_code.is_some() && !local_server)
+        || known_reason
+        || text.contains("model configuration")
+    {
         return match http_code {
             Some("429") if text.split(|c: char| !c.is_ascii_digit()).any(|code| code == "1305") =>
                 choose("Сервис временно перегружен (HTTP 429, код 1305). Повтори запрос чуть позже.",
                     "The service is temporarily overloaded (HTTP 429, code 1305). Retry shortly."),
-            Some("401") => choose("Ключ доступа отклонён (HTTP 401). Проверь AI_API_KEY.",
-                "The access key was rejected (HTTP 401). Check AI_API_KEY."),
-            Some("402") => choose("Недостаточно средств на балансе API (HTTP 402). Проверь баланс ключа.",
-                "The API balance is too low (HTTP 402). Check the balance for this key."),
-            Some("403") => choose("Доступ запрещён (HTTP 403). Проверь права ключа.",
-                "Access was denied (HTTP 403). Check the permissions for your key."),
+            Some("401") => choose("Сервис отклонил авторизацию (HTTP 401). Повтори запрос позже или обратись к администратору сервиса.",
+                "Service authorization was rejected (HTTP 401). Retry later or contact the service administrator."),
+            Some("402") => choose("Сервис временно недоступен (HTTP 402). Обратись к администратору сервиса.",
+                "The service is temporarily unavailable (HTTP 402). Contact the service administrator."),
+            Some("403") => choose("Сервис запретил доступ (HTTP 403). Обратись к администратору сервиса.",
+                "The service denied access (HTTP 403). Contact the service administrator."),
             Some("429") => choose("Достигнут лимит запросов (HTTP 429). Попробуй позже.",
                 "The request limit was reached (HTTP 429). Try again later."),
-            Some("503") if text.starts_with("DeepSeek ") =>
+            Some("503") =>
                 choose("Сервис временно перегружен (HTTP 503). Повтори запрос чуть позже.",
                     "The service is temporarily overloaded (HTTP 503). Retry shortly."),
             Some(code) => choose(&format!("Сервис вернул HTTP {code}. Повтори запрос позже."),
                 &format!("The service returned HTTP {code}. Try again later.")),
-            None if text.ends_with("belongs to another service") => choose(
-                "Ключ AI_API_KEY выдан для другого сервиса. Проверь ключ и настройки подключения Alfe.",
-                "AI_API_KEY belongs to a different service. Check the key and Alfe connection settings."),
-            None if text.contains("AI_API_KEY") => choose(
-                "Для подключения Alfe укажи AI_API_KEY в окружении или в файле .env рядом с калькулятором.",
-                "To connect Alfe, set AI_API_KEY in the environment or in .env next to the calculator executable."),
-            None if text.ends_with(".env") => choose(
-                "Не удалось прочитать .env. Проверь доступ к файлу, кодировку UTF-8 и строку AI_API_KEY.",
-                "Cannot read .env. Check file access, UTF-8 encoding and the AI_API_KEY entry."),
-            None if text.contains("model configuration") || text.contains("glm-4.5-flash") => choose(
-                "Проверь настройки подключения Alfe. Для стандартного подключения удали переменную ALFE_MODEL.",
-                "Check the Alfe connection settings. For the default connection, unset ALFE_MODEL."),
+            None if text.contains("AI_") || text.ends_with(".env") || text.contains("model configuration") => choose(
+                "Не удалось подключиться к сервису. Повтори запрос позже или обратись к администратору сервиса.",
+                "Could not connect to the service. Retry later or contact the service administrator."),
             None if lower.contains("timed out") || lower.contains("вовремя") =>
                 choose("Сервис не ответил вовремя. Повтори запрос.", "The service did not respond in time. Retry the request."),
             None if lower.contains("network error") || lower.contains("transport unavailable")
@@ -78,8 +124,7 @@ pub(crate) fn for_player(error: &str, russian: bool, catalog: &swtor_core::Catal
             None => choose("Сервис вернул некорректный ответ. Повтори запрос.", "Could not read the service response. Retry the request."),
         };
     }
-    if let Some(code) = http_code.filter(|_| lower.contains("local model server") || lower.contains("локальный сервер модели"))
-    {
+    if let Some(code) = http_code.filter(|_| local_server) {
         return if russian {
             format!("Локальный сервер модели вернул HTTP {code}. Проверь имя модели и поддержку инструментов, затем повтори запрос.")
         } else {
@@ -145,8 +190,8 @@ pub(crate) fn for_player(error: &str, russian: bool, catalog: &swtor_core::Catal
         return text.to_owned();
     }
     choose(
-        "Не удалось завершить запрос. Повтори его; если ошибка повторяется, проверь локальную модель и состояние персонажа.",
-        "The request could not be completed. Retry; if it fails again, check the local model and character state.",
+        "Не удалось завершить запрос. Повтори его; если ошибка повторяется, проверь соединение и состояние персонажа.",
+        "The request could not be completed. Retry; if it fails again, check the connection and character state.",
     )
 }
 
@@ -156,6 +201,45 @@ mod tests {
     use std::sync::LazyLock;
     static CATALOG: LazyLock<swtor_core::Catalog> = LazyLock::new(swtor_core::Catalog::load);
 
+    #[test]
+    fn pending_device_message_survives_reopening_and_language_changes() {
+        let raw = "AI service device_pending 0123456789abcdef01234567";
+        let ru = for_player(raw, true, &CATALOG);
+        let en = for_player(raw, false, &CATALOG);
+        assert!(
+            ru.contains("Код подтверждения: 0123456789abcdef01234567"),
+            "{ru}"
+        );
+        assert!(
+            en.contains("Approval code: 0123456789abcdef01234567"),
+            "{en}"
+        );
+        for saved in [&raw.to_owned(), &ru, &en] {
+            assert_eq!(for_player(saved, true, &CATALOG), ru);
+            assert_eq!(for_player(saved, false, &CATALOG), en);
+        }
+        assert_ne!(for_player("AI service HTTP 403", false, &CATALOG), en);
+    }
+
+    #[test]
+    fn service_diagnostics_never_ask_players_for_provider_configuration() {
+        for raw in [
+            "AI service HTTP 401",
+            "AI service HTTP 402",
+            "AI service HTTP 403",
+            "AI service missing AI_API_KEY",
+            "AI service invalid .env",
+            "AI service missing AI_BASE_URL",
+            "AI service missing AI_MODEL",
+        ] {
+            for russian in [true, false] {
+                let message = for_player(raw, russian, &CATALOG);
+                for forbidden in ["AI_API_KEY", "AI_BASE_URL", "AI_MODEL", ".env"] {
+                    assert!(!message.contains(forbidden), "{message}");
+                }
+            }
+        }
+    }
     #[test]
     fn technical_failures_keep_the_cause_in_the_requested_language() {
         for (error, ru_cause, en_cause) in [

@@ -8,6 +8,7 @@ fn offline() -> ProviderConfig {
         base_url: "http://127.0.0.1:9/v1".into(),
         model: Some("offline".into()),
         timeout_ms: 100,
+        ..Default::default()
     }
 }
 

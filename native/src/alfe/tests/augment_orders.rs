@@ -1,5 +1,5 @@
 use super::{call, chat, server, AtomicBool, Catalog, Character, ChatMessage};
-use crate::alfe::{hosted, run, ProviderConfig};
+use crate::alfe::{run, ProviderConfig};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -144,9 +144,9 @@ fn every_catalog_augment_grade_equips_by_rating_and_series() {
 }
 
 #[test]
-#[ignore = "four synthetic build requests to the hosted DeepSeek API"]
-fn live_deepseek_engineering_augment_orders() {
-    let config =
-        ProviderConfig::from_settings(Some(hosted::DEEPSEEK_BASE.into()), None, 45_000).unwrap();
+#[ignore = "four synthetic build requests to the configured hosted API"]
+fn live_hosted_engineering_augment_orders() {
+    let config = ProviderConfig::from_env().unwrap();
+    assert!(config.is_hosted(), "Set AI_BASE_URL and AI_MODEL for this live check");
     check_engineering_augment_orders(|_| config.clone());
 }

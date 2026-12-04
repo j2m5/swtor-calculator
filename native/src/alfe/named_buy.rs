@@ -291,7 +291,7 @@ mod tests {
     fn known_item_is_bought_once_when_the_model_is_overloaded() {
         let catalog = catalog(&["Advanced Accuracy Augment 74"]);
         let mut backend = model();
-        backend.reply = Err("Z.ai HTTP 429 (1305)".into());
+        backend.reply = Err("AI service HTTP 429 (1305)".into());
         let reply = run(
             &mut backend,
             &catalog,

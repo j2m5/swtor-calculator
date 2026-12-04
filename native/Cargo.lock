@@ -1013,12 +1013,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotenvy"
-version = "0.15.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4643,11 +4637,11 @@ dependencies = [
 
 [[package]]
 name = "swtor-calculator"
-version = "0.2.0-beta.3"
+version = "0.2.0-beta.4"
 dependencies = [
  "chrono",
- "dotenvy",
  "fastrand",
+ "getrandom 0.2.17",
  "image",
  "reqwest",
  "same-file",
@@ -4655,9 +4649,11 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2",
  "slint",
  "slint-build",
  "swtor-core",
+ "tempfile",
  "tokio",
  "winresource",
  "zipsign-api 0.2.2",
@@ -4665,7 +4661,7 @@ dependencies = [
 
 [[package]]
 name = "swtor-core"
-version = "0.2.0-beta.3"
+version = "0.2.0-beta.4"
 dependencies = [
  "serde",
  "serde_json",

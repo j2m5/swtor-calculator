@@ -38,7 +38,7 @@ fn live_hosted_current_gear_refit() {
         .unwrap();
     player.unequip(&catalog, slot).unwrap();
     let config = crate::alfe::ProviderConfig::from_env().unwrap();
-    assert!(config.hosted_provider().is_some());
+    assert!(config.is_hosted());
     let request = "Улучши мой текущий билд на венгу. Оставь оба импланта. Что дешевле всего поменять, чтобы добрать точность и сохранить ГКД 1,4?";
     let cancel = AtomicBool::new(false);
     let preview =

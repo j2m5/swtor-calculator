@@ -1,5 +1,5 @@
 use super::chat;
-use crate::alfe::{game_tools, hosted, run, ProviderConfig};
+use crate::alfe::{game_tools, run, ProviderConfig};
 use std::sync::atomic::AtomicBool;
 use swtor_core::{alfe, Catalog, Character};
 
@@ -300,10 +300,10 @@ fn role_words_do_not_discard_extra_conditions_or_authorize_ambiguous_orders() {
 }
 
 #[test]
-#[ignore = "runs the full role and slang matrix through the hosted DeepSeek API"]
-fn live_deepseek_role_builds() {
-    let config =
-        ProviderConfig::from_settings(Some(hosted::DEEPSEEK_BASE.into()), None, 45_000).unwrap();
+#[ignore = "runs the full role and slang matrix through the configured hosted API"]
+fn live_hosted_role_builds() {
+    let config = ProviderConfig::from_env().unwrap();
+    assert!(config.is_hosted(), "Set AI_BASE_URL and AI_MODEL for this live check");
     let catalog = Catalog::load();
     let lowest_augment = catalog
         .items

@@ -63,12 +63,8 @@ try {
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -cne $version) {
         throw 'The Windows executable does not have the workspace version.'
     }
-    $template = Join-Path $repo 'env.example'
-    $settings = @(Get-Content -LiteralPath $template -Encoding UTF8 | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') })
-    if ($settings.Count -ne 1 -or $settings[0] -cne 'AI_API_KEY=') { throw 'A blank env.example is required for distribution.' }
     $files = [ordered]@{
         'swtor-calculator.exe' = $exe
-        'env.example' = $template
         'README.txt' = Join-Path $repo 'native/packaging/README-windows.txt'
     }
 

@@ -58,6 +58,9 @@ def safe_member(name: str) -> None:
     path = PurePosixPath(name)
     require(not path.is_absolute() and ".." not in path.parts and "\\" not in name,
             f"Unsafe archive member: {name!r}")
+    require(not any(part.lower() == "env.example" or part.lower().endswith(".env")
+                    or part.lower().startswith(".env.") for part in path.parts),
+            f"Environment file in player package: {name!r}")
 
 
 def extract(archive: Path, destination: Path, system: str, version: str) -> Path:
@@ -74,11 +77,8 @@ def extract(archive: Path, destination: Path, system: str, version: str) -> Path
         package = destination / "swtor-calculator"
         executable = package / "swtor-calculator"
         require({p.name for p in package.iterdir()} ==
-                {"swtor-calculator", "env.example", "README.txt"},
-                "Linux package must contain executable, env.example, README.txt")
-        settings = [line.strip() for line in (package / "env.example").read_text().splitlines()
-                    if line.strip() and not line.lstrip().startswith("#")]
-        require(settings == ["AI_API_KEY="], "env.example must contain only an empty AI_API_KEY=")
+                {"swtor-calculator", "README.txt"},
+                "Linux package must contain only the executable and README.txt")
         with executable.open("rb") as stream:
             header = stream.read(20)
         require(header[:6] == b"\x7fELF\x02\x01" and len(header) == 20 and
@@ -220,7 +220,7 @@ def exercise(executable: Path, root: Path, system: str, version: str) -> None:
         directory.mkdir()
     environment = os.environ.copy()
     for name in list(environment):
-        if name.startswith(("ALFE_", "SWTOR_", "SLINT_", "WINIT_")) or name == "AI_API_KEY":
+        if name.startswith(("AI_", "ALFE_", "SWTOR_", "SLINT_", "WINIT_")):
             environment.pop(name)
     environment.update(SWTOR_DATA_DIR=str(data), SWTOR_MEASURE_DIR=str(measurement),
                        ALFE_BASE_URL="http://127.0.0.1:1/v1", ALFE_MODEL="smoke-no-live-ai",
