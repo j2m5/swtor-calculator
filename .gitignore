@@ -21,6 +21,9 @@
 # Local release archives
 /dist/
 
+# Internal development plans and specifications
+/docs/superpowers/
+
 # Ignore old generated output after switching from the Electron branch
 /node_modules/
 /dist_electron/

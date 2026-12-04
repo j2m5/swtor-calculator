@@ -72,7 +72,7 @@ powershell -NoProfile -File native/tools/measure-windows.ps1 -MouseSmoke
 powershell -NoProfile -File native/tools/measure-windows.ps1
 ```
 
-Чтобы измерить память при открытом окне, добавьте `-Visible -OutputPath native/target/windows-memory-visible.json` ко второй команде. [Сравнение с Electron и условия замера](docs/superpowers/plans/2026-12-03-rust-first-screen.md#результат-на-windows-x64-3-декабря-2026-года)
+Чтобы измерить память при открытом окне, добавьте `-Visible -OutputPath native/target/windows-memory-visible.json` ко второй команде. [Скрипт замера памяти и времени запуска](native/tools/measure-windows.ps1)
 
 Курсоры и выравнивание кредитов можно проверить в реальном окне при разных масштабах Windows.
 
