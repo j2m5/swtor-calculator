@@ -18,7 +18,9 @@
 /native/target/
 /.local-rust/
 
+# Local release archives
+/dist/
+
 # Ignore old generated output after switching from the Electron branch
 /node_modules/
-/dist/
 /dist_electron/
