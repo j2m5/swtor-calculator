@@ -1,4 +1,4 @@
-# Real beta.2 -> beta.3 update through ordinary pointer UI. Run serially on a free desktop.
+# Exercise an update between signed consecutive betas through the ordinary pointer UI.
 # Only supplied signed ZIPs, isolated synthetic .env/SQLite, and a loopback server are used.
 [CmdletBinding()]
 param(
@@ -42,6 +42,10 @@ function Expand-PrivateArchive([string]$Archive, [string]$Destination) {
     try {
         $names = @($zip.Entries | ForEach-Object { $_.FullName })
         $expected = @('swtor-calculator.exe', 'README.txt')
+        # Published beta.1–3 carried a blank template. Accept it only in the source archive.
+        if ($Archive -ceq $FromArchive -and [IO.Path]::GetFileName($Archive) -cmatch '^swtor-calculator-0\.2\.0-beta\.[1-3]-windows-x64\.zip$') {
+            $expected += 'env.example'
+        }
         if ($names.Count -ne $expected.Count -or (Compare-Object $expected $names -CaseSensitive)) {
             throw 'Signed archive must contain only the EXE and README.txt at its root.'
         }
@@ -95,7 +99,7 @@ function Save-UpdateCase([string]$Name) {
 function Record-Identity([string]$Phase) {
     $process.Refresh()
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Executable).ProductVersion
-    $title = $process.MainWindowTitle
+    $title = [SwtorUpdateWindow]::Title($window)
     if (-not $title.Contains($version)) { throw "Window title does not show EXE version $version`: $title" }
     $row = [ordered]@{ phase=$Phase; pid=$process.Id; title=$title; version=$version
         executable=$Executable; sha256=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash }
@@ -125,9 +129,10 @@ function Start-UpdateSession {
 }
 function Activate-UpdateWindow {
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Executable).ProductVersion
     do {
         $process.Refresh()
-        $script:window = $process.MainWindowHandle
+        $script:window = [SwtorUpdateWindow]::FindCalculatorWindow($process.Id, $version)
         if ($window -ne [IntPtr]::Zero) { break }
         if ($process.HasExited) { throw 'Owned app exited before its native window appeared.' }
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Owned app has no native window.' }
@@ -245,9 +250,31 @@ try {
         Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class SwtorUpdateWindow {
     public struct Rect { public int left,top,right,bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window,out Rect rect);
+    private delegate bool WindowVisitor(IntPtr window, IntPtr context);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor visitor, IntPtr context);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
+    public static string Title(IntPtr window) {
+        var title = new StringBuilder(512);
+        GetWindowText(window, title, title.Capacity);
+        return title.ToString();
+    }
+    public static IntPtr FindCalculatorWindow(int pid, string version) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr window, IntPtr unused) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != pid || !IsWindowVisible(window) || !Title(window).Contains(version)) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
 }
 '@
     }
