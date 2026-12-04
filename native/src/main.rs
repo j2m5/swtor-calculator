@@ -12,6 +12,7 @@ slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
     let window = CalculatorWindow::new()?;
+    window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_physical_control_is_meta(cfg!(target_os = "macos"));
     artwork::attach(&window);
     dashboard::attach(&window);

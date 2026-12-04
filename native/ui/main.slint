@@ -47,7 +47,8 @@ component Frame inherits Rectangle {
 }
 
 export component CalculatorWindow inherits Window {
-    title: "SWTOR Gear Calculator";
+    in property <string> app-version;
+    title: "SWTOR Gear Calculator \{root.app-version}";
     preferred-width: 1500px; preferred-height: 745px;
     min-width: 1500px; max-width: 1500px;
     min-height: 745px; max-height: 745px;

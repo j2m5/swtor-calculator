@@ -314,6 +314,8 @@ try {
     $process.Refresh()
     $window = $process.MainWindowHandle
     if ($window -eq [IntPtr]::Zero) { throw 'Launched app has no native window.' }
+    $windowTitle = $process.MainWindowTitle
+    $versionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Executable)
     [void][SwtorMeasureWindow]::ShowWindow($window, 9)
     [SwtorMeasureWindow]::Activate($window)
     Start-Sleep -Milliseconds 500
@@ -397,6 +399,9 @@ try {
     $filterHover = [SwtorVisualProbe]::Difference($overview, $filterImage, [Drawing.Rectangle]::new(15, 192, 74, 31))
     $shopHover = [SwtorVisualProbe]::Difference($overview, $shopImage, [Drawing.Rectangle]::new(15, 254, 260, 64))
     $checks = [ordered]@{
+        executable_versions_match = -not [string]::IsNullOrWhiteSpace($versionInfo.ProductVersion) -and
+            $versionInfo.FileVersion -ceq $versionInfo.ProductVersion
+        window_title_shows_version = $windowTitle -ceq "SWTOR Gear Calculator $($versionInfo.ProductVersion)"
         purchase_notice_visible_letter_height = $purchaseNotice.FirstLineHeight + 0.5 / $ScaleFactor -ge 13
         cursor_samples = @($samples | Where-Object { -not $_.Passed }).Count -eq 0
         ordinary_restored = $samples[0].Cursor.BitmapSha256 -eq $samples[3].Cursor.BitmapSha256
@@ -418,6 +423,7 @@ try {
     $result = [ordered]@{
         passed = $passed; checks = $checks
         executable = $Executable; executable_sha256 = $ExecutableSha256
+        window_title = $windowTitle; file_version = $versionInfo.FileVersion; product_version = $versionInfo.ProductVersion
         measured_at_utc = [DateTime]::UtcNow.ToString('o')
         scale_factor = $ScaleFactor; client_size = @($client.right, $client.bottom)
         cursor_samples = $samples

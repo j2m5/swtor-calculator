@@ -4,6 +4,22 @@ use std::path::PathBuf;
 use std::{env, fs};
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let mut resource = winresource::WindowsResource::new();
+        let product_name = "SWTOR Gear Calculator";
+        resource.set("ProductName", product_name);
+        resource.set("FileDescription", product_name);
+        if !env!("CARGO_PKG_VERSION_PRE").is_empty() {
+            resource.set_version_info(
+                winresource::VersionInfo::FILEFLAGS,
+                winresource::VersionInfo::VS_FF_PRERELEASE,
+            );
+        }
+        resource
+            .compile()
+            .expect("embed Windows version information");
+    }
+
     let config = slint_build::CompilerConfiguration::new()
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
     slint_build::compile_with_config("ui/slint-project.json", config)
