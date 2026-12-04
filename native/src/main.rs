@@ -7,6 +7,10 @@ mod measurement;
 mod operations;
 mod presentation;
 mod probe;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod update_ui;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod updates;
 
 slint::include_modules!();
 
@@ -18,6 +22,8 @@ fn main() -> Result<(), slint::PlatformError> {
     dashboard::attach(&window);
     operations::attach(&window);
     presentation::attach(&window);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    update_ui::attach(&window);
     let _measurement_timer = probe::attach(&window);
     window.run()
 }

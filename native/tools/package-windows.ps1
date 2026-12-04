@@ -1,6 +1,9 @@
 # Build the Windows x64 distribution from the locked workspace.
 [CmdletBinding()]
-param()
+param(
+    [string]$SigningKey = $env:SWTOR_UPDATE_SIGNING_KEY_FILE,
+    [string]$PublicKey = $env:SWTOR_UPDATE_PUBLIC_KEY_FILE
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).ProviderPath
@@ -9,12 +12,37 @@ $config = Join-Path $repo 'native/packaging/windows-x64.toml'
 $target = 'x86_64-pc-windows-msvc'
 $localToolchain = -not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)
 $tempArchive = $null
+$previousPublicKey = $env:SWTOR_UPDATE_PUBLIC_KEY_FILE
+$previousPath = $env:PATH
+$previousCargo = $env:CARGO_HOME
+$previousRustup = $env:RUSTUP_HOME
 
 try {
+    if ([string]::IsNullOrWhiteSpace($SigningKey) -or [string]::IsNullOrWhiteSpace($PublicKey)) {
+        throw 'Signed distribution requires -SigningKey and -PublicKey (or SWTOR_UPDATE_SIGNING_KEY_FILE and SWTOR_UPDATE_PUBLIC_KEY_FILE).'
+    }
+    if (-not (Test-Path -LiteralPath $SigningKey -PathType Leaf)) { throw 'The signing key file does not exist.' }
+    if (-not (Test-Path -LiteralPath $PublicKey -PathType Leaf)) { throw 'The public key file does not exist.' }
+    $SigningKey = (Resolve-Path -LiteralPath $SigningKey).ProviderPath
+    $PublicKey = (Resolve-Path -LiteralPath $PublicKey).ProviderPath
+    if ((Get-Item -LiteralPath $SigningKey).Length -ne 64) { throw 'The signing key must be a raw 64-byte zipsign Ed25519 keypair.' }
+    if ((Get-Item -LiteralPath $PublicKey).Length -ne 32) { throw 'The public key must be a raw 32-byte Ed25519 public key.' }
+
+    $zipsignCommand = Get-Command zipsign -CommandType Application -ErrorAction SilentlyContinue
+    $zipsign = if ($zipsignCommand) { $zipsignCommand.Source } else { Join-Path $repo '.local-rust/bin/zipsign.exe' }
+    if (-not (Test-Path -LiteralPath $zipsign -PathType Leaf)) {
+        # A linked worktree shares the original checkout's ignored maintainer tools.
+        if (Get-Command git -CommandType Application -ErrorAction SilentlyContinue) {
+            $commonGitDir = git -C $repo rev-parse --path-format=absolute --git-common-dir
+            if ($LASTEXITCODE -eq 0) { $zipsign = Join-Path (Split-Path -Parent $commonGitDir) '.local-rust/bin/zipsign.exe' }
+        }
+    }
+    if (-not (Test-Path -LiteralPath $zipsign -PathType Leaf)) {
+        throw 'zipsign is required on PATH or in the original checkout''s .local-rust/bin. Install: cargo install zipsign --version 0.2.1 --locked --root .local-rust'
+    }
+    # build.rs embeds exactly the verifier key used below; restore the caller's value even on failure.
+    $env:SWTOR_UPDATE_PUBLIC_KEY_FILE = $PublicKey
     if ($localToolchain) {
-        $previousPath = $env:PATH
-        $previousCargo = $env:CARGO_HOME
-        $previousRustup = $env:RUSTUP_HOME
         $localRoot = Join-Path $repo '.local-rust'
         $bin = Join-Path $localRoot "rustup/toolchains/stable-$target/bin"
         if (-not (Test-Path -LiteralPath (Join-Path $bin 'cargo.exe') -PathType Leaf)) {
@@ -56,6 +84,11 @@ try {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.Value, $file.Key)
         }
     } finally { $zip.Dispose() }
+    $context = "swtor-calculator/windows-x64/$version"
+    & $zipsign sign zip --context $context $tempArchive $SigningKey
+    if ($LASTEXITCODE -ne 0) { throw 'ZIP signing failed; the published archive was not changed.' }
+    & $zipsign verify zip --quiet --context $context $tempArchive $PublicKey
+    if ($LASTEXITCODE -ne 0) { throw 'ZIP signature verification failed (check the signing/public key pair); the published archive was not changed.' }
     try {
         [IO.File]::Move($tempArchive, $archive)
     } catch [IO.IOException] {
@@ -64,6 +97,7 @@ try {
     }
     $archive
 } finally {
+    $env:SWTOR_UPDATE_PUBLIC_KEY_FILE = $previousPublicKey
     if ($tempArchive) { [IO.File]::Delete($tempArchive) }
     if ($localToolchain) {
         $env:PATH = $previousPath

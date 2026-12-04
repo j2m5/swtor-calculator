@@ -136,6 +136,15 @@ fn execute(ui: &CalculatorWindow, measurement: &Measurement, command: &str) -> R
                 ui.get_vendor_comment().as_str(),
                 serde_json::json!({
                     "active_page": format!("{:?}", ui.get_page()),
+                    "update": {
+                        "state": ui.get_update_state().as_str(),
+                        "current_version": ui.get_app_version().as_str(),
+                        "target_version": ui.get_update_version().as_str(),
+                        "error": ui.get_update_error().as_str(),
+                        "expanded": ui.get_update_expanded(),
+                        "busy": ui.get_update_busy(),
+                        "visible": ui.get_update_visible(),
+                    },
                     "dialog_kind": format!("{:?}", dialogs.get_kind()),
                     "dialog_value": dialogs.get_value().as_str(),
                     "dialog_error": dialogs.get_error().as_str(),

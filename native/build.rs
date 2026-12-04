@@ -4,7 +4,21 @@ use std::path::PathBuf;
 use std::{env, fs};
 
 fn main() {
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-env-changed=SWTOR_UPDATE_PUBLIC_KEY_FILE");
+        let public_key = env::var_os("SWTOR_UPDATE_PUBLIC_KEY_FILE").map(|path| {
+            let path = PathBuf::from(path);
+            println!("cargo:rerun-if-changed={}", path.display());
+            let key = fs::read(&path).expect("read update public key");
+            assert_eq!(key.len(), 32, "expected a raw 32-byte Ed25519 public key");
+            key
+        });
+        fs::write(
+            out.join("update-public-key.bin"),
+            public_key.unwrap_or_default(),
+        )
+        .expect("embed update public key");
         let mut resource = winresource::WindowsResource::new();
         let product_name = "SWTOR Gear Calculator";
         resource.set("ProductName", product_name);
@@ -46,6 +60,5 @@ fn main() {
         .unwrap();
     }
     source.push_str("_ => panic!(\"unknown game icon: {}\", name), } }\n");
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     fs::write(out.join("icons.rs"), source).expect("write embedded icon table");
 }

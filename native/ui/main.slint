@@ -48,6 +48,15 @@ component Frame inherits Rectangle {
 
 export component CalculatorWindow inherits Window {
     in property <string> app-version;
+    in property <string> update-state: "idle";
+    in property <string> update-version;
+    in property <string> update-error;
+    in-out property <bool> update-expanded;
+    out property <bool> update-busy: root.update-state == "installing";
+    out property <bool> update-work-active: Dialogs.kind != DialogKind.none || AlfeController.opened || AlfeController.pending || ItemEditorController.opened;
+    out property <bool> update-visible: root.update-version != "" && !root.update-work-active;
+    callback update-install();
+    callback update-check-result();
     title: "SWTOR Gear Calculator \{root.app-version}";
     preferred-width: 1500px; preferred-height: 745px;
     min-width: 1500px; max-width: 1500px;
@@ -364,4 +373,50 @@ export component CalculatorWindow inherits Window {
     PageNavigation { x: 445px; y: 39px; page: root.page; navigate(p) => { root.navigate(p); } }
     if AlfeController.opened: AlfeDialog { width: root.width; height: root.height; }
     if Dialogs.kind != DialogKind.none: ActionDialog { width: root.width; height: root.height; }
+    if root.update-visible && !root.update-expanded: GameButton {
+        x: 1130px; y: 25px; width: 350px; height: 32px;
+        label: "Обновление " + root.update-version;
+        activated => { root.update-expanded = true; }
+    }
+    if root.update-visible && root.update-expanded: Rectangle {
+        width: root.width; height: root.height; background: #020910bf;
+        GameTouchArea { interactive-cursor: false; }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape && !root.update-busy { root.update-expanded = false; return accept; }
+                return reject;
+            }
+        }
+        Rectangle {
+            x: 430px; y: 235px; width: 640px; height: 285px;
+            background: #071b28; border-width: 1px; border-color: #3b849d; border-radius: 6px;
+            BrowserBoldText {
+                x: 24px; y: 20px; width: 592px; height: 35px;
+                text: "Обновление " + root.update-version; color: #e2e4e6; font-size: 21px;
+            }
+            ReadingText {
+                x: 24px; y: 68px; width: 592px; height: 96px; wrap: word-wrap;
+                color: #c3ced4; font-size: 16px;
+                text: root.update-busy ? "Скачиваем и проверяем обновление. Затем калькулятор перезапустится. Пожалуйста, дождитесь завершения."
+                    : root.update-state == "launch-failed" ? "Не удалось перезапустить калькулятор. Можно повторить запуск без скачивания."
+                    : root.update-state == "restart-required" ? "Чтобы продолжить, откройте калькулятор заново. Повторное скачивание не требуется."
+                    : root.update-state == "failed" ? "Не удалось установить обновление. Калькулятор продолжает работать. Можно повторить попытку или обновить позже."
+                    : "Доступна новая версия калькулятора. Перед перезапуском сохраните текущий билд. Несохранённые изменения не восстановятся.";
+            }
+            ReadingText {
+                x: 24px; y: 166px; width: 592px; height: 33px;
+                text: root.update-error; color: #efb888; font-size: 14px; overflow: elide;
+            }
+            if !root.update-busy: GameButton {
+                x: 24px; y: 212px; width: 440px; height: 38px;
+                label: root.update-state == "launch-failed" ? "Повторить запуск" : root.update-state == "restart-required" ? "Открыть калькулятор заново" : root.update-state == "failed" ? "Повторить обновление и перезапустить" : "Обновить и перезапустить";
+                activated => { root.update-install(); }
+            }
+            if !root.update-busy: GameButton {
+                x: 478px; y: 212px; width: 138px; height: 38px;
+                label: "Позже"; activated => { root.update-expanded = false; }
+            }
+        }
+    }
 }
