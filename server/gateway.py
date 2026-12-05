@@ -105,7 +105,7 @@ class DeviceStore:
         db.execute("PRAGMA busy_timeout=5000")
         return db
 
-    def authorize(self, token, *, register=True):
+    def authorize(self, token, *, register=True, automatic=False):
         if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
             raise ValueError("Invalid device token")
         digest = hashlib.sha256(token.encode("ascii")).hexdigest()
@@ -113,23 +113,31 @@ class DeviceStore:
         with closing(self.connect()) as db, db:
             if register:
                 db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT status FROM devices WHERE digest=?", (digest,)).fetchone()
+            row = db.execute("SELECT digest, status FROM devices WHERE code=?", (code,)).fetchone()
             if row:
-                return row[0], code
+                if row[0] != digest:
+                    return "capacity", None
+                if automatic and row[1] == "pending":
+                    if register:
+                        db.execute("UPDATE devices SET status='approved', updated=? WHERE digest=?",
+                                   (int(time.time()), digest))
+                    return "approved", code
+                return row[1], code
             if not register:
-                return "unregistered", None
+                # Automatic access starts immediately. A quota read never creates a record or a window.
+                return ("approved", code) if automatic else ("unregistered", None)
             now = int(time.time())
-            db.execute("DELETE FROM devices WHERE status='pending' AND created < ?", (now - 30 * 86400,))
-            # Only advertise approval codes actually registered in this database.
-            # At capacity ask the client to retry. Never evict approvals.
-            count = db.execute("SELECT COUNT(*) FROM devices WHERE status='pending'").fetchone()[0]
-            if count >= self.max_pending:
-                return "capacity", None
-            cursor = db.execute("INSERT OR IGNORE INTO devices VALUES (?, ?, 'pending', ?, ?)",
-                                (digest, code, now, now))
+            if not automatic:
+                db.execute("DELETE FROM devices WHERE status='pending' AND created < ?", (now - 30 * 86400,))
+                count = db.execute("SELECT COUNT(*) FROM devices WHERE status='pending'").fetchone()[0]
+                if count >= self.max_pending:
+                    return "capacity", None
+            status = "approved" if automatic else "pending"
+            cursor = db.execute("INSERT OR IGNORE INTO devices VALUES (?, ?, ?, ?, ?)",
+                                (digest, code, status, now, now))
             if cursor.rowcount != 1:
                 return "capacity", None
-            return "pending", code
+            return status, code
 
     def pending(self):
         with closing(self.connect()) as db:
@@ -360,6 +368,7 @@ class Settings:
     timeout: float = 90
     extra_body: dict = field(default_factory=dict, repr=False)
     quota_units: int = DEFAULT_QUOTA
+    automatic_access: bool = True
 
     @classmethod
     def from_env(cls, env=None):
@@ -398,7 +407,10 @@ class Settings:
         quota = env.get("AI_QUOTA_UNITS", str(DEFAULT_QUOTA))
         if not re.fullmatch(r"[1-9][0-9]{0,8}", quota):
             raise ValueError("AI_QUOTA_UNITS must be a positive integer of at most nine digits")
-        return cls(base, model, key, timeout, extra, int(quota))
+        access = env.get("ALFE_DEVICE_ACCESS", "automatic")
+        if access not in {"automatic", "manual"}:
+            raise ValueError("ALFE_DEVICE_ACCESS must be automatic or manual")
+        return cls(base, model, key, timeout, extra, int(quota), access == "automatic")
 
 
 def tool_calls(value, allow_missing_ids=False):
@@ -591,9 +603,8 @@ class Application:
         self.devices = devices
         self.settings = settings
 
-    def forward(self, payload, device):
+    def forward(self, request, device):
         settings = self.settings
-        request = request_payload(payload, settings)
         if len(encode(request)) > MAX_BODY:
             return error(413, "body_too_large")
         try:
@@ -714,7 +725,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(tokens) != 1 or not TOKEN_PATTERN.fullmatch(tokens[0]):
             self.reply(*error(400, "invalid_device"))
             return
-        status, code = self.server.app.devices.authorize(tokens[0], register=register)
+        app = self.server.app
+        status, code = app.devices.authorize(tokens[0], register=register, automatic=app.settings.automatic_access)
         if status == "capacity":
             self.reply(*error(503, "device_capacity", {"Retry-After": "60"}))
             return
@@ -730,7 +742,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/v1/turn":
             self.reply(*error(404, "not_found"))
             return
-        if not self.approved_device(register=True):
+        app = self.server.app
+        if not self.approved_device(register=not app.settings.automatic_access):
             return
         lengths = self.headers.get_all("Content-Length", [])
         if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0]):
@@ -746,10 +759,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         if len(body) != length:
             raise ValueError("Truncated body")
-        # An operator may revoke a device while a slow client sends its body.
-        device = self.approved_device(register=False)
+        request = request_payload(decode(body), app.settings)
+        # Recheck revocation after reading the body. Enroll automatic devices only on a valid turn.
+        device = self.approved_device(register=app.settings.automatic_access)
         if device:
-            self.reply(*self.server.app.forward(decode(body), device))
+            self.reply(*app.forward(request, device))
 
 
 def main(argv=None):

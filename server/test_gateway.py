@@ -82,6 +82,7 @@ class GatewayTests(unittest.TestCase):
             "AI_BASE_URL": "https://provider.invalid/v1",
             "AI_MODEL": "operator-model",
             "AI_API_KEY": "server-secret",
+            "ALFE_DEVICE_ACCESS": "manual",
         })
         self.connection = Connection(ProviderResponse({
             "model": "operator-model", "provider": "private-provider", "id": "private-id",
@@ -116,6 +117,52 @@ class GatewayTests(unittest.TestCase):
 
     def quota(self, token=TOKEN):
         return self.request(path="/v1/quota", token=token, method="GET")
+
+    def test_new_install_can_read_its_quota_and_use_the_model_without_approval(self):
+        self.app.settings = gateway.Settings.from_env({
+            "AI_BASE_URL": "https://provider.invalid/v1", "AI_MODEL": "test", "AI_API_KEY": "test",
+        })
+        full = {"limit": 200000, "remaining": 200000, "resets_in": 0}
+        self.assertEqual(self.quota()[2], full)
+        self.assertEqual(self.quota(None)[0], 400)
+        self.assertEqual(self.request(payload={})[0], 400)
+        with contextlib.closing(self.devices.connect()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM devices").fetchone()[0], 0)
+        self.assertEqual(self.connection.requests, [])
+        self.completion({"prompt_tokens": 7, "completion_tokens": 3})
+        self.assertEqual(self.request()[0], 200)
+        self.app.devices = gateway.DeviceStore(self.path)
+        self.assertEqual(self.quota()[2]["remaining"], 199990)
+        self.assertEqual(self.quota("b" * 64)[2], full)
+        self.completion({"prompt_tokens": 2, "completion_tokens": 1})
+        self.assertEqual(self.request(token="b" * 64)[0], 200)
+        self.assertEqual(self.quota("b" * 64)[2]["remaining"], 199997)
+        self.assertEqual(self.quota()[2]["remaining"], 199990)
+        self.assertEqual(len(self.connection.requests), 2)
+        self.assertEqual(self.devices.pending(), [])
+        self.devices.revoke(CODE)
+        self.assertEqual(self.quota()[0], 403)
+        self.assertEqual(self.request()[0], 403)
+        self.assertEqual(len(self.connection.requests), 2)
+
+    def test_existing_waiting_device_gets_access_on_retry_in_automatic_mode(self):
+        self.assertEqual(self.request()[0], 403)
+        self.assertEqual(self.devices.pending(), [CODE])
+        self.app.settings = gateway.Settings.from_env({
+            "AI_BASE_URL": "https://provider.invalid/v1", "AI_MODEL": "test", "AI_API_KEY": "test",
+        })
+        self.assertEqual(self.quota()[0], 200)
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.devices.pending(), [])
+        self.assertEqual(len(self.connection.requests), 1)
+
+    def test_simultaneous_automatic_enrollment_keeps_one_durable_identity(self):
+        def enroll(_):
+            return self.devices.authorize(TOKEN, automatic=True)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(set(pool.map(enroll, range(16))), {("approved", CODE)})
+        with contextlib.closing(self.devices.connect()) as db:
+            self.assertEqual(list(db.execute("SELECT code, status FROM devices")), [(CODE, "approved")])
 
     def test_quota_status_is_private_and_never_opens_a_window_or_registers_a_device(self):
         self.assertEqual(self.quota()[0], 403)
