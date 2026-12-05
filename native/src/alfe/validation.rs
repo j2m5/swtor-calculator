@@ -582,17 +582,37 @@ pub(super) fn clarified_stat_purchase(
     (rating > 0 && stat(&question).is_none_or(|mentioned| mentioned == wanted))
         .then_some(GameAction::Buy { item, quantity })
 }
+
+fn copy_count(fragment: &str) -> Option<u32> {
+    let mut words = fragment
+        .trim()
+        .trim_end_matches([',', ';', '.', '!'])
+        .split_whitespace();
+    let number = words.next()?;
+    let unit = words.next()?;
+    if words.next().is_some()
+        || !number.chars().all(char::is_alphanumeric)
+        || !matches!(
+            unit,
+            "copy" | "copies" | "piece" | "pieces" | "шт" | "штука" | "штуки" | "штук"
+                | "экземпляр" | "экземпляра" | "экземпляров"
+        )
+    {
+        return None;
+    }
+    count(number)
+}
+
 fn purchase_clauses(
     text: &str,
     history: &[String],
     catalog: &Catalog,
 ) -> Result<Vec<Purchase>, String> {
-    let clauses = text
-        .replace(" and ", ",")
-        .replace(" и ", ",")
-        .replace(';', ",");
+    let order = text.replace(" and ", ";").replace(" и ", ";");
+    let mut clauses = order.split_inclusive([',', ';']).peekable();
     let mut result = vec![];
-    for clause in clauses.split(',') {
+    while let Some(part) = clauses.next() {
+        let clause = part.trim_end_matches([',', ';']);
         if has_any(
             clause,
             &[
@@ -773,7 +793,7 @@ fn purchase_clauses(
         ) {
             return Err("Clarify the exact purchase quantity before buying".into());
         }
-        let quantity = quantity_words.iter().enumerate().find_map(|(n, w)| {
+        let mut quantity = quantity_words.iter().enumerate().find_map(|(n, w)| {
             if n > 0
                 && (index_label(quantity_words[n - 1])
                     || ["rating", "рейтинг"].contains(&quantity_words[n - 1]))
@@ -802,6 +822,15 @@ fn purchase_clauses(
             }
             Some(first)
         });
+        if part.ends_with(',') {
+            if let Some(copies) = clauses.peek().and_then(|next| copy_count(next)) {
+                if quantity.is_some_and(|earlier| earlier != copies) {
+                    return Err("Clarify the exact purchase quantity before buying".into());
+                }
+                quantity = Some(copies);
+                clauses.next();
+            }
+        }
         if let Some(count) = quantity.or_else(|| item.map(|_| 1)) {
             result.push(Purchase {
                 count,

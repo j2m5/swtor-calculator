@@ -164,6 +164,73 @@ fn composer_pastes_multiline_clipboard_at_selection_with_layout_and_command_shor
 }
 
 #[test]
+fn opening_alfe_picks_a_build_example_that_stays_until_reopened() {
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(ChatPlatform {
+        window: adapter.clone(),
+        clipboard: Default::default(),
+        clipboard_reads: Default::default(),
+    }))
+    .unwrap();
+    let ui = CalculatorWindow::new().unwrap();
+    let screen = Rc::new(RefCell::new(super::Screen::new(&ui)));
+    let store = swtor_core::saves::BuildStore::open(":memory:").unwrap();
+    screen.borrow().database.set(store).ok().unwrap();
+    super::attach(&ui, screen);
+    ui.show().unwrap();
+    adapter.set_size(PhysicalSize::new(1500, 745));
+    let chat = ui.global::<AlfeController>();
+    let mut pixels = vec![Rgb8Pixel::default(); 1500 * 745];
+    let mut draw = || {
+        adapter.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1500);
+        });
+    };
+    let click = |x| {
+        let position = LogicalPosition::new(x, 474.0);
+        let button = PointerEventButton::Left;
+        ui.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        chat.get_draft().to_string()
+    };
+
+    let mut previous = String::new();
+    for _ in 0..3 {
+        chat.invoke_open();
+        draw();
+        let prompt = click(690.0);
+        let profile =
+            swtor_core::alfe::resolve_discipline(&prompt).expect("playable build example");
+        assert!(profile
+            .name
+            .split('/')
+            .any(|name| prompt == format!("Собери билд для {name}")));
+        assert_ne!(
+            prompt, previous,
+            "reopening the panel should change the suggestion"
+        );
+        assert_eq!(click(1040.0), "Покажи характеристики персонажа");
+        chat.invoke_new_chat();
+        draw();
+        assert_eq!(
+            click(690.0),
+            prompt,
+            "the example should stay the same inside the open panel"
+        );
+        assert_eq!(
+            chat.get_messages().row_count(),
+            0,
+            "clicking an example only fills the draft"
+        );
+        previous = prompt;
+        chat.invoke_close();
+        draw();
+    }
+}
+
+#[test]
 fn clicking_a_stored_clarification_sends_one_visible_choice_and_keeps_the_draft() {
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(ChatPlatform {

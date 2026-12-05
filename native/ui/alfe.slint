@@ -23,6 +23,7 @@ export global AlfeController {
     in-out property <bool> revealing;
     in-out property <bool> retryable;
     in-out property <int> scroll-generation;
+    callback pick-build-suggestion() -> string;
     callback open();
     callback close();
     callback new-chat();
@@ -111,6 +112,8 @@ component MessageText inherits ReadingText {
 }
 
 export component AlfeDialog inherits Rectangle {
+    private property <string> build-suggestion;
+    init => { root.build-suggestion = AlfeController.pick-build-suggestion(); }
     private property <bool> action-dialog-open: Dialogs.kind != DialogKind.none;
     changed action-dialog-open => { if !self.action-dialog-open { compose.focus(); } }
     // This surface catches clicks everywhere around the modal as well.
@@ -225,8 +228,9 @@ export component AlfeDialog inherits Rectangle {
                     }
                     ChatButton {
                         x: 63px; y: 266px; width: 330px; height: 36px;
-                        label: "Собери билд для Darkness"; quiet: true;
-                        activated => { AlfeController.draft = "Собери билд для Darkness"; compose.focus(); }
+                        visible: root.build-suggestion != "";
+                        label: root.build-suggestion; quiet: true;
+                        activated => { AlfeController.draft = self.label; compose.focus(); }
                     }
                     ChatButton {
                         x: 407px; y: 266px; width: 330px; height: 36px;

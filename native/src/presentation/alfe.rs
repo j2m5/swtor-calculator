@@ -1,9 +1,9 @@
 use super::{model, CalculatorWindow, Screen};
 use crate::alfe::{self as runtime, ChatMessage, ProviderConfig, ToolReport, TurnResult};
 use crate::{AlfeChatRow, AlfeController, AlfeMessageRow, DialogKind, Dialogs};
-use slint::{ComponentHandle, Model, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, SharedString, Timer, TimerMode, VecModel};
 use std::{
-    cell::RefCell,
+    cell::{Cell, LazyCell, RefCell},
     collections::HashMap,
     rc::Rc,
     sync::{
@@ -814,6 +814,29 @@ fn dispatch(
     }
 }
 
+fn build_suggestion_picker() -> impl Fn() -> SharedString {
+    let suggestions = LazyCell::new(|| {
+        swtor_core::alfe::profiles()
+            .iter()
+            .flat_map(|profile| profile.name.split('/'))
+            .map(|name| SharedString::from(format!("Собери билд для {name}")))
+            .collect::<Vec<_>>()
+    });
+    let previous = Cell::new(None);
+    move || {
+        let count = suggestions.len();
+        if count == 0 {
+            return SharedString::default();
+        }
+        let index = match previous.get() {
+            Some(last) if count > 1 => (last + fastrand::usize(1..count)) % count,
+            _ => fastrand::usize(..count),
+        };
+        previous.set(Some(index));
+        suggestions[index].clone()
+    }
+}
+
 pub(super) fn attach(w: &CalculatorWindow, screen: Rc<RefCell<Screen>>) {
     let panel = Rc::new(RefCell::new(Panel {
         screen,
@@ -825,6 +848,7 @@ pub(super) fn attach(w: &CalculatorWindow, screen: Rc<RefCell<Screen>>) {
         timer: Timer::default(),
     }));
     let view = w.global::<AlfeController>();
+    view.on_pick_build_suggestion(build_suggestion_picker());
     let bind = |f: fn(&mut Panel, &CalculatorWindow) -> Result<(), String>| {
         let panel = panel.clone();
         let weak = w.as_weak();
@@ -926,6 +950,27 @@ pub(super) fn attach(w: &CalculatorWindow, screen: Rc<RefCell<Screen>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_suggestions_cover_both_factions_and_resolve_to_their_profiles() {
+        use std::collections::BTreeSet;
+
+        let mut expected = BTreeSet::new();
+        for profile in swtor_core::alfe::profiles() {
+            for name in profile.name.split('/') {
+                let prompt = format!("Собери билд для {name}");
+                let resolved = swtor_core::alfe::resolve_discipline(&prompt).expect(&prompt);
+                assert_eq!(resolved.name, profile.name, "{prompt}");
+                expected.insert(prompt);
+            }
+        }
+        fastrand::seed(43);
+        let pick = build_suggestion_picker();
+        let sampled: BTreeSet<_> = (0..expected.len() * 40)
+            .map(|_| pick().to_string())
+            .collect();
+        assert_eq!(sampled, expected);
+    }
 
     fn turn(n: usize, status: TurnStatus) -> StoredTurn {
         StoredTurn {

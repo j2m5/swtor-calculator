@@ -2092,6 +2092,50 @@ fn grounded_model_fallback_is_exact_and_advice_remains_read_only() {
 }
 
 #[test]
+fn character_stats_shortcut_reports_the_active_character() {
+    let catalog = Catalog::load();
+    let empty = Character::default();
+    let geared = swtor_core::alfe::assemble(
+        &catalog,
+        &swtor_core::alfe::BuildRequest::for_discipline("Vengeance"),
+    )
+    .unwrap();
+    for (prompt, character, label) in [
+        ("Покажи характеристики персонажа", &empty, "Точность"),
+        ("Покажи характеристики персонажа", &geared, "Точность"),
+        (" Show   character stats? ", &geared, "Accuracy"),
+    ] {
+        let body =
+            json!({"choices":[{"message":{"role":"assistant","content":"Готово."}}]}).to_string();
+        let base = server(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        let config =
+            super::ProviderConfig::from_settings(Some(base), Some("fixture".into()), 3000).unwrap();
+        let reply = super::run(
+            &config,
+            &catalog,
+            character,
+            &chat(prompt),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+
+        let accuracy = character.stats(&catalog).buffed_accuracy;
+        assert!(reply.text.contains(&format!("{label}: {accuracy} (")), "{}", reply.text);
+        assert!(reply.character.is_none() && reply.save_name.is_none() && !reply.ask_save_name);
+        let report = reply.reports.iter().find(|r| r.tool == "read_character")
+            .expect("current character snapshot");
+        assert_eq!(report.result["character"]["stats"]["buffed_accuracy"], accuracy);
+    }
+    assert!(!super::snapshot_question(&chat(
+        "Покажи характеристики персонажа после замены шлема",
+    )));
+}
+
+#[test]
 fn russian_build_orders_with_inflected_class_names_equip_the_requested_profile() {
     let catalog = Catalog::load();
     for (prompt, name) in [
@@ -2970,6 +3014,77 @@ fn ambiguous_purchase_plain_reply_becomes_specific_question_and_short_answer_con
             result.character.unwrap().inventory.iter().flatten().count(),
             2
         );
+    }
+}
+
+#[test]
+fn named_purchase_clarification_attaches_the_copy_count_to_the_selected_item() {
+    let catalog = Catalog::load();
+    let initial = Character::default();
+    let item = catalog.items.iter()
+        .position(|i| i.name == "Advanced Critical Augment 74")
+        .unwrap();
+    for (order, question, answer) in [
+        (
+            "Купи два на крит",
+            "Какой именно предмет на крит купить?",
+            "Нужны Advanced Critical Augment 74, две штуки",
+        ),
+        (
+            "Buy two critical items",
+            "Which item should I buy?",
+            "Advanced Critical Augment 74, two copies.",
+        ),
+    ] {
+        let mut history = chat(order);
+        history.push(ChatMessage {
+            role: "assistant".into(),
+            content: question.into(),
+        });
+        history.push(ChatMessage {
+            role: "user".into(),
+            content: answer.into(),
+        });
+        let mut model = Script {
+            replies: vec![
+                call("buy", "buy_items", json!({"item":item,"quantity":2})),
+                json!({"role":"assistant","content":"OK"}),
+            ],
+            seen: vec![],
+        };
+        let result = run_with_backend(
+            &mut model, &catalog, &initial, &history, &AtomicBool::new(false), |_| {},
+        ).unwrap();
+        let after = result.character.unwrap_or_else(|| panic!("{answer}: {}", result.text));
+        let bought: Vec<_> = after.inventory.iter().flatten().map(|copy| copy.item).collect();
+        assert_eq!(bought, [item, item]);
+        assert_eq!(initial.balance - after.balance, 2 * catalog.items[item].price);
+    }
+}
+
+#[test]
+fn trailing_copy_counts_stay_with_their_own_items_and_reject_conflicts() {
+    use super::validation::OrderValidation;
+    use swtor_core::alfe::GameAction;
+
+    let catalog = Catalog::load();
+    let initial = Character::default();
+    let buy = |item, quantity| GameAction::Buy { item, quantity };
+    let actions = [buy(0, 2), buy(1, 3)];
+    let order = OrderValidation::new(&chat(
+        "Buy catalog item 0, two copies and catalog item 1, three copies",
+    ));
+    order.check(&actions, &[], &initial, &catalog).unwrap();
+    order.finish(&actions, &catalog).unwrap();
+    assert!(order.check(&[buy(0, 3), buy(1, 2)], &[], &initial, &catalog).is_err());
+    for invalid in [
+        "Buy two copies of catalog item 0, three copies",
+        "Buy catalog item 0, -2 copies",
+        "Buy catalog item 0, 0 copies",
+        "Buy catalog item 0, two copies of something else",
+    ] {
+        let order = OrderValidation::new(&chat(invalid));
+        assert!(order.check(&[buy(0, 2)], &[], &initial, &catalog).is_err(), "{invalid}");
     }
 }
 

@@ -593,6 +593,12 @@ fn snapshot_question(conversation: &[ChatMessage]) -> bool {
         return false;
     };
     let text = message.content.to_lowercase();
+    let words = text.trim().trim_end_matches(['.', '!', '?']).split_whitespace();
+    if words.clone().eq(["покажи", "характеристики", "персонажа"])
+        || words.eq(["show", "character", "stats"])
+    {
+        return true;
+    }
     [
         "current",
         "my ",
