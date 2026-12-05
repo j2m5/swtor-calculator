@@ -1,6 +1,7 @@
 """Offline gateway contract tests: no sockets or provider credentials required."""
 import contextlib
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import hashlib
 import io
 import json
@@ -93,13 +94,13 @@ class GatewayTests(unittest.TestCase):
         self.addCleanup(self.transport.stop)
         self.app = gateway.Application(self.devices, self.settings)
 
-    def request(self, payload=PAYLOAD, token=TOKEN, path="/v1/turn", headers=None, raw=None):
+    def request(self, payload=PAYLOAD, token=TOKEN, path="/v1/turn", headers=None, raw=None, method="POST"):
         body = json.dumps(payload).encode() if raw is None else raw
         fields = {"Host": "localhost", "Content-Type": "application/json", "Content-Length": str(len(body))}
         if token is not None:
             fields["X-Alfe-Device"] = token
         fields.update(headers or {})
-        wire = f"POST {path} HTTP/1.1\r\n".encode()
+        wire = f"{method} {path} HTTP/1.1\r\n".encode()
         wire += "".join(f"{key}: {value}\r\n" for key, value in fields.items()).encode() + b"\r\n" + body
         socket = Socket(wire)
         server = type("Server", (), {"app": self.app})()
@@ -112,6 +113,81 @@ class GatewayTests(unittest.TestCase):
     def approve(self):
         self.request()
         self.devices.approve(CODE)
+
+    def quota(self, token=TOKEN):
+        return self.request(path="/v1/quota", token=token, method="GET")
+
+    def test_quota_status_is_private_and_never_opens_a_window_or_registers_a_device(self):
+        self.assertEqual(self.quota()[0], 403)
+        self.assertEqual(self.devices.pending(), [])
+        self.assertEqual(self.quota(None)[0], 400)
+        self.approve()
+        self.assertEqual(self.quota()[2], {"limit": 60000, "remaining": 60000, "resets_in": 0})
+        self.assertEqual(self.devices.usage_report(int(time.time())), [])
+        self.devices.revoke(CODE)
+        self.assertEqual(self.quota()[0], 403)
+        self.assertFalse(self.connection.requests)
+
+    def test_quota_charges_actual_tokens_across_chats_and_restarts_then_resets(self):
+        self.app.settings = replace(self.settings, quota_units=1000)
+        self.approve()
+        other = "b" * 64
+        self.devices.approve(self.devices.authorize(other)[1])
+        start = 2_000_000_000
+        with patch("gateway.time.time", return_value=start):
+            self.completion({"prompt_tokens": 700, "completion_tokens": 200})
+            self.assertEqual(self.request()[0], 200)
+            self.assertEqual(self.quota()[2], {"limit": 1000, "remaining": 100, "resets_in": 10800})
+            self.assertEqual(self.quota(other)[2]["remaining"], 1000)
+            self.app.devices = gateway.DeviceStore(self.path)
+            self.completion({"prompt_tokens": 80, "completion_tokens": 20})
+            self.assertEqual(self.request()[0], 200)
+            self.assertLess(self.connection.requests[-1][2]["max_tokens"], 100)
+        with patch("gateway.time.time", return_value=start + 10799):
+            status, headers, reply = self.request()
+            self.assertEqual((status, reply["error"]["code"]), (429, 42901))
+            self.assertIn("Retry-After: 1", headers)
+            self.assertEqual(len(self.connection.requests), 2)
+            self.app.settings = replace(self.settings, quota_units=1200)
+            self.assertEqual(self.quota()[2]["remaining"], 200)
+        with patch("gateway.time.time", return_value=start + 10800):
+            self.assertEqual(self.quota()[2], {"limit": 1200, "remaining": 1200, "resets_in": 0})
+            self.completion({"prompt_tokens": 80, "completion_tokens": 20})
+            self.assertEqual(self.request()[0], 200)
+            self.assertEqual(self.quota()[2]["resets_in"], 10800)
+
+    def test_shadow_measurements_do_not_reduce_first_live_budget(self):
+        self.approve()
+        now = int(time.time())
+        with contextlib.closing(self.devices.connect()) as db, db:
+            db.execute("INSERT INTO usage_windows(device, starts_at) VALUES (?,?)", (CODE, now - 60))
+        self.devices.record_usage(CODE, now - 60, now - 55, "old", (11000, 6400, False))
+        self.assertEqual(self.quota()[2], {"limit": 60000, "remaining": 60000, "resets_in": 0})
+        self.completion({"prompt_tokens": 10, "completion_tokens": 5})
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.quota()[2]["remaining"], 59985)
+        with contextlib.closing(self.devices.connect()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage_calls").fetchone()[0], 2)
+
+    def test_failed_calls_release_reservations_and_expensive_requests_can_be_shortened(self):
+        self.app.settings = replace(self.settings, quota_units=150)
+        self.approve()
+        self.connection.response = ProviderResponse({"error": {"code": 1305}}, 429)
+        self.assertEqual(self.request()[2]["error"]["code"], 1305)
+        self.assertEqual(self.quota()[2]["remaining"], 150)
+        too_large = {"messages": [{"role": "user", "content": "x" * 900}]}
+        self.assertEqual(self.request(too_large)[2]["error"]["code"], 42902)
+        self.assertEqual(len(self.connection.requests), 1)
+        self.completion({"prompt_tokens": 50, "completion_tokens": 12})
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.quota()[2]["remaining"], 88)
+
+    def test_quota_setting_is_positive_and_adjustable(self):
+        env = {"AI_BASE_URL": "https://provider.invalid/v1", "AI_MODEL": "test", "AI_API_KEY": "test"}
+        self.assertEqual(gateway.Settings.from_env(dict(env, AI_QUOTA_UNITS="75432")).quota_units, 75432)
+        for value in ("0", "-1", "1.5", "typo"):
+            with self.assertRaisesRegex(ValueError, "AI_QUOTA_UNITS"):
+                gateway.Settings.from_env(dict(env, AI_QUOTA_UNITS=value))
 
     def completion(self, usage=None, *, content="Done"):
         reply = {"choices": [{"message": {"role": "assistant", "content": content}}]}
@@ -438,40 +514,90 @@ class GatewayTests(unittest.TestCase):
         other_token = "b" * 64
         _, other = self.devices.authorize(other_token)
         self.devices.approve(other)
+        def reserve(device):
+            return self.devices.reserve(device, 60000, 25, 100, 90)
+        def finish_hold(device, hold, usage):
+            self.devices.record_usage(device, hold.window_start, hold.started_at, "model", usage, hold_id=hold.id)
         with patch("gateway.time.time", return_value=first):
-            self.assertEqual(self.devices.usage_window(CODE), (first, first))
+            self.devices.release(reserve(CODE).id)
         def finish(_):
-            at, window = self.devices.usage_window(CODE)
-            self.devices.record_usage(CODE, window, at, "model", (7, 3, False))
+            finish_hold(CODE, reserve(CODE), (7, 3, False))
         with patch("gateway.time.time", return_value=first + 1), ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(finish, range(16)))
         with patch("gateway.time.time", return_value=first + 10799):
-            self.assertEqual(self.devices.usage_window(CODE)[1], first)
+            late = reserve(CODE)
+            self.assertEqual(late.window_start, first)
         with patch("gateway.time.time", return_value=first + 100):
-            self.assertEqual(self.devices.usage_window(other)[1], first + 100)
+            self.assertEqual(reserve(other).window_start, first + 100)
         old = self.devices.usage_report(first + 10799)
         windows = {w["device"]: w for w in old}
         self.assertEqual(windows[CODE]["units"], 160)
         self.assertEqual(windows[other]["units"], 0)
         with patch("gateway.time.time", return_value=first + 10800):
-            _, new = self.devices.usage_window(CODE)
-        self.assertEqual(new, first + 10800)
-        self.devices.record_usage(CODE, first, first + 10799, "model", (25, 4, False))
-        self.devices.record_usage(CODE, new, first + 10800, "model", (12, 3, False))
+            new = reserve(CODE)
+        self.assertEqual(new.window_start, first + 10800)
+        finish_hold(CODE, late, (25, 4, False))
+        finish_hold(CODE, new, (12, 3, False))
+        finish_hold(CODE, new, (12, 3, False))
+        self.assertEqual(self.devices.quota(CODE, 60000, first + 10800)["remaining"], 59985)
         after = {w["device"]: w for w in gateway.DeviceStore(self.path).usage_report(first + 10801)}
         self.assertEqual((after[CODE]["units"], after[CODE]["calls"]), (15, 1))
         self.assertEqual(after[other]["resets_at"], first + 10900)
         self.assertEqual(self.devices.usage_report(first + 21600), [])
 
-    def test_observation_failure_still_returns_the_once_completed_model_reply(self):
+    def test_budget_storage_failure_prevents_forwarding_but_preserves_a_completed_reply(self):
         self.approve()
-        for method in ("usage_window", "record_usage"):
-            self.completion({"prompt_tokens": 10, "completion_tokens": 5})
-            with patch.object(self.devices, method, side_effect=gateway.sqlite3.OperationalError("locked")):
-                status, _, reply = self.request()
-            self.assertEqual(status, 200)
-            self.assertEqual(reply["choices"][0]["message"]["content"], "Done")
-        self.assertEqual(len(self.connection.requests), 2)
+        self.app.settings = replace(self.settings, quota_units=800)
+        start = 2_000_000_000
+        with patch.object(self.devices, "reserve", side_effect=gateway.sqlite3.OperationalError("locked")):
+            self.assertEqual(self.request()[0], 503)
+        self.assertFalse(self.connection.requests)
+        self.completion({"prompt_tokens": 10, "completion_tokens": 5})
+        with patch("gateway.time.time", return_value=start), patch.object(
+                self.devices, "record_usage", side_effect=gateway.sqlite3.OperationalError("locked")):
+            status, _, reply = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(reply["choices"][0]["message"]["content"], "Done")
+        self.assertEqual(len(self.connection.requests), 1)
+        with patch("gateway.time.time", return_value=start + 180):
+            self.assertEqual(self.quota()[2]["remaining"], 0)
+            self.assertEqual(self.request()[2]["error"]["code"], 42901)
+        self.assertEqual(len(self.connection.requests), 1)
+        self.assertEqual(self.devices.quota(CODE, 800, start + 10800)["remaining"], 800)
+
+    def test_a_transient_settlement_failure_charges_the_actual_usage_without_resending(self):
+        self.approve()
+        self.completion({"prompt_tokens": 70, "completion_tokens": 34})
+        settle = self.devices.record_usage
+        attempts = []
+        def lock_once(*args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise gateway.sqlite3.OperationalError("locked")
+            return settle(*args, **kwargs)
+        with patch.object(self.devices, "record_usage", side_effect=lock_once):
+            self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.quota()[2]["remaining"], 59896)
+        self.assertEqual(len(self.connection.requests), 1)
+
+    def test_pending_calls_cannot_claim_the_same_balance_and_late_receipts_settle_once(self):
+        def reserve(_):
+            try:
+                return self.devices.reserve(CODE, 100, 20, 80, 90)
+            except gateway.QuotaDenied as e:
+                return e.code
+        start = 2_000_000_000
+        with patch("gateway.time.time", return_value=start), ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(reserve, range(8)))
+        self.assertEqual(results.count(42903), 7)
+        self.assertEqual(self.devices.quota(CODE, 100, start)["remaining"], 100)
+        with patch("gateway.time.time", return_value=start + 180):
+            self.assertEqual(reserve(None), 42901)
+            hold = next(h for h in results if not isinstance(h, int))
+            for _ in range(2):
+                self.devices.record_usage(CODE, start, start, "model", (20, 5, False), hold_id=hold.id)
+            self.assertEqual(self.devices.quota(CODE, 100, start + 180)["remaining"], 75)
+            self.assertNotIsInstance(reserve(None), int)
 
     def test_usage_with_total_only_counts_reported_total_and_distinguishes_computation_from_payload(self):
         self.approve()

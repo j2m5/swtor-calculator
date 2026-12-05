@@ -10,6 +10,40 @@ use std::{sync::atomic::AtomicBool, time::Duration};
 pub(super) const OVERLOADED_429: &str = "AI service HTTP 429 (1305)";
 pub(super) const OVERLOADED_503: &str = "AI service HTTP 503";
 
+#[derive(serde::Deserialize)]
+pub(crate) struct Quota {
+    pub limit: u32,
+    pub remaining: u32,
+    pub resets_in: u32,
+}
+
+impl Quota {
+    fn parse(value: Value) -> Result<Self, String> {
+        let invalid = "AI service returned invalid quota";
+        let q: Self = serde_json::from_value(value).map_err(|_| invalid)?;
+        if q.limit == 0
+            || q.remaining > q.limit
+            || q.resets_in > 3 * 3600
+            || (q.resets_in == 0 && q.remaining != q.limit)
+        {
+            return Err(invalid.into());
+        }
+        Ok(q)
+    }
+}
+
+pub(crate) fn fetch_quota() -> Result<Option<Quota>, String> {
+    let mut config = ProviderConfig::from_env()?;
+    if !config.is_hosted() {
+        return Ok(None);
+    }
+    config.timeout_ms = config.timeout_ms.min(5000);
+    let client = Client::connect(&config)?;
+    let reply =
+        client.execute_with_retry(client.quota_request()?, &AtomicBool::new(false), false)?;
+    Quota::parse(reply).map(Some)
+}
+
 enum Reply {
     Complete(Value),
     Retryable(String, Option<Duration>),
@@ -20,7 +54,7 @@ pub(super) struct Client {
     runtime: tokio::runtime::Runtime,
     device: HeaderValue,
     timeout: Duration,
-    endpoint: String,
+    base_url: String,
 }
 
 impl Client {
@@ -56,7 +90,7 @@ impl Client {
             runtime,
             device,
             timeout,
-            endpoint: format!("{}/turn", config.base_url),
+            base_url: config.base_url.clone(),
         })
     }
 
@@ -69,10 +103,18 @@ impl Client {
             return Err("Model request exceeds 2 MiB limit; start a new conversation.".into());
         }
         self.http
-            .post(&self.endpoint)
+            .post(format!("{}/turn", self.base_url))
             .header("X-Alfe-Device", self.device.clone())
             .header(CONTENT_TYPE, "application/json")
             .body(body)
+            .build()
+            .map_err(|_| "AI service transport unavailable".to_owned())
+    }
+
+    fn quota_request(&self) -> Result<reqwest::Request, String> {
+        self.http
+            .get(format!("{}/quota", self.base_url))
+            .header("X-Alfe-Device", self.device.clone())
             .build()
             .map_err(|_| "AI service transport unavailable".to_owned())
     }
@@ -257,6 +299,27 @@ mod tests {
         assert!(body.get("model").is_none());
         assert_eq!(body["messages"], payload["messages"]);
         assert_eq!(body["tools"], payload["tools"]);
+    }
+
+    #[test]
+    fn quota_reads_use_device_authentication_without_a_chat_payload() {
+        let client = client(Duration::from_secs(3));
+        let request = client.quota_request().unwrap();
+        assert_eq!(request.method(), reqwest::Method::GET);
+        assert_eq!(
+            request.url().as_str(),
+            "https://78.17.221.62:18443/v1/quota"
+        );
+        assert!(request.headers()["x-alfe-device"].is_sensitive());
+        assert!(request.body().is_none());
+        for value in [
+            json!({"limit":0,"remaining":0,"resets_in":0}),
+            json!({"limit":100,"remaining":101,"resets_in":1}),
+            json!({"limit":100,"remaining":50,"resets_in":0}),
+            json!({"limit":100,"remaining":50,"resets_in":999999999}),
+        ] {
+            assert!(Quota::parse(value).is_err());
+        }
     }
 
     #[test]

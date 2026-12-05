@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 
 MAX_BODY = 2 * 1024 * 1024
 WINDOW_SECONDS = 3 * 3600
+DEFAULT_QUOTA = 60_000
 USAGE_HISTORY = 30 * 86400
 SAMPLE_SECONDS = {"normal": 30 * 60, "refit": 20 * 60}
 ACTIVITY_BLOCK = 5 * 60
@@ -43,6 +44,20 @@ def decode(value):
     def reject_constant(_):
         raise ValueError("Invalid JSON")
     return json.loads(value, parse_constant=reject_constant)
+
+
+@dataclass(frozen=True)
+class Reservation:
+    id: int
+    started_at: int
+    window_start: int
+    output_cap: int
+
+
+class QuotaDenied(Exception):
+    def __init__(self, code, retry_in):
+        self.code = code
+        self.retry_in = retry_in
 
 
 class DeviceStore:
@@ -63,6 +78,12 @@ class DeviceStore:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS usage_windows (
                     device TEXT PRIMARY KEY, starts_at INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS quota_windows (
+                    device TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, spent INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS quota_holds (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, window_start INTEGER NOT NULL,
+                    units INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+                CREATE INDEX IF NOT EXISTS holds_by_window ON quota_holds(device, window_start);
                 CREATE TABLE IF NOT EXISTS usage_calls (
                     device TEXT NOT NULL, window_start INTEGER NOT NULL, started_at INTEGER NOT NULL,
                     model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, estimated INTEGER NOT NULL,
@@ -82,16 +103,19 @@ class DeviceStore:
         db.execute("PRAGMA busy_timeout=5000")
         return db
 
-    def authorize(self, token):
+    def authorize(self, token, *, register=True):
         if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
             raise ValueError("Invalid device token")
         digest = hashlib.sha256(token.encode("ascii")).hexdigest()
         code = digest[:24]
         with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+            if register:
+                db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT status FROM devices WHERE digest=?", (digest,)).fetchone()
             if row:
                 return row[0], code
+            if not register:
+                return "unregistered", None
             now = int(time.time())
             db.execute("DELETE FROM devices WHERE status='pending' AND created < ?", (now - 30 * 86400,))
             # Only advertise approval codes actually registered in this database.
@@ -123,22 +147,66 @@ class DeviceStore:
     def revoke(self, code):
         self.set_status(code, "revoked")
 
-    def usage_window(self, device):
-        # Take the timestamp under the write lock so simultaneous admissions agree on the boundary.
+    @staticmethod
+    def window_balance(db, device, now):
+        # If a receipt is lost in a process/storage failure, keep its reservation as an estimate
+        # until the window resets. A late receipt atomically replaces it with the actual usage.
+        return db.execute("""
+            SELECT w.starts_at,
+                   w.spent + COALESCE(SUM(CASE WHEN h.expires_at <= ? THEN h.units END), 0),
+                   COALESCE(SUM(CASE WHEN h.expires_at > ? THEN h.units END), 0)
+              FROM quota_windows w LEFT JOIN quota_holds h ON h.device=w.device AND h.window_start=w.starts_at
+             WHERE w.device=? AND w.starts_at > ? GROUP BY w.device
+            """, (now, now, device, now - WINDOW_SECONDS)).fetchone()
+
+    def quota(self, device, limit, now):
+        with closing(self.connect()) as db:
+            row = self.window_balance(db, device, now)
+        if not row:
+            return {"limit": limit, "remaining": limit, "resets_in": 0}
+        start, spent, _held = row
+        return {"limit": limit, "remaining": max(0, limit - spent), "resets_in": min(WINDOW_SECONDS, start + WINDOW_SECONDS - now)}
+
+    def reserve(self, device, limit, input_estimate, max_output, timeout):
+        # Admission and the hold are one transaction, even for simultaneous chats on different connections.
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
-            row = db.execute("SELECT starts_at FROM usage_windows WHERE device=?", (device,)).fetchone()
-            if row and now < row[0] + WINDOW_SECONDS:
-                return now, row[0]
-            db.execute("""INSERT INTO usage_windows VALUES (?, ?) ON CONFLICT(device)
-                          DO UPDATE SET starts_at=excluded.starts_at""", (device, now))
-            db.execute("DELETE FROM usage_calls WHERE started_at < ?", (now - USAGE_HISTORY,))
-            db.execute("DELETE FROM usage_samples WHERE starts_at < ?", (now - USAGE_HISTORY,))
-            return now, now
+            row = self.window_balance(db, device, now)
+            if row:
+                start, spent, held = row
+            else:
+                start, spent, held = now, 0, 0
+                db.execute("INSERT OR REPLACE INTO quota_windows VALUES (?, ?, 0)", (device, start))
+                db.execute("INSERT OR REPLACE INTO usage_windows VALUES (?, ?)", (device, start))
+                db.execute("DELETE FROM quota_holds WHERE expires_at < ?", (now - USAGE_HISTORY,))
+                db.execute("DELETE FROM usage_calls WHERE started_at < ?", (now - USAGE_HISTORY,))
+                db.execute("DELETE FROM usage_samples WHERE starts_at < ?", (now - USAGE_HISTORY,))
+            remaining = max(0, limit - spent)
+            if remaining == 0:
+                raise QuotaDenied(42901, start + WINDOW_SECONDS - now)
+            if input_estimate >= remaining:
+                raise QuotaDenied(42902, start + WINDOW_SECONDS - now if spent else None)
+            output_cap = min(max_output, remaining - held - input_estimate)
+            if output_cap <= 0:
+                raise QuotaDenied(42903, None)
+            hold = db.execute("INSERT INTO quota_holds(device,window_start,units,expires_at) VALUES (?,?,?,?)",
+                              (device, start, input_estimate + output_cap, now + math.ceil(timeout) + 60))
+            return Reservation(hold.lastrowid, now, start, output_cap)
 
-    def record_usage(self, device, window_start, started_at, model, usage, *, build_call=False):
+    def release(self, hold_id):
         with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM quota_holds WHERE id=?", (hold_id,))
+
+    def record_usage(self, device, window_start, started_at, model, usage, *, build_call=False, hold_id=None):
+        with closing(self.connect()) as db, db:
+            if hold_id is not None:
+                deleted = db.execute("DELETE FROM quota_holds WHERE id=? AND device=? AND window_start=?",
+                                     (hold_id, device, window_start))
+                if not deleted.rowcount:
+                    return
+                db.execute("UPDATE quota_windows SET spent=spent+? WHERE device=? AND starts_at=?",
+                           (usage[0] + usage[1], device, window_start))
             db.execute("""INSERT INTO usage_calls (device, window_start, started_at, model, input, output, estimated, build_call)
                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", (device, window_start, started_at, model, *usage, build_call))
 
@@ -260,6 +328,7 @@ class Settings:
     api_key: str = field(repr=False)
     timeout: float = 90
     extra_body: dict = field(default_factory=dict, repr=False)
+    quota_units: int = DEFAULT_QUOTA
 
     @classmethod
     def from_env(cls, env=None):
@@ -293,7 +362,12 @@ class Settings:
                     "api_key", "base_url", "endpoint", "authorization", "provider"}
         if not isinstance(extra, dict) or reserved.intersection(extra) or len(encode(extra)) > 65536:
             raise ValueError("Invalid AI_EXTRA_BODY")
-        return cls(base, model, key, timeout, extra)
+        if "max_tokens" in extra and (type(extra["max_tokens"]) is not int or extra["max_tokens"] < 1):
+            raise ValueError("Invalid AI_EXTRA_BODY max_tokens")
+        quota = env.get("AI_QUOTA_UNITS", str(DEFAULT_QUOTA))
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", quota):
+            raise ValueError("AI_QUOTA_UNITS must be a positive integer of at most nine digits")
+        return cls(base, model, key, timeout, extra, int(quota))
 
 
 def tool_calls(value, allow_missing_ids=False):
@@ -405,6 +479,10 @@ def estimate_units(value):
     return (len(text.encode("utf-8", errors="replace")) + 3) // 4
 
 
+def estimate_input(request):
+    return estimate_units({key: request[key] for key in ("messages", "tools", "tool_choice") if key in request})
+
+
 def completion_usage(upstream, request, reply):
     usage = upstream.get("usage")
     usage = usage if isinstance(usage, dict) else {}
@@ -430,7 +508,7 @@ def completion_usage(upstream, request, reply):
             return total - completion, completion, False
     estimate_split = prompt is None and completion is None
     if prompt is None:
-        prompt = estimate_units({key: request[key] for key in ("messages", "tools", "tool_choice") if key in request})
+        prompt = estimate_input(request)
     if completion is None:
         completion = estimate_units([choice["message"] for choice in reply["choices"]])
     if total and estimate_split:
@@ -485,19 +563,21 @@ class Application:
     def forward(self, payload, device):
         settings = self.settings
         request = request_payload(payload, settings)
-        body = encode(request)
-        if len(body) > MAX_BODY:
+        if len(encode(request)) > MAX_BODY:
             return error(413, "body_too_large")
+        try:
+            hold = self.devices.reserve(device, settings.quota_units, estimate_input(request),
+                                        request["max_tokens"], settings.timeout)
+        except QuotaDenied as denied:
+            headers = {"Retry-After": str(denied.retry_in)} if denied.retry_in else {}
+            return error(429, denied.code, headers)
+        request["max_tokens"] = hold.output_cap
         url = urlsplit(settings.base_url)
         connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=settings.timeout)
-        try:
-            stamp = self.devices.usage_window(device)
-        except sqlite3.Error:
-            print("Usage observation unavailable", file=sys.stderr)
-            stamp = None
         deadline = time.monotonic() + settings.timeout
+        completed = False
         try:
-            connection.request("POST", url.path.rstrip("/") + "/chat/completions", body=body,
+            connection.request("POST", url.path.rstrip("/") + "/chat/completions", body=encode(request),
                                headers={"Authorization": "Bearer " + settings.api_key, "Content-Type": "application/json",
                                         "Accept": "application/json", "Accept-Encoding": "identity"})
             response = connection.getresponse()
@@ -522,16 +602,18 @@ class Application:
                 return error(response.status if 400 <= response.status <= 599 else 502, code, headers)
             upstream = decode(raw)
             reply = safe_response(upstream)
-            if stamp is not None:
-                started_at, window = stamp
-                tools = request.get("tools", [])
-                build_call = len(tools) == 1 and tools[0]["function"]["name"] in BUILD_TOOLS
+            completed = True
+            tools = request.get("tools", [])
+            build_call = len(tools) == 1 and tools[0]["function"]["name"] in BUILD_TOOLS
+            usage = completion_usage(upstream, request, reply)
+            for attempt in range(2):
                 try:
-                    self.devices.record_usage(device, window, started_at, settings.model,
-                                              completion_usage(upstream, request, reply), build_call=build_call)
+                    self.devices.record_usage(device, hold.window_start, hold.started_at, settings.model,
+                                              usage, build_call=build_call, hold_id=hold.id)
+                    break
                 except sqlite3.Error:
-                    # Preserve a valid answer even if optional beta measurements cannot be written.
-                    print("Usage observation unavailable", file=sys.stderr)
+                    if attempt == 1:
+                        print("Quota settlement unavailable; reservation retained", file=sys.stderr)
             return 200, {}, reply
         except (TimeoutError, socket.timeout):
             return error(504, "upstream_timeout")
@@ -539,6 +621,11 @@ class Application:
             return error(502, "upstream_error")
         finally:
             connection.close()
+            if not completed:
+                try:
+                    self.devices.release(hold.id)
+                except sqlite3.Error:
+                    print("Quota release unavailable; reservation retained", file=sys.stderr)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -568,6 +655,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             self.reply(200, {}, {"status": "ok"})
+        elif self.path == "/v1/quota":
+            try:
+                device = self.approved_device(register=False)
+                if device:
+                    app = self.server.app
+                    self.reply(200, {}, app.devices.quota(device, app.settings.quota_units, int(time.time())))
+            except sqlite3.Error:
+                self.reply(*error(503, "service_unavailable"))
         else:
             self.reply(*error(404, "not_found"))
 
@@ -583,21 +678,28 @@ class Handler(BaseHTTPRequestHandler):
         except (sqlite3.Error, OSError):
             self.reply(*error(503, "service_unavailable"))
 
-    def handle_turn(self):
-        if self.path != "/v1/turn":
-            self.reply(*error(404, "not_found"))
-            return
+    def approved_device(self, *, register):
         tokens = self.headers.get_all("X-Alfe-Device", [])
         if len(tokens) != 1 or not TOKEN_PATTERN.fullmatch(tokens[0]):
             self.reply(*error(400, "invalid_device"))
             return
-        app = self.server.app
-        status, code = app.devices.authorize(tokens[0])
+        status, code = self.server.app.devices.authorize(tokens[0], register=register)
         if status == "capacity":
             self.reply(*error(503, "device_capacity", {"Retry-After": "60"}))
             return
         if status != "approved":
-            self.reply(403, {}, {"error": {"code": "device_revoked" if status == "revoked" else "device_pending", "device_code": code}})
+            if status == "unregistered":
+                self.reply(*error(403, "device_unregistered"))
+            else:
+                self.reply(403, {}, {"error": {"code": "device_revoked" if status == "revoked" else "device_pending", "device_code": code}})
+            return
+        return code
+
+    def handle_turn(self):
+        if self.path != "/v1/turn":
+            self.reply(*error(404, "not_found"))
+            return
+        if not self.approved_device(register=True):
             return
         lengths = self.headers.get_all("Content-Length", [])
         if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0]):
@@ -614,14 +716,9 @@ class Handler(BaseHTTPRequestHandler):
         if len(body) != length:
             raise ValueError("Truncated body")
         # An operator may revoke a device while a slow client sends its body.
-        status, code = app.devices.authorize(tokens[0])
-        if status == "capacity":
-            self.reply(*error(503, "device_capacity", {"Retry-After": "60"}))
-            return
-        if status != "approved":
-            self.reply(403, {}, {"error": {"code": "device_revoked" if status == "revoked" else "device_pending", "device_code": code}})
-            return
-        self.reply(*app.forward(decode(body), code))
+        device = self.approved_device(register=False)
+        if device:
+            self.reply(*self.server.app.forward(decode(body), device))
 
 
 def main(argv=None):
@@ -629,7 +726,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve")
     commands.add_parser("pending")
-    commands.add_parser("usage", help="show current nonblocking three-hour usage windows")
+    commands.add_parser("usage", help="show measured input and output in current three-hour windows")
     sample = commands.add_parser("sample", help="mark a timed activity sample for an approved device")
     sample.add_argument("code")
     sample.add_argument("kind", choices=SAMPLE_SECONDS)

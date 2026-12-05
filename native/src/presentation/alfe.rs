@@ -15,6 +15,7 @@ use std::{
 use swtor_core::saves::{ChatSummary, ChatTurnHandle, StoredTurn, TurnStatus};
 #[cfg(test)]
 mod clipboard_tests;
+mod quota;
 #[cfg(test)]
 mod receipt_tests;
 mod typing;
@@ -583,6 +584,9 @@ impl Panel {
         job: Job,
         result: Result<TurnResult, String>,
     ) -> Result<(), String> {
+        if w.global::<AlfeController>().get_opened() {
+            w.global::<AlfeController>().invoke_refresh_quota();
+        }
         let mut screen = self.screen.borrow_mut();
         let visible = w.global::<AlfeController>().get_opened()
             && self.selected.as_ref() == Some(&job.turn.chat_id);
@@ -848,6 +852,7 @@ pub(super) fn attach(w: &CalculatorWindow, screen: Rc<RefCell<Screen>>) {
         timer: Timer::default(),
     }));
     let view = w.global::<AlfeController>();
+    quota::attach(w);
     view.on_pick_build_suggestion(build_suggestion_picker());
     let bind = |f: fn(&mut Panel, &CalculatorWindow) -> Result<(), String>| {
         let panel = panel.clone();
@@ -860,6 +865,7 @@ pub(super) fn attach(w: &CalculatorWindow, screen: Rc<RefCell<Screen>>) {
     };
     view.on_open(bind(|p, w| {
         w.global::<AlfeController>().set_opened(true);
+        w.global::<AlfeController>().invoke_refresh_quota();
         p.render(w, None)
     }));
     view.on_close(bind(|p, w| {
@@ -950,6 +956,39 @@ pub(super) fn attach(w: &CalculatorWindow, screen: Rc<RefCell<Screen>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "reads the fixed gateway's quota for this approved PC without sending a model request"]
+    fn live_gateway_quota_indicator() {
+        let value = runtime::fetch_quota()
+            .expect("authenticated quota read")
+            .expect("hosted mode");
+        let (balance, reset) = quota::labels(&value);
+        assert!(balance.contains('%'));
+        assert_eq!(reset.is_empty(), value.resets_in == 0);
+        println!("{balance} ({}/{}), {reset}", value.remaining, value.limit);
+    }
+
+    #[test]
+    fn quota_labels_keep_small_balances_visible_and_round_reset_time_up() {
+        for (remaining, seconds, balance, reset) in [
+            (60000, 0, "Лимит Alfe · 100%", ""),
+            (45000, 10800, "Лимит Alfe · 75%", "Сброс через 3 ч"),
+            (1, 3599, "Лимит Alfe · <1%", "Сброс через 1 ч"),
+            (0, 3601, "Лимит Alfe · 0%", "Сброс через 1 ч 1 мин"),
+            (0, 1, "Лимит Alfe · 0%", "Сброс через 1 мин"),
+        ] {
+            let value = runtime::Quota {
+                limit: 60000,
+                remaining,
+                resets_in: seconds,
+            };
+            assert_eq!(
+                quota::labels(&value),
+                (balance.to_owned(), reset.to_owned())
+            );
+        }
+    }
 
     #[test]
     fn build_suggestions_cover_both_factions_and_resolve_to_their_profiles() {

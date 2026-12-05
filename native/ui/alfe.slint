@@ -22,8 +22,12 @@ export global AlfeController {
     in-out property <string> status;
     in-out property <bool> revealing;
     in-out property <bool> retryable;
+    in-out property <string> quota-label;
+    in-out property <string> quota-reset;
+    in-out property <int> quota-refresh-seconds: 60;
     in-out property <int> scroll-generation;
     callback pick-build-suggestion() -> string;
+    callback refresh-quota();
     callback open();
     callback close();
     callback new-chat();
@@ -112,6 +116,11 @@ component MessageText inherits ReadingText {
 }
 
 export component AlfeDialog inherits Rectangle {
+    Timer {
+        interval: AlfeController.quota-refresh-seconds * 1s;
+        running: AlfeController.opened;
+        triggered => { AlfeController.refresh-quota(); }
+    }
     private property <string> build-suggestion;
     init => { root.build-suggestion = AlfeController.pick-build-suggestion(); }
     private property <bool> action-dialog-open: Dialogs.kind != DialogKind.none;
@@ -203,13 +212,21 @@ export component AlfeDialog inherits Rectangle {
                 private property <int> generation: AlfeController.scroll-generation;
                 changed generation => { self.follow-bottom = true; conversation.offset = max(0px, conversation.content-height - conversation.height); }
                 BrowserBoldText {
-                    x: 30px; y: AlfeController.pending ? 24px : 33px; width: 806px; height: 28px;
+                    x: 30px; y: AlfeController.pending ? 24px : 33px; width: AlfeController.quota-label == "" ? 806px : 645px; height: 28px;
                     text: AlfeController.title == "" ? "Новый разговор" : AlfeController.title;
                     font-size: 18px; color: #e1eaee; overflow: elide;
                 }
                 if AlfeController.pending: ReadingText {
-                    x: 30px; y: 57px; width: 826px; height: 20px;
+                    x: 30px; y: 57px; width: 645px; height: 20px;
                     text: "Alfe работает над запросом…"; font-size: 12px; color: #d5bc78;
+                }
+                ReadingText {
+                    x: 684px; y: AlfeController.quota-reset == "" ? 33px : 24px; width: 218px; height: 23px;
+                    text: AlfeController.quota-label; horizontal-alignment: right; font-size: 15px; color: #b6c8d1;
+                }
+                ReadingText {
+                    x: 684px; y: 51px; width: 218px; height: 20px;
+                    text: AlfeController.quota-reset; horizontal-alignment: right; font-size: 13px; color: #95a9b5;
                 }
                 ChatButton { x: 921px; y: 20px; width: 36px; height: 36px; quiet: true; label: "×"; activated => { AlfeController.close(); } }
                 Rectangle { x: 30px; y: 93px; width: 919px; height: 1px; background: #263d4a; }

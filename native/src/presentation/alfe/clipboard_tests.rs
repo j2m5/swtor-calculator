@@ -180,6 +180,9 @@ fn opening_alfe_picks_a_build_example_that_stays_until_reopened() {
     ui.show().unwrap();
     adapter.set_size(PhysicalSize::new(1500, 745));
     let chat = ui.global::<AlfeController>();
+    let quota_reads = Rc::new(std::cell::Cell::new(0));
+    let reads = quota_reads.clone();
+    chat.on_refresh_quota(move || reads.set(reads.get() + 1));
     let mut pixels = vec![Rgb8Pixel::default(); 1500 * 745];
     let mut draw = || {
         adapter.draw_if_needed(|renderer| {
@@ -197,8 +200,9 @@ fn opening_alfe_picks_a_build_example_that_stays_until_reopened() {
     };
 
     let mut previous = String::new();
-    for _ in 0..3 {
+    for opened in 1..=3 {
         chat.invoke_open();
+        assert_eq!(quota_reads.get(), opened);
         draw();
         let prompt = click(690.0);
         let profile =
@@ -259,6 +263,7 @@ fn clicking_a_stored_clarification_sends_one_visible_choice_and_keeps_the_draft(
     ui.show().unwrap();
     adapter.set_size(PhysicalSize::new(1500, 745));
     let chat = ui.global::<AlfeController>();
+    chat.on_refresh_quota(|| {});
     chat.invoke_open();
     chat.invoke_select_chat(original.chat_id.as_str().into());
     chat.set_draft("Мой ещё не отправленный вопрос".into());

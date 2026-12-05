@@ -45,6 +45,15 @@ pub(crate) fn for_player(error: &str, russian: bool, catalog: &swtor_core::Catal
             en.to_owned()
         }
     };
+    for (raw, ru, en) in [
+        ("AI service HTTP 429 (42901)", "Лимит Alfe для этого ПК исчерпан. Время до сброса указано вверху чата.", "The Alfe allowance for this PC is used up. The time until reset is shown at the top of the chat."),
+        ("AI service HTTP 429 (42902)", "Для этого запроса осталось слишком мало лимита Alfe. Отправь более короткий запрос в новом чате или дождись сброса.", "This request exceeds your remaining Alfe allowance. Send a shorter request in a new chat or wait for the reset."),
+        ("AI service HTTP 429 (42903)", "Часть лимита Alfe занята. Дождись завершения другого запроса и повтори.", "Part of your Alfe allowance is reserved. Wait for the other request to finish and try again."),
+    ] {
+        if text == raw || text == ru || text == en {
+            return choose(ru, en);
+        }
+    }
     for marker in [
         "AI service device_pending ",
         "Approval code: ",
@@ -200,6 +209,23 @@ mod tests {
     use super::*;
     use std::sync::LazyLock;
     static CATALOG: LazyLock<swtor_core::Catalog> = LazyLock::new(swtor_core::Catalog::load);
+
+    #[test]
+    fn personal_quota_is_distinct_from_provider_overload_in_reopened_chats() {
+        for (code, ru_hint, en_hint) in [
+            (42901, "Лимит Alfe", "Alfe allowance"),
+            (42902, "короткий", "shorter"),
+            (42903, "другого запроса", "other request"),
+        ] {
+            let raw = format!("AI service HTTP 429 ({code})");
+            let ru = for_player(&raw, true, &CATALOG);
+            let en = for_player(&raw, false, &CATALOG);
+            assert!(ru.contains(ru_hint), "{ru}");
+            assert!(en.contains(en_hint), "{en}");
+            assert_eq!(for_player(&ru, false, &CATALOG), en);
+            assert_eq!(for_player(&en, true, &CATALOG), ru);
+        }
+    }
 
     #[test]
     fn pending_device_message_survives_reopening_and_language_changes() {

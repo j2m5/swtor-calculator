@@ -5,6 +5,7 @@ pub mod provider;
 mod device;
 #[path = "alfe/hosted.rs"]
 mod hosted;
+pub(crate) use hosted::{fetch_quota, Quota};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
