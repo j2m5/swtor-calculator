@@ -143,6 +143,159 @@ fn live_gateway_guild_rebuild() {
     check_guild_rebuild(&ProviderConfig::default(), true);
 }
 
+fn fury_augment_history() -> Vec<ChatMessage> {
+    let mut history = chat("Собери билд для Fury");
+    let applied = json!([{"tool":"prepare_requested_build","result":[{"action":"assemble","detail":"Fury/Concentration"}]}]);
+    let preview = json!([{"tool":"simulate","result":[{"action":"assemble","detail":"Fury/Concentration"}]},
+                         {"tool":"search_catalog","result":[]}]);
+    let question = "Какую дисциплину использовать для билда?";
+    for (answer, next) in [
+        (
+            format!("Билд собран.\n[Calculator results] {applied}"),
+            "пересобери под 318 ауги",
+        ),
+        (question.into(), "Fury"),
+        (
+            format!("Изменения не применены.\n[Calculator results] {preview}"),
+            "пересобери билд под 318 аугменты",
+        ),
+        (question.into(), "пересобери под 318 ауги"),
+    ] {
+        history.push(ChatMessage {
+            role: "assistant".into(),
+            content: answer,
+        });
+        history.extend(chat(next));
+    }
+    history
+}
+
+fn check_fury_augment_rebuild(history: &[ChatMessage], config: &ProviderConfig) {
+    let request = crate::alfe::game_tools::grounded_build(history)
+        .expect("recover the applied Fury build and the requested augment rating");
+    assert_eq!(request.discipline, "Fury/Concentration");
+    assert_eq!(request.augments, swtor_core::alfe::Augments::Rating(318));
+    let catalog = Catalog::load();
+    let result = run(
+        config,
+        &catalog,
+        &Character::default(),
+        history,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let [report] = result.reports.as_slice() else {
+        panic!("{}", result.text)
+    };
+    assert_eq!(report.tool, "prepare_requested_build");
+    assert_eq!(report.result["source"], "model_tool_call");
+    assert_equipped_grade(
+        &catalog,
+        result.character.as_ref().expect("rebuilt character"),
+        86,
+        318,
+    );
+}
+
+#[test]
+fn fury_augment_shorthand_rebuilds_after_an_applied_build_and_after_the_saved_retries() {
+    let history = fury_augment_history();
+    for count in [3, 5, 7, 9] {
+        let config = augment_fixture("Fury/Concentration", Some(318));
+        check_fury_augment_rebuild(&history[..count], &config);
+    }
+}
+
+#[test]
+fn augment_shorthand_respects_ratings_exclusions_defaults_and_word_boundaries() {
+    use crate::alfe::game_tools::grounded_build;
+    use swtor_core::alfe::Augments;
+    for (text, expected) in [
+        ("Собери билд для Fury под 318 ауги", Augments::Rating(318)),
+        (
+            "Собери билд для Fury с 86-ми аугами 310 рейтинга",
+            Augments::Rating(310),
+        ),
+        ("Собери билд для Fury без аугов", Augments::None),
+        (
+            "Собери билд для Fury с самыми простыми аугами",
+            Augments::Lowest,
+        ),
+        ("Build Fury with 77 augs", Augments::Rating(300)),
+        ("Build Fury without augs", Augments::None),
+    ] {
+        let request = grounded_build(&chat(text)).expect(text);
+        assert_eq!(request.augments, expected, "{text}");
+        assert_eq!(request.rating, None, "{text}");
+    }
+    for text in [
+        "Собери билд для Fury без аугов с 318 аугами",
+        "Собери билд для Fury под 318 аугустов",
+        "Пересобери Fury под 318 ауги только если вырастет крит",
+    ] {
+        assert!(grounded_build(&chat(text)).is_none(), "{text}");
+    }
+}
+
+#[test]
+fn augment_shorthand_in_a_fresh_chat_asks_once_and_keeps_the_rating() {
+    let config = ProviderConfig::from_settings(
+        Some("http://127.0.0.1:1/v1".into()),
+        Some("fixture".into()),
+        100,
+    )
+    .unwrap();
+    let mut history = chat("пересобери под 318 ауги");
+    let answer = run(
+        &config,
+        &Catalog::load(),
+        &Character::default(),
+        &history,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(
+        answer.text.contains("дисциплин") && answer.character.is_none(),
+        "{}",
+        answer.text
+    );
+    history.push(ChatMessage {
+        role: "assistant".into(),
+        content: answer.text,
+    });
+    history.extend(chat("Fury"));
+    let request = crate::alfe::game_tools::grounded_build(&history)
+        .expect("discipline reply completes the build");
+    assert_eq!(request.augments, swtor_core::alfe::Augments::Rating(318));
+}
+
+#[test]
+fn augment_shorthand_never_inherits_a_conflicting_or_superseded_build() {
+    use crate::alfe::game_tools::grounded_build;
+    let history = fury_augment_history();
+    let mut switched = history[..7].to_vec();
+    switched[4].content = "Arsenal".into();
+    assert!(grounded_build(&switched).is_none());
+    for (order, answer) in [
+        ("Собери билд для мерка", "Какую дисциплину использовать для билда?"),
+        ("Надень шлем", "Готово.\n[Calculator results] [{\"tool\":\"prepare_actions\",\"result\":[{\"action\":\"equip\"}]}]"),
+    ] {
+        let mut history = history[..2].to_vec();
+        history.extend(chat(order));
+        history.push(ChatMessage { role: "assistant".into(), content: answer.into() });
+        history.extend(chat("пересобери под 318 ауги"));
+        assert!(grounded_build(&history).is_none(), "{order}");
+    }
+}
+
+#[test]
+#[ignore = "one compact synthetic Fury augment rebuild on the approved device"]
+fn live_gateway_fury_augment_shorthand() {
+    check_fury_augment_rebuild(&fury_augment_history(), &ProviderConfig::default());
+}
+
 fn check_engineering_augment_orders(config_for: impl Fn(Option<u32>) -> ProviderConfig) {
     let catalog = Catalog::load();
     let empty = Character::default();
@@ -194,7 +347,11 @@ fn check_engineering_augment_orders(config_for: impl Fn(Option<u32>) -> Provider
 }
 
 fn engineering_fixture(rating: Option<u32>) -> ProviderConfig {
-    let arguments = json!({"discipline":"Engineering/Saboteur",
+    augment_fixture("Engineering/Saboteur", rating)
+}
+
+fn augment_fixture(discipline: &str, rating: Option<u32>) -> ProviderConfig {
+    let arguments = json!({"discipline":discipline,
         "augments":rating.map_or(json!("lowest"), |r| json!({"rating":r}))});
     let message = call("build", "prepare_requested_build", arguments);
     let body = json!({"choices":[{"finish_reason":"tool_calls","message":message}]}).to_string();

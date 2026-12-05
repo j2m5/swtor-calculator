@@ -702,7 +702,7 @@ pub(super) fn parse(
     if let Some(rating) = ratings.augment {
         request.augments = Augments::Rating(rating);
     }
-    if has(&text, &["без ауг", "without augment", "no augment"]) {
+    if has(&ratings.residual, &["без ауг", "without augment", "no augment"]) {
         request.augments = Augments::None;
     }
     for (name, value) in [
@@ -1015,6 +1015,27 @@ mod tests {
         };
         assert_eq!(locked, vec![0, 10]);
         assert_eq!(request.gcd, Some(swtor_core::alfe::GcdTarget::Standard));
+    }
+
+    #[test]
+    fn augment_shorthand_in_an_upgrade_keeps_the_selected_grade_or_exclusion() {
+        use swtor_core::alfe::Augments;
+        for (text, expected) in [
+            (
+                "Улучши текущий билд Fury с 86-ми аугами",
+                Augments::Rating(318),
+            ),
+            (
+                "Optimize my current Fury build without augs",
+                Augments::None,
+            ),
+        ] {
+            let intent = parse(&Catalog::load(), &Character::default(), &chat(text));
+            let Intent::Plan { request, .. } = intent else {
+                panic!("{text}: {intent:?}")
+            };
+            assert_eq!(request.augments, expected, "{text}");
+        }
     }
 
     #[test]

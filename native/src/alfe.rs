@@ -395,8 +395,8 @@ fn run_inner(
         let query = game_tools::request_text(conversation);
         let query = game_tools::without_preview_modifiers(&query);
         let options = swtor_core::alfe::search_disciplines(&query);
-        let revision_without_profile = ratings::BuildUpdate::from_prompt(&query)
-            .is_some_and(|update| update.changes_guild_or_gcd());
+        let revision_without_profile =
+            options.is_empty() && ratings::BuildUpdate::from_prompt(&query).is_some();
         if options.is_empty()
             && (revision_without_profile || swtor_core::alfe::needs_discipline_class(&query))
         {

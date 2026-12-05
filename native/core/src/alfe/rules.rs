@@ -162,6 +162,7 @@ pub struct BuildDefaults {
 struct AlfeGlossary {
     classes: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     disciplines: BTreeMap<String, Vec<String>>,
+    equipment_aliases: BTreeMap<String, String>,
     contexts: Vec<DisciplineContext>,
 }
 
@@ -191,6 +192,10 @@ static ALFE_GLOSSARY: LazyLock<AlfeGlossary> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../data/alfe-glossary.json"))
         .expect("validated Alfe glossary")
 });
+
+pub fn equipment_alias(word: &str) -> Option<&'static str> {
+    ALFE_GLOSSARY.equipment_aliases.get(word).map(String::as_str)
+}
 
 /// Canonical names and player aliases that can appear in either chat language.
 pub fn glossary_terms() -> impl Iterator<Item = &'static str> {

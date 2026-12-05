@@ -176,7 +176,12 @@ fn rating_update(residual: &str) -> bool {
 
 pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     let normalized = text.to_lowercase().replace('ё', "е");
-    let tokens = super::game_tools::constraints::tokenize(&normalized);
+    let mut tokens = super::game_tools::constraints::tokenize(&normalized);
+    for token in &mut tokens {
+        if let Some(term) = swtor_core::alfe::equipment_alias(token) {
+            *token = term;
+        }
+    }
     let mut result = Ratings {
         gear: None,
         augment: None,
@@ -279,7 +284,7 @@ fn consume(tokens: &[&str], removed: &mut [bool], start: usize, end: usize) -> R
         if negation(previous) || matches!(previous, "-" | "‑" | "–" | "/" | "or" | "или") {
             return Err("Clarify the exact rating constraint".into());
         }
-        if matches!(previous, "with" | "and" | "с" | "и") {
+        if matches!(previous, "with" | "and" | "с" | "и" | "под") {
             removed[start - 1] = true;
         }
     }
@@ -406,7 +411,11 @@ fn augment(token: &str) -> bool {
             | "аугмент"
             | "аугменты"
             | "аугмента"
+            | "аугменту"
+            | "аугменте"
+            | "аугментом"
             | "аугментов"
+            | "аугментам"
             | "аугментами"
             | "аугментах"
             | "аугм"

@@ -367,20 +367,27 @@ pub(super) fn request_text(conversation: &[ChatMessage]) -> String {
     }
     update
         .as_ref()
-        .and_then(|change| revise_applied_build(&conversation[..last], change))
+        .and_then(|change| {
+            let explicit = change.changes_guild_or_gcd() || has_command(&current);
+            revise_applied_build(&conversation[..last], change, explicit)
+        })
         .unwrap_or_else(standalone)
 }
 
 fn revise_applied_build(
     mut history: &[ChatMessage],
     update: &super::ratings::BuildUpdate,
+    explicit: bool,
 ) -> Option<String> {
+    let mut intervening_discipline: Option<String> = None;
     while let [earlier @ .., order, receipt] = history {
         if order.role != "user" || receipt.role != "assistant" {
             return None;
         }
-        let (_, data) = receipt.content.rsplit_once("\n[Calculator results] ")?;
-        let facts: Vec<Value> = serde_json::from_str(data).ok()?;
+        let facts: Vec<Value> = match receipt.content.rsplit_once("\n[Calculator results] ") {
+            Some((_, data)) => serde_json::from_str(data).ok()?,
+            None => Vec::new(),
+        };
         let applied = facts.iter().any(|entry| match entry["tool"].as_str() {
             Some("prepare_requested_build") => entry["result"].get("error").is_none(),
             Some("prepare_actions") => entry["result"].as_array().is_some_and(
@@ -390,6 +397,11 @@ fn revise_applied_build(
         });
         if applied {
             let original = original_build_text(history, earlier.len(), &receipt.content);
+            if let Some(name) = intervening_discipline {
+                if alfe::resolve_discipline(&original).ok()?.name != name {
+                    return None;
+                }
+            }
             let scope = scope_for_text(&original);
             if scope.save || scope.allowed.len() != 1 || !scope.allowed.contains("assemble") {
                 return None;
@@ -399,10 +411,9 @@ fn revise_applied_build(
             return (!revised_scope.save && revised_scope.allowed == scope.allowed)
                 .then_some(merged);
         }
-        // A preview can sit between an applied build and its next explicit revision.
-        // A preview cannot supply the source build, and a different mutation ends the search.
-        if !update.changes_guild_or_gcd()
-            || facts.is_empty()
+        // Only an explicit rebuild may look past read-only results or a clarification
+        // of a previous revision. A different pending order must keep its own context.
+        if !explicit
             || !facts.iter().all(|fact| {
                 matches!(
                     fact["tool"].as_str(),
@@ -411,11 +422,28 @@ fn revise_applied_build(
                             | "simulate_requested_build"
                             | "read_character"
                             | "search_catalog"
+                            | "clarify"
                     )
                 )
             })
         {
             return None;
+        }
+        if is_clarification(&receipt.content) {
+            super::ratings::BuildUpdate::from_prompt(&normalize_request(&order.content))?;
+        } else if facts.is_empty() || facts.iter().any(|fact| fact["tool"] == "clarify") {
+            return None;
+        }
+        match alfe::search_disciplines(&order.content).as_slice() {
+            [] => {}
+            [profile]
+                if intervening_discipline
+                    .as_ref()
+                    .is_none_or(|name| name == &profile.name) =>
+            {
+                intervening_discipline = Some(profile.name.clone());
+            }
+            _ => return None,
         }
         history = earlier;
     }
@@ -862,7 +890,9 @@ pub(super) fn normalize_request(input: &str) -> String {
                 | "i'd like to"
         );
         let vocabulary = if command_position { COMMANDS } else { TERMS };
-        let replacement = if command_position && matches!(word, "пересобери" | "пересоберите" | "пересобрать") {
+        let replacement = if let Some(term) = alfe::equipment_alias(word) {
+            Some(term)
+        } else if command_position && matches!(word, "пересобери" | "пересоберите" | "пересобрать") {
             Some("собери")
         } else if command_position && word == "rebuild" {
             Some("build")
