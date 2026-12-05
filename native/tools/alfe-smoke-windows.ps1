@@ -157,10 +157,13 @@ try {
     $memory.empty_modal = Measure-AlfeMemory 'Alfe empty modal'
     $checks.Add('empty state and modal click capture')
 
+    $profiles = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '../data/disciplines.json') | ConvertFrom-Json
+    $disciplines = $profiles.name -split '/'
     Invoke-PointerClick $window 698 474
-    $example = Wait-Alfe { param($s) $s.pages.alfe.draft -match 'Darkness' } 'first editable example'
+    $example = Wait-Alfe { param($s) $disciplines -ccontains ($s.pages.alfe.draft -split ' ', 4)[-1] } 'editable build example'
+    $buildDraft = $example.pages.alfe.draft
     Invoke-PointerClick $window 1042 474
-    $example = Wait-Alfe { param($s) $s.pages.alfe.draft -ne '' -and $s.pages.alfe.draft -notmatch 'Darkness' } 'second editable example'
+    $example = Wait-Alfe { param($s) $s.pages.alfe.draft -ne '' -and $s.pages.alfe.draft -cne $buildDraft } 'editable character stats example'
     if ($example.pages.alfe.pending -or @($example.pages.alfe.chats).Count -ne 0) { throw 'Choosing an example must only populate the draft.' }
     $checks.Add('both welcome examples fill the editable input without sending')
 
