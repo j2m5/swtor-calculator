@@ -1,11 +1,69 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
+
+fn build_app_icon(out: &Path, windows: bool) {
+    use image::codecs::ico::{IcoEncoder, IcoFrame};
+    use image::imageops::{resize, FilterType::Lanczos3};
+
+    println!("cargo:rerun-if-changed=assets/icon.png");
+    let mut source = image::open("assets/icon.png")
+        .expect("read app icon")
+        .into_rgba8();
+    assert_eq!(source.width(), source.height(), "app icon must be square");
+    // Filter premultiplied colors so the transparent margin cannot leave dark fringes.
+    for pixel in source.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        for color in &mut pixel.0[..3] {
+            *color = ((u16::from(*color) * alpha + 127) / 255) as u8;
+        }
+    }
+    let master = resize(&source, 256, 256, Lanczos3);
+    let frame = |size| {
+        let mut pixels = resize(&master, size, size, Lanczos3);
+        for pixel in pixels.pixels_mut() {
+            let alpha = u16::from(pixel[3]);
+            if alpha > 0 && alpha < 255 {
+                for color in &mut pixel.0[..3] {
+                    *color = ((u16::from(*color) * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
+        }
+        pixels
+    };
+    if windows {
+        let sizes = [
+            16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 160, 192, 256,
+        ];
+        let frames: Vec<_> = sizes
+            .into_iter()
+            .map(|size| {
+                IcoFrame::as_png(
+                    frame(size).as_raw(),
+                    size,
+                    size,
+                    image::ExtendedColorType::Rgba8,
+                )
+                .expect("encode application icon frame")
+            })
+            .collect();
+        let file = fs::File::create(out.join("app.ico")).expect("create Windows app icon");
+        IcoEncoder::new(file)
+            .encode_images(&frames)
+            .expect("write Windows app icon");
+    } else {
+        frame(128)
+            .save(out.join("window-icon.png"))
+            .expect("write desktop window icon");
+    }
+}
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    build_app_icon(&out, windows);
+    if windows {
         println!("cargo:rerun-if-env-changed=SWTOR_UPDATE_PUBLIC_KEY_FILE");
         let public_key = env::var_os("SWTOR_UPDATE_PUBLIC_KEY_FILE").map(|path| {
             let path = PathBuf::from(path);
@@ -20,6 +78,11 @@ fn main() {
         )
         .expect("embed update public key");
         let mut resource = winresource::WindowsResource::new();
+        resource.set_icon(
+            out.join("app.ico")
+                .to_str()
+                .expect("UTF-8 build output path"),
+        );
         let product_name = "SWTOR Gear Calculator";
         resource.set("ProductName", product_name);
         resource.set("FileDescription", product_name);
@@ -31,7 +94,7 @@ fn main() {
         }
         resource
             .compile()
-            .expect("embed Windows version information");
+            .expect("embed Windows icon and version information");
     }
 
     let config = slint_build::CompilerConfiguration::new()

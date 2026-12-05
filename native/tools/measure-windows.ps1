@@ -36,6 +36,20 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class SwtorMeasureWindow {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll", EntryPoint="SendMessageW")] private static extern IntPtr GetIconMessage(IntPtr window, uint message, IntPtr kind, IntPtr unused);
+    public static void CheckAppIcons(IntPtr window) {
+        uint dpi = GetDpiForWindow(window);
+        for (int kind = 0; kind <= 1; kind++) {
+            IntPtr handle = GetIconMessage(window, 0x7f, (IntPtr)kind, IntPtr.Zero); // WM_GETICON
+            int size = (int)Math.Round((kind == 0 ? 16 : 32) * dpi / 96.0, MidpointRounding.AwayFromZero);
+            if (handle == IntPtr.Zero) throw new Exception("Missing window or taskbar icon");
+            using (var icon = Icon.FromHandle(handle)) {
+                if (icon.Width != size || icon.Height != size)
+                    throw new Exception("Expected a " + size + "px icon at " + dpi + " DPI");
+            }
+        }
+    }
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);

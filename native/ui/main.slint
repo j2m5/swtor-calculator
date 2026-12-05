@@ -47,6 +47,8 @@ component Frame inherits Rectangle {
 }
 
 export component CalculatorWindow inherits Window {
+    in property <image> app-icon;
+    icon: root.app-icon;
     in property <string> app-version;
     in property <string> update-state: "idle";
     in property <string> update-version;

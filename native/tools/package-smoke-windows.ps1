@@ -37,6 +37,41 @@ try {
         }
     } finally { $reader.Dispose() }
 
+    Add-Type -Namespace SwtorPackage -Name IconResources -MemberDefinition @'
+        [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
+        [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr FindResource(IntPtr module, IntPtr id, IntPtr type);
+        [DllImport("kernel32")] static extern uint SizeofResource(IntPtr module, IntPtr resource);
+        [DllImport("kernel32")] static extern IntPtr LoadResource(IntPtr module, IntPtr resource);
+        [DllImport("kernel32")] static extern IntPtr LockResource(IntPtr data);
+        [DllImport("kernel32")] static extern bool FreeLibrary(IntPtr module);
+
+        public static int[] Sizes(string path) {
+            IntPtr module = LoadLibraryEx(path, IntPtr.Zero, 2);
+            if (module == IntPtr.Zero) throw new Exception("Cannot read EXE resources");
+            try {
+                IntPtr group = FindResource(module, (IntPtr)1, (IntPtr)14);
+                if (group == IntPtr.Zero) return new int[0];
+                uint length = SizeofResource(module, group);
+                IntPtr directory = LockResource(LoadResource(module, group));
+                if (directory == IntPtr.Zero || length < 6) throw new Exception("Invalid icon group");
+                int count = (ushort)Marshal.ReadInt16(directory, 4);
+                if (6 + 14 * count > length) throw new Exception("Incomplete icon group");
+                int[] sizes = new int[count];
+                for (int i = 0; i < sizes.Length; i++) {
+                    int offset = 6 + 14 * i;
+                    byte width = Marshal.ReadByte(directory, offset);
+                    if (width == Marshal.ReadByte(directory, offset + 1) && Marshal.ReadInt16(directory, offset + 6) == 32)
+                        sizes[i] = width == 0 ? 256 : width;
+                }
+                return sizes;
+            } finally { FreeLibrary(module); }
+        }
+'@
+    $iconSizes = [SwtorPackage.IconResources]::Sizes($exe)
+    foreach ($size in @(16, 20, 24, 32, 40, 48, 64, 128, 256)) {
+        if ($iconSizes -notcontains $size) { throw "Packaged EXE lacks its ${size}px application icon." }
+    }
+
     $reportDir = Join-Path $PSScriptRoot '../target/package-smoke'
     [void][IO.Directory]::CreateDirectory($reportDir)
     foreach ($suite in @('builds', 'alfe')) {

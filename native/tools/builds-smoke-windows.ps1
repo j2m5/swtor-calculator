@@ -110,6 +110,7 @@ function Start-BuildSession {
     [void][SwtorMeasureWindow]::ShowWindow($window,9)
     [SwtorMeasureWindow]::Activate($window)
     Start-Sleep -Milliseconds 300
+    [SwtorMeasureWindow]::CheckAppIcons($window)
 }
 
 $dataDirectory = Join-Path ([IO.Path]::GetTempPath()) ('swtor-build-data-'+[Guid]::NewGuid().ToString('N'))
