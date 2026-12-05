@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -111,6 +112,12 @@ class GatewayTests(unittest.TestCase):
     def approve(self):
         self.request()
         self.devices.approve(CODE)
+
+    def completion(self, usage=None, *, content="Done"):
+        reply = {"choices": [{"message": {"role": "assistant", "content": content}}]}
+        if usage is not None:
+            reply["usage"] = usage
+        self.connection.response = ProviderResponse(reply)
 
     def cli(self, *args):
         env = dict(os.environ, ALFE_DEVICE_DB=self.path)
@@ -372,6 +379,190 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(reply["error"]["code"], "device_revoked")
         self.assertEqual(self.connection.requests, [])
+
+    def test_usage_counts_real_successes_across_chats_without_charging_failed_retries(self):
+        self.approve()
+        self.connection.response = ProviderResponse({"error": {"code": 1305}}, 429)
+        self.assertEqual(self.request()[0], 429)
+        for content in ("first chat", "a different chat"):
+            self.completion({"prompt_tokens": 40, "completion_tokens": 9, "total_tokens": 49,
+                             "completion_tokens_details": {"reasoning_tokens": 6}})
+            status, _, reply = self.request({"messages": [{"role": "user", "content": content}],
+                                             "usage": {"prompt_tokens": 100000}})
+            self.assertEqual(status, 200)
+            self.assertEqual(set(reply), {"choices"})
+        self.connection.response = ProviderResponse({"choices": [],
+                                                     "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+        self.assertEqual(self.request()[0], 502)
+        self.assertEqual(self.request(token="b" * 64)[0], 403)
+        report = self.cli("usage")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        [window] = json.loads(report.stdout)
+        self.assertEqual(window["device"], CODE)
+        self.assertEqual((window["calls"], window["input"], window["output"], window["estimated_calls"]),
+                         (2, 80, 18, 0))
+        self.assertEqual(window["resets_at"] - window["starts_at"], 3 * 3600)
+        for path in Path(self.temp.name).glob("*"):
+            for value in (b"first chat", b"a different chat", TOKEN.encode(), b"server-secret"):
+                self.assertNotIn(value, path.read_bytes())
+
+    def test_missing_usage_estimates_actual_unicode_messages_tools_and_outputs(self):
+        self.approve()
+        for usage, content in [(None, "крит"), ({"prompt_tokens": False, "completion_tokens": -8}, "крит")]:
+            self.completion(usage, content=content)
+            self.assertEqual(self.request({"messages": [{"role": "user", "content": "крит"}]})[0], 200)
+        first = json.loads(self.cli("usage").stdout)[0]
+        self.assertEqual((first["calls"], first["estimated_calls"]), (2, 2))
+        self.assertGreater(first["input"], 0)
+        self.assertGreater(first["output"], 0)
+        self.completion({"prompt_tokens": 410}, content="a" * 800)
+        self.assertEqual(self.request()[0], 200)
+        second = json.loads(self.cli("usage").stdout)[0]
+        self.assertEqual(second["input"] - first["input"], 410)
+        self.assertGreaterEqual(second["output"] - first["output"], 200)
+        self.assertEqual(second["estimated_calls"], 3)
+        self.completion({"total_tokens": 105, "completion_tokens": 5})
+        self.assertEqual(self.request()[0], 200)
+        third = json.loads(self.cli("usage").stdout)[0]
+        self.assertEqual((third["input"] - second["input"], third["output"] - second["output"]), (100, 5))
+        self.assertEqual(third["estimated_calls"], 3)
+        self.completion()
+        self.assertEqual(self.request(dict(PAYLOAD, tools=[{"type": "function", "function": {
+            "name": "item_stats", "description": "x" * 1200, "parameters": {"type": "object"}}}]))[0], 200)
+        fourth = json.loads(self.cli("usage").stdout)[0]
+        self.assertGreaterEqual(fourth["input"] - third["input"], 300)
+
+    def test_parallel_calls_share_window_and_late_reply_stays_in_its_original_window(self):
+        self.approve()
+        first = 2_000_000_000
+        other_token = "b" * 64
+        _, other = self.devices.authorize(other_token)
+        self.devices.approve(other)
+        with patch("gateway.time.time", return_value=first):
+            self.assertEqual(self.devices.usage_window(CODE), (first, first))
+        def finish(_):
+            at, window = self.devices.usage_window(CODE)
+            self.devices.record_usage(CODE, window, at, "model", (7, 3, False))
+        with patch("gateway.time.time", return_value=first + 1), ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(finish, range(16)))
+        with patch("gateway.time.time", return_value=first + 10799):
+            self.assertEqual(self.devices.usage_window(CODE)[1], first)
+        with patch("gateway.time.time", return_value=first + 100):
+            self.assertEqual(self.devices.usage_window(other)[1], first + 100)
+        old = self.devices.usage_report(first + 10799)
+        windows = {w["device"]: w for w in old}
+        self.assertEqual(windows[CODE]["units"], 160)
+        self.assertEqual(windows[other]["units"], 0)
+        with patch("gateway.time.time", return_value=first + 10800):
+            _, new = self.devices.usage_window(CODE)
+        self.assertEqual(new, first + 10800)
+        self.devices.record_usage(CODE, first, first + 10799, "model", (25, 4, False))
+        self.devices.record_usage(CODE, new, first + 10800, "model", (12, 3, False))
+        after = {w["device"]: w for w in gateway.DeviceStore(self.path).usage_report(first + 10801)}
+        self.assertEqual((after[CODE]["units"], after[CODE]["calls"]), (15, 1))
+        self.assertEqual(after[other]["resets_at"], first + 10900)
+        self.assertEqual(self.devices.usage_report(first + 21600), [])
+
+    def test_observation_failure_still_returns_the_once_completed_model_reply(self):
+        self.approve()
+        for method in ("usage_window", "record_usage"):
+            self.completion({"prompt_tokens": 10, "completion_tokens": 5})
+            with patch.object(self.devices, method, side_effect=gateway.sqlite3.OperationalError("locked")):
+                status, _, reply = self.request()
+            self.assertEqual(status, 200)
+            self.assertEqual(reply["choices"][0]["message"]["content"], "Done")
+        self.assertEqual(len(self.connection.requests), 2)
+
+    def test_usage_with_total_only_counts_reported_total_and_distinguishes_computation_from_payload(self):
+        self.approve()
+        self.completion({"total_tokens": 127}, content="a short reply")
+        self.assertEqual(self.request()[0], 200)
+        measured = json.loads(self.cli("usage").stdout)[0]
+        self.assertEqual(measured["units"], 127)
+        self.assertEqual(measured["estimated_calls"], 1)
+        self.assertGreater(measured["input"], 0)
+        self.assertGreater(measured["output"], 0)
+
+    def test_usage_accepts_provider_input_output_names_and_ignores_nested_breakdowns(self):
+        self.approve()
+        self.completion({"input_tokens": 781, "output_tokens": 55,
+                         "output_tokens_details": {"reasoning_tokens": 52}})
+        self.assertEqual(self.request()[0], 200)
+        measured = json.loads(self.cli("usage").stdout)[0]
+        self.assertEqual((measured["input"], measured["output"], measured["estimated_calls"]), (781, 55, 0))
+
+    def test_calibration_compares_completed_device_sessions_within_one_model(self):
+        self.approve()
+        _, other = self.devices.authorize("b" * 64)
+        self.devices.approve(other)
+        start = int(time.time()) + 10
+        sessions = [(CODE, "normal", 0, 100), (other, "normal", 0, 501),
+                    (CODE, "refit", 1800, 220), (other, "refit", 1800, 380)]
+        for device, kind, offset, units in sessions:
+            at = start + offset
+            self.devices.add_sample(device, kind, at)
+            self.devices.record_usage(device, start, at, "model-A", (units - 10, 10, False))
+        # A long-running call belongs to the interval in which the user started it.
+        self.devices.record_usage(CODE, start, start + 3000, "model-A", (10000, 25, False))
+        self.devices.add_sample(CODE, "normal", start + 3000)
+        self.devices.record_usage(CODE, start, start + 3100, "model-B", (7000, 15, False))
+        self.devices.add_sample(other, "refit", start + 3000)  # No calls on this PC.
+        self.devices.add_sample(other, "normal", start + 6000)
+        self.devices.record_usage(other, start, start + 6000, "model-B", (100, 4, True))
+        pending = self.devices.calibration(start + 1799)
+        self.assertEqual(pending["models"], {})
+        self.assertTrue(all(s["status"] in {"active", "scheduled"} for s in pending["samples"]))
+        report = gateway.DeviceStore(self.path).calibration(start + 9000)
+        self.assertEqual(report["models"]["model-A"]["budget"], 301)
+        self.assertEqual(report["models"]["model-A"]["samples"], {"normal": 2, "refit": 2})
+        self.assertIsNone(report["models"]["model-B"]["budget"])
+        statuses = sorted(s["status"] for s in report["samples"])
+        self.assertEqual(statuses, ["complete"] * 5 + ["empty", "mixed_models"])
+        measured = next(s for s in report["samples"] if s["device"] == other and s["starts_at"] == start + 6000)
+        self.assertEqual((measured["input"], measured["output"], measured["estimated_calls"]), (100, 4, 1))
+
+    def test_sample_command_is_durable_and_prevents_overlapping_measurements(self):
+        self.approve()
+        result = self.cli("sample", CODE, "normal")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        window = json.loads(result.stdout)
+        self.assertEqual(window["ends_at"] - window["starts_at"], 30 * 60)
+        report = self.cli("calibration")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        [sample] = json.loads(report.stdout)["samples"]
+        self.assertEqual((sample["status"], sample["device"]), ("active", CODE))
+        self.assertNotEqual(self.cli("sample", CODE, "refit").returncode, 0)
+        for start in ("bad date", "2026-12-05T05:30:00", "2000-12-05T05:30:00Z"):
+            self.assertNotEqual(self.cli("sample", CODE, "refit", "--start", start).returncode, 0)
+        self.assertNotEqual(self.cli("sample", "f" * 24, "normal").returncode, 0)
+        self.devices.add_sample(CODE, "normal", window["starts_at"])
+        self.assertEqual(len(self.devices.calibration(int(time.time()))["samples"]), 1)
+
+    def test_active_beta_clients_supply_calibration_without_manual_markers(self):
+        self.approve()
+        other_token = "b" * 64
+        _, other = self.devices.authorize(other_token)
+        self.devices.approve(other)
+        start = (int(time.time()) // 300 + 1) * 300
+        for token in (TOKEN, other_token):
+            for block in range(10):
+                tool = "prepare_requested_build" if block < 4 else "read_character"
+                payload = dict(PAYLOAD, tools=[{"type": "function", "function": {
+                    "name": tool, "parameters": {"type": "object"}}}])
+                with patch("gateway.time.time", return_value=start + block * 300 + 10):
+                    self.completion({"prompt_tokens": 80 if block < 4 else 30, "completion_tokens": 10})
+                    self.assertEqual(self.request(payload, token=token)[0], 200)
+        self.assertEqual(self.devices.calibration(start + 1199)["samples"], [])
+        report = self.devices.calibration(start + 3000)
+        self.assertEqual(report["models"]["operator-model"]["budget"], 360)
+        self.assertEqual(sorted((s["source"], s["kind"], s["calls"]) for s in report["samples"]),
+                         [("auto", "normal", 6)] * 2 + [("auto", "refit", 4)] * 2)
+        # A known session replaces all overlapping automatic samples on the same PC.
+        self.devices.add_sample(CODE, "normal", start)
+        report = self.devices.calibration(start + 3000)
+        self.assertEqual(sorted((s["source"], s["kind"]) for s in report["samples"] if s["device"] == CODE),
+                         [("marked", "normal")])
+        self.assertEqual(len([s for s in report["samples"] if s["device"] == other]), 2)
 
 
 if __name__ == "__main__":

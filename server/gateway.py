@@ -2,27 +2,34 @@
 """Alfe closed-beta gateway. Python 3.12+, standard library only.
 
 Run behind a TLS reverse proxy: python3 gateway.py serve.
-Admin commands use the same ALFE_DEVICE_DB: pending, approve CODE, revoke CODE.
-Only SHA-256 token digests and approval codes are stored. No request logging.
+Admin commands use ALFE_DEVICE_DB. Usage measurements never store chat content.
 """
 import argparse
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import re
 import socket
 import sqlite3
+from statistics import median
 import sys
 import time
 from urllib.parse import urlsplit
 
 MAX_BODY = 2 * 1024 * 1024
+WINDOW_SECONDS = 3 * 3600
+USAGE_HISTORY = 30 * 86400
+SAMPLE_SECONDS = {"normal": 30 * 60, "refit": 20 * 60}
+ACTIVITY_BLOCK = 5 * 60
+BUILD_TOOLS = {"prepare_requested_build", "simulate_requested_build", "preview_current_refit", "apply_current_refit"}
 DEFAULT_DB = "/var/lib/alfeai/devices.sqlite3"
 TOKEN_PATTERN = re.compile(r"[0-9a-f]{64}", re.ASCII)
 CODE_PATTERN = re.compile(r"[0-9a-f]{24}", re.ASCII)
@@ -53,6 +60,22 @@ class DeviceStore:
                 created INTEGER NOT NULL, updated INTEGER NOT NULL
             )""")
             db.execute("CREATE INDEX IF NOT EXISTS devices_status ON devices(status, created)")
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS usage_windows (
+                    device TEXT PRIMARY KEY, starts_at INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS usage_calls (
+                    device TEXT NOT NULL, window_start INTEGER NOT NULL, started_at INTEGER NOT NULL,
+                    model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, estimated INTEGER NOT NULL,
+                    build_call INTEGER NOT NULL);
+                CREATE INDEX IF NOT EXISTS usage_device_time ON usage_calls(device, started_at);
+                CREATE INDEX IF NOT EXISTS usage_time ON usage_calls(started_at);
+                CREATE TABLE IF NOT EXISTS usage_tracking (
+                    id INTEGER PRIMARY KEY CHECK(id=1), since INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS usage_samples (
+                    device TEXT NOT NULL, kind TEXT NOT NULL, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+                    PRIMARY KEY (device, starts_at));
+            """)
+            db.execute("INSERT OR IGNORE INTO usage_tracking VALUES (1, ?)", (int(time.time()),))
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=5)
@@ -99,6 +122,135 @@ class DeviceStore:
 
     def revoke(self, code):
         self.set_status(code, "revoked")
+
+    def usage_window(self, device):
+        # Take the timestamp under the write lock so simultaneous admissions agree on the boundary.
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            row = db.execute("SELECT starts_at FROM usage_windows WHERE device=?", (device,)).fetchone()
+            if row and now < row[0] + WINDOW_SECONDS:
+                return now, row[0]
+            db.execute("""INSERT INTO usage_windows VALUES (?, ?) ON CONFLICT(device)
+                          DO UPDATE SET starts_at=excluded.starts_at""", (device, now))
+            db.execute("DELETE FROM usage_calls WHERE started_at < ?", (now - USAGE_HISTORY,))
+            db.execute("DELETE FROM usage_samples WHERE starts_at < ?", (now - USAGE_HISTORY,))
+            return now, now
+
+    def record_usage(self, device, window_start, started_at, model, usage, *, build_call=False):
+        with closing(self.connect()) as db, db:
+            db.execute("""INSERT INTO usage_calls (device, window_start, started_at, model, input, output, estimated, build_call)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", (device, window_start, started_at, model, *usage, build_call))
+
+    def usage_report(self, now):
+        with closing(self.connect()) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute("""
+                SELECT w.device, w.starts_at, w.starts_at + ? AS resets_at, COUNT(c.device) AS calls,
+                       COALESCE(SUM(c.input), 0) AS input, COALESCE(SUM(c.output), 0) AS output,
+                       COALESCE(SUM(c.input + c.output), 0) AS units, COALESCE(SUM(c.estimated), 0) AS estimated_calls
+                FROM usage_windows w LEFT JOIN usage_calls c ON c.device=w.device
+                    AND c.started_at >= w.starts_at AND c.window_start=w.starts_at
+                WHERE w.starts_at > ? AND w.starts_at <= ? GROUP BY w.device ORDER BY w.device
+                """, (WINDOW_SECONDS, now - WINDOW_SECONDS, now))
+            return [dict(row) for row in rows]
+
+    def add_sample(self, device, kind, start):
+        end = start + SAMPLE_SECONDS[kind]
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM devices WHERE code=? AND status != 'pending'", (device,)).fetchone():
+                raise ValueError("Unknown participating device")
+            since, = db.execute("SELECT since FROM usage_tracking WHERE id=1").fetchone()
+            if start < max(since, int(time.time()) - USAGE_HISTORY):
+                raise ValueError("Sample starts outside the recorded history")
+            overlap = db.execute("""SELECT kind, starts_at FROM usage_samples
+                                    WHERE device=? AND starts_at < ? AND ends_at > ?""", (device, end, start)).fetchone()
+            if overlap is None:
+                db.execute("INSERT INTO usage_samples VALUES (?, ?, ?, ?)", (device, kind, start, end))
+            elif overlap != (kind, start):
+                raise ValueError("Calibration samples on one device cannot overlap")
+        return {"device": device, "kind": kind, "starts_at": start, "ends_at": end}
+
+    def calibration(self, now):
+        with closing(self.connect()) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")  # Marked and automatic samples must see the same calls and annotations.
+            samples = [dict(row) for row in db.execute("""
+                SELECT s.*, 'marked' AS source, COUNT(c.model) AS calls, COUNT(DISTINCT c.model) AS model_count, MIN(c.model) AS model,
+                       COALESCE(SUM(c.input), 0) AS input, COALESCE(SUM(c.output), 0) AS output,
+                       COALESCE(SUM(c.estimated), 0) AS estimated_calls
+                FROM usage_samples s LEFT JOIN usage_calls c ON c.device=s.device
+                    AND c.started_at >= s.starts_at AND c.started_at < s.ends_at AND c.started_at <= ?
+                WHERE s.starts_at >= ? GROUP BY s.device, s.starts_at ORDER BY s.starts_at, s.device
+                """, (now, now - USAGE_HISTORY))]
+            samples.extend(automatic_samples(db, now))
+        samples.sort(key=lambda s: (s["starts_at"], s["device"]))
+        by_model = {}
+        for sample in samples:
+            models = sample.pop("model_count")
+            sample["units"] = sample["input"] + sample["output"]
+            if models != 1:
+                sample["model"] = None
+            if now < sample["starts_at"]:
+                sample["status"] = "scheduled"
+            elif now < sample["ends_at"]:
+                sample["status"] = "active"
+            elif models == 0:
+                sample["status"] = "empty"
+            elif models > 1:
+                sample["status"] = "mixed_models"
+            else:
+                sample["status"] = "complete"
+                values = by_model.setdefault(sample["model"], {"normal": [], "refit": []})
+                values[sample["kind"]].append(sample["units"])
+        recommendations = {}
+        for model, values in by_model.items():
+            medians = {kind: median(units) if units else None for kind, units in values.items()}
+            counts = {kind: len(units) for kind, units in values.items()}
+            recommendations[model] = {"samples": counts, "median_units": medians,
+                                      "budget": math.ceil(max(medians.values())) if min(counts.values()) >= 2 else None}
+        return {"samples": samples, "models": recommendations}
+
+
+def automatic_samples(db, now):
+    # Only use complete active blocks. Explicitly marked sessions take precedence.
+    since, = db.execute("SELECT since FROM usage_tracking WHERE id=1").fetchone()
+    blocks = db.execute("""
+        WITH blocks AS (
+            SELECT device, (started_at / :size) * :size AS start, MIN(model) AS model,
+                   COUNT(*) AS calls, SUM(build_call) AS builds, SUM(input) AS input, SUM(output) AS output,
+                   SUM(estimated) AS estimated_calls
+            FROM usage_calls WHERE started_at >= :earliest AND started_at < :latest
+            GROUP BY device, start HAVING COUNT(DISTINCT model) = 1)
+        SELECT * FROM blocks b WHERE b.start >= :earliest AND NOT EXISTS (
+            SELECT 1 FROM usage_samples s WHERE s.device=b.device AND s.starts_at < b.start + :size AND s.ends_at > b.start)
+        ORDER BY b.device, b.start
+        """, {"size": ACTIVITY_BLOCK, "earliest": max(since, now - USAGE_HISTORY),
+              "latest": now - now % ACTIVITY_BLOCK}).fetchall()
+    i = 0
+    while i < len(blocks):
+        first = blocks[i]
+        for kind in ("refit", "normal"):
+            count = SAMPLE_SECONDS[kind] // ACTIVITY_BLOCK
+            span = blocks[i:i + count]
+            if len(span) < count or any(
+                b["device"] != first["device"] or b["model"] != first["model"]
+                or b["start"] != first["start"] + j * ACTIVITY_BLOCK for j, b in enumerate(span)
+            ):
+                continue
+            totals = {key: sum(b[key] for b in span) for key in ("calls", "builds", "input", "output", "estimated_calls")}
+            builds = totals.pop("builds")
+            if kind == "refit" and builds != totals["calls"]:
+                continue
+            if kind == "normal" and builds * 2 > totals["calls"]:
+                continue
+            yield {"device": first["device"], "kind": kind, "source": "auto", "model": first["model"],
+                   "model_count": 1, "starts_at": first["start"], "ends_at": first["start"] + SAMPLE_SECONDS[kind], **totals}
+            i += count
+            break
+        else:
+            i += 1
 
 
 @dataclass(frozen=True)
@@ -247,6 +399,47 @@ def safe_response(value):
     return {"choices": result}
 
 
+def estimate_units(value):
+    # Estimate the model-facing text, not the ASCII-escaped HTTP representation of Russian.
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return (len(text.encode("utf-8", errors="replace")) + 3) // 4
+
+
+def completion_usage(upstream, request, reply):
+    usage = upstream.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+
+    def counter(*names):
+        for name in names:
+            value = usage.get(name)
+            if type(value) is int and 0 <= value <= 2**31 - 1:
+                return value
+        return None
+
+    prompt = counter("prompt_tokens", "input_tokens")
+    completion = counter("completion_tokens", "output_tokens")
+    total = counter("total_tokens")
+    if prompt is not None and completion is not None:
+        if prompt + completion > 0:
+            return prompt, completion, False
+        prompt = completion = None  # Some compatible endpoints return an all-zero placeholder.
+    if total:
+        if prompt is not None and prompt <= total:
+            return prompt, total - prompt, False
+        if completion is not None and completion <= total:
+            return total - completion, completion, False
+    estimate_split = prompt is None and completion is None
+    if prompt is None:
+        prompt = estimate_units({key: request[key] for key in ("messages", "tools", "tool_choice") if key in request})
+    if completion is None:
+        completion = estimate_units([choice["message"] for choice in reply["choices"]])
+    if total and estimate_split:
+        # A total alone is authoritative for the sum. Only its split is estimated.
+        prompt = round(total * prompt / (prompt + completion))
+        completion = total - prompt
+    return prompt, completion, True
+
+
 def retry_after(value):
     if not isinstance(value, str) or len(value) > 100 or any(ord(c) < 32 or ord(c) > 126 for c in value):
         return None
@@ -289,13 +482,19 @@ class Application:
         self.devices = devices
         self.settings = settings
 
-    def forward(self, payload):
+    def forward(self, payload, device):
         settings = self.settings
-        body = encode(request_payload(payload, settings))
+        request = request_payload(payload, settings)
+        body = encode(request)
         if len(body) > MAX_BODY:
             return error(413, "body_too_large")
         url = urlsplit(settings.base_url)
         connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=settings.timeout)
+        try:
+            stamp = self.devices.usage_window(device)
+        except sqlite3.Error:
+            print("Usage observation unavailable", file=sys.stderr)
+            stamp = None
         deadline = time.monotonic() + settings.timeout
         try:
             connection.request("POST", url.path.rstrip("/") + "/chat/completions", body=body,
@@ -321,7 +520,19 @@ class Application:
                 except (ValueError, AttributeError, TypeError, RecursionError):
                     pass
                 return error(response.status if 400 <= response.status <= 599 else 502, code, headers)
-            return 200, {}, safe_response(decode(raw))
+            upstream = decode(raw)
+            reply = safe_response(upstream)
+            if stamp is not None:
+                started_at, window = stamp
+                tools = request.get("tools", [])
+                build_call = len(tools) == 1 and tools[0]["function"]["name"] in BUILD_TOOLS
+                try:
+                    self.devices.record_usage(device, window, started_at, settings.model,
+                                              completion_usage(upstream, request, reply), build_call=build_call)
+                except sqlite3.Error:
+                    # Preserve a valid answer even if optional beta measurements cannot be written.
+                    print("Usage observation unavailable", file=sys.stderr)
+            return 200, {}, reply
         except (TimeoutError, socket.timeout):
             return error(504, "upstream_timeout")
         except (OSError, http.client.HTTPException, ValueError, TypeError, RecursionError):
@@ -410,7 +621,7 @@ class Handler(BaseHTTPRequestHandler):
         if status != "approved":
             self.reply(403, {}, {"error": {"code": "device_revoked" if status == "revoked" else "device_pending", "device_code": code}})
             return
-        self.reply(*app.forward(decode(body)))
+        self.reply(*app.forward(decode(body), code))
 
 
 def main(argv=None):
@@ -418,13 +629,31 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve")
     commands.add_parser("pending")
+    commands.add_parser("usage", help="show current nonblocking three-hour usage windows")
+    sample = commands.add_parser("sample", help="mark a timed activity sample for an approved device")
+    sample.add_argument("code")
+    sample.add_argument("kind", choices=SAMPLE_SECONDS)
+    sample.add_argument("--start", help="ISO 8601 timestamp with timezone (default: now)")
+    commands.add_parser("calibration", help="compare completed normal and refit samples for each model")
     for name in ("approve", "revoke"):
         commands.add_parser(name).add_argument("code")
     args = parser.parse_args(argv)
     try:
         os.umask(0o077)
         devices = DeviceStore(os.environ.get("ALFE_DEVICE_DB", DEFAULT_DB))
-        if args.command == "pending":
+        if args.command == "usage":
+            print(json.dumps(devices.usage_report(int(time.time())), indent=2))
+        elif args.command == "sample":
+            start = int(time.time())
+            if args.start is not None:
+                date = datetime.fromisoformat(args.start)
+                if date.tzinfo is None:
+                    raise ValueError("Specify a timezone in the sample start time")
+                start = int(date.timestamp())
+            print(json.dumps(devices.add_sample(args.code, args.kind, start), indent=2))
+        elif args.command == "calibration":
+            print(json.dumps(devices.calibration(int(time.time())), indent=2))
+        elif args.command == "pending":
             for code in devices.pending():
                 print(code)
         elif args.command in {"approve", "revoke"}:
