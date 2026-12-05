@@ -127,6 +127,7 @@ fn requested_rating(item: &Item, request: &BuildRequest) -> bool {
     if item.category == "augment" {
         return match request.augments {
             Augments::Rating(r) => item.rating == r,
+            Augments::Split(_) => false, // Rejected before incremental search.
             Augments::None => false,
             Augments::Lowest => true,
         };
@@ -628,6 +629,9 @@ pub fn refit(
     cheapest: bool,
     cancel: &AtomicBool,
 ) -> Result<RefitResult, String> {
+    if matches!(request.augments, Augments::Split(_)) {
+        return Err("Mixed augment ratings require a full rebuild".into());
+    }
     if cancel.load(AtomicOrdering::Relaxed) {
         return Err("Refit cancelled".into());
     }

@@ -394,6 +394,10 @@ fn run_inner(
     {
         let query = game_tools::request_text(conversation);
         let query = game_tools::without_preview_modifiers(&query);
+        if ratings::split_error(&query) {
+            cancelled(cancel)?;
+            return Ok(TurnResult::answer(game_tools::split_question(scope.russian).into()));
+        }
         let options = swtor_core::alfe::search_disciplines(&query);
         let revision_without_profile =
             options.is_empty() && ratings::BuildUpdate::from_prompt(&query).is_some();
@@ -1179,8 +1183,15 @@ fn run_with_backend_inner(
             }
             if !blocked && changed {
                 validation.finish(&accepted_actions, catalog)?;
-                text = action_receipt(&accepted_actions, catalog, &draft, scope.russian);
-                text.push_str(&factual_summary(catalog, &draft, scope.russian));
+                text = action_receipt(&accepted_actions, catalog, &draft, scope.russian, conversation);
+                let only_mixed_build = matches!(
+                    accepted_actions.as_slice(),
+                    [swtor_core::alfe::GameAction::Assemble { request }]
+                        if matches!(request.augments, swtor_core::alfe::Augments::Split(_))
+                );
+                if !only_mixed_build {
+                    text.push_str(&factual_summary(catalog, &draft, scope.russian));
+                }
                 text = text.trim_start().to_owned();
             }
             return Ok(TurnResult {
@@ -1481,8 +1492,9 @@ fn action_receipt(
     catalog: &Catalog,
     character: &Character,
     russian: bool,
+    conversation: &[ChatMessage],
 ) -> String {
-    use swtor_core::alfe::GameAction;
+    use swtor_core::alfe::{Augments, GameAction};
     let owned_name = |id: u64| {
         character
             .equipment
@@ -1538,6 +1550,16 @@ fn action_receipt(
                 "{} {discipline}.",
                 label("Применён профиль", "Applied profile")
             ),
+            GameAction::Assemble { request } if matches!(request.augments, Augments::Split(_)) => {
+                build_summary(
+                    catalog,
+                    character,
+                    request,
+                    false,
+                    russian,
+                    &game_tools::request_text(conversation),
+                )
+            }
             GameAction::Assemble { request } => format!(
                 "{} {}.",
                 label("Собран билд", "Assembled build"),
@@ -1795,6 +1817,30 @@ fn factual_summary(catalog: &Catalog, character: &Character, russian: bool) -> S
     text
 }
 
+// Count installed augment items only on currently equipped parents. Orphaned
+// modification entries can remain in a character after replacing equipment.
+fn installed_augment_counts(catalog: &Catalog, character: &Character) -> BTreeMap<u32, usize> {
+    let mut counts = BTreeMap::new();
+    for owned in character.equipment.iter().flatten() {
+        for modification in character
+            .modifications
+            .get(&owned.id)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if let Some(item) = catalog
+                .items
+                .get(modification.item)
+                .filter(|item| item.category == "augment")
+            {
+                *counts.entry(item.rating).or_default() += 1;
+            }
+        }
+    }
+    counts
+}
+
 fn build_summary(
     catalog: &Catalog,
     character: &Character,
@@ -1803,23 +1849,14 @@ fn build_summary(
     russian: bool,
     player_request: &str,
 ) -> String {
-    use swtor_core::alfe::{AccuracyGoal, GcdTarget, GuildBonus};
+    use swtor_core::alfe::{AccuracyGoal, Augments, GcdTarget, GuildBonus, Role};
     let profile = swtor_core::alfe::resolve_discipline(&request.discipline)
         .expect("prepared build has a validated discipline");
     let stats = character.stats(catalog);
     let equipped = character.equipment.iter().flatten().count();
-    let augments = character
-        .modifications
-        .values()
-        .flatten()
-        .flatten()
-        .filter(|owned| {
-            catalog
-                .items
-                .get(owned.item)
-                .is_some_and(|i| i.category == "augment")
-        })
-        .count();
+    let mixed = matches!(request.augments, Augments::Split(_));
+    let augment_counts = installed_augment_counts(catalog, character);
+    let augments: usize = augment_counts.values().sum();
     let title = match (russian, simulation) {
         (true, true) => "Расчёт билда — активный персонаж не изменён.",
         (true, false) => "Билд собран.",
@@ -1844,6 +1881,29 @@ fn build_summary(
             "Augments"
         }
     );
+    if mixed {
+        let distribution = augment_counts
+            .iter()
+            .map(|(rating, count)| format!("{rating} × {count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if distribution.is_empty() {
+            text.push_str(if russian {
+                "Аугменты не установлены.\n"
+            } else {
+                "No augments are installed.\n"
+            });
+        } else {
+            text.push_str(&format!(
+                "{} {distribution}.\n",
+                if russian {
+                    "Установлены аугменты"
+                } else {
+                    "Installed augment ratings are"
+                },
+            ));
+        }
+    }
     let accuracy = request.accuracy_target(&profile);
     match accuracy {
         AccuracyGoal::Rating(target) if target > 0 || request.accuracy_goal.is_some() => text
@@ -1859,6 +1919,10 @@ fn build_summary(
                 target,
                 stats.buffed_accuracy - target
             )),
+        AccuracyGoal::Percent(target)
+            if mixed
+                && (request.is_full_build() || request.accuracy_goal.is_some())
+                && stats.accuracy_white_percent + 1e-9 < target => {}
         AccuracyGoal::Percent(target) => text.push_str(&format!(
             "{} {:.2}% {} {:.2}% ({:+.2}%)\n",
             if russian {
@@ -1887,8 +1951,97 @@ fn build_summary(
     } else {
         GuildBonus::None
     };
-    let alacrity = request.alacrity_target(&profile, guild_for_gcd)
-        .expect("prepared build has a compatible GCD and guild bonus");
+    let (alacrity, effective_gcd) = match request.alacrity_target(&profile, guild_for_gcd) {
+        Ok(target) => (target, gcd),
+        Err(reason) => {
+            // A later action in the same order can turn off the required guild bonus.
+            text.push_str(&diagnostics::for_player(&reason, russian, catalog));
+            text.push('\n');
+            (request.alacrity_goal.unwrap_or_default(), None)
+        }
+    };
+    if mixed {
+        let full = request.is_full_build();
+        if full || request.accuracy_goal.is_some() {
+            match accuracy {
+                AccuracyGoal::Rating(target) if stats.buffed_accuracy < target => {
+                    let actual = stats.buffed_accuracy;
+                    let deficit = target - actual;
+                    text.push_str(&if russian {
+                        format!("До порога точности не хватает {deficit} ед. ({actual} из {target}).\n")
+                    } else {
+                        format!("Accuracy is {deficit} rating below target ({actual} of {target}).\n")
+                    });
+                }
+                AccuracyGoal::Percent(target) if stats.accuracy_white_percent + 1e-9 < target => {
+                    let actual = stats.accuracy_white_percent;
+                    let deficit = target - actual;
+                    // Preserve small observed misses instead of displaying a zero
+                    // deficit beside an apparently identical actual and target.
+                    let precision = (2..=12)
+                        .find(|&precision| {
+                            format!("{actual:.precision$}") != format!("{target:.precision$}")
+                                && format!("{deficit:.precision$}")
+                                    .chars()
+                                    .any(|c| matches!(c, '1'..='9'))
+                        })
+                        .unwrap_or(12);
+                    let number = |value: f64| {
+                        let number = format!("{value:.precision$}");
+                        if russian {
+                            number.replace('.', ",")
+                        } else {
+                            number
+                        }
+                    };
+                    let (deficit, actual, target) = (number(deficit), number(actual), number(target));
+                    text.push_str(&if russian {
+                        format!("До порога точности не хватает {deficit} п.п. ({actual}% из {target}%).\n")
+                    } else {
+                        format!("Accuracy is {deficit} percentage points below target ({actual}% of {target}%).\n")
+                    });
+                }
+                _ => {}
+            }
+        }
+        if (full || request.alacrity_goal.is_some() || request.gcd.is_some())
+            && stats.alacrity < alacrity
+        {
+            let actual = stats.alacrity;
+            let deficit = alacrity - actual;
+            let gcd_note = match (russian, effective_gcd) {
+                (true, Some(GcdTarget::Standard)) => " для цели ГКД 1,4 с",
+                (true, Some(GcdTarget::Fast)) => " для цели ГКД 1,3 с",
+                (false, Some(GcdTarget::Standard)) => " for target GCD 1.4s",
+                (false, Some(GcdTarget::Fast)) => " for target GCD 1.3s",
+                (_, None) => "",
+            };
+            text.push_str(&if russian {
+                format!(
+                    "До порога алакрити не хватает {deficit} ед. ({actual} из {alacrity}){gcd_note}.\n"
+                )
+            } else {
+                format!(
+                    "Alacrity is {deficit} rating below target ({actual} of {alacrity}){gcd_note}.\n"
+                )
+            });
+        }
+        let shield = request
+            .shield_goal
+            .unwrap_or(profile.stats_requirement.shield);
+        if (profile.role == Role::Tank || request.shield_goal.is_some())
+            && (full || request.shield_goal.is_some())
+            && stats.shield < shield
+        {
+            let actual = stats.shield;
+            let deficit = shield - actual;
+            text.push_str(&if russian {
+                format!("До порога щита не хватает {deficit} ед. ({actual} из {shield}).\n")
+            } else {
+                format!("Shield is {deficit} rating below target ({actual} of {shield}).\n")
+            });
+        }
+    }
     for (label, actual, target, show_zero) in [
         (
             if russian {
@@ -1898,7 +2051,7 @@ fn build_summary(
             },
             stats.alacrity,
             alacrity,
-            gcd.is_some(),
+            effective_gcd.is_some(),
         ),
         (
             if russian { "Щит" } else { "Shield" },

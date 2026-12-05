@@ -37,6 +37,20 @@ pub(crate) fn for_player(error: &str, russian: bool, catalog: &swtor_core::Catal
     if let Some(message) = missed_floor(text, russian) {
         return message;
     }
+    if let Some(rating) = text.strip_prefix("augment: No compatible item at requested rating ")
+        .and_then(|value| value.parse::<u32>().ok())
+    {
+        let ratings: std::collections::BTreeSet<_> = catalog.items.iter()
+            .filter(|item| item.category == "augment")
+            .map(|item| item.rating)
+            .collect();
+        let available = ratings.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        return if russian {
+            format!("Для этой сборки нет подходящего аугмента рейтинга {rating}. В каталоге есть аугменты следующих рейтингов — {available}.")
+        } else {
+            format!("This build has no compatible augment at rating {rating}. The catalog includes augment ratings {available}.")
+        };
+    }
     let lower = text.to_lowercase();
     let choose = |ru: &str, en: &str| {
         if russian {

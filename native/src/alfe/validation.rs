@@ -320,9 +320,12 @@ impl OrderValidation {
         }
         let tokens = tokens(&self.text);
         let ratings = super::ratings::parse(&self.text)?;
-        let augment_rating = ratings.augment;
-        if let Some(rating) = augment_rating {
-            if request.augments != Augments::Rating(rating) {
+        if let Some(expected) = ratings.augment_policy() {
+            let mut selected = request.augments;
+            if let Augments::Split(pair) = &mut selected {
+                pair.sort_unstable();
+            }
+            if selected != expected {
                 return Err("The augment rating differs from the player's request".into());
             }
         } else if !no_augments(&self.text) {

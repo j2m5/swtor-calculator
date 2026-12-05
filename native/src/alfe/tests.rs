@@ -1,6 +1,8 @@
 use super::provider;
 #[path = "tests/augment_orders.rs"]
 mod augment_orders;
+#[path = "tests/mixed_augments.rs"]
+mod mixed_augments;
 #[path = "tests/refit.rs"]
 mod refit;
 #[path = "tests/role_builds.rs"]

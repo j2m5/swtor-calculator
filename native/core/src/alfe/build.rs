@@ -59,6 +59,7 @@ struct State {
     cost: u64,
     preference: usize,
     choices: Vec<usize>,
+    helmet_augment_available: bool,
 }
 
 fn role_item(item: &Item, role: Role) -> bool {
@@ -105,6 +106,24 @@ fn steps(
     profile: &Discipline,
     defaults: &BuildDefaults,
 ) -> Result<Vec<Step>, String> {
+    let split = if let Augments::Split(mut ratings) = request.augments {
+        ratings.sort_unstable();
+        if ratings[0] == 0 || ratings[0] == ratings[1] {
+            return Err("Mixed augment ratings must be distinct and positive".into());
+        }
+        for rating in ratings {
+            if !catalog.items.iter().any(|item| {
+                item.category == "augment" && item.rating == rating && role_item(item, profile.role)
+            }) {
+                return Err(format!(
+                    "augment: No compatible item at requested rating {rating}"
+                ));
+            }
+        }
+        Some(ratings)
+    } else {
+        None
+    };
     let slots = request.slots.clone().unwrap_or_else(|| (0..14).collect());
     if slots.is_empty()
         || slots.iter().any(|s| *s >= 14)
@@ -191,6 +210,7 @@ fn steps(
             if component == "augment" && request.augments == Augments::None {
                 continue;
             }
+            let split_socket = component == "augment" && split.is_some();
             let options: Vec<_> = catalog
                 .items
                 .iter()
@@ -198,35 +218,48 @@ fn steps(
                 .filter(|(_, item)| {
                     item.category == *component
                         && role_item(item, profile.role)
-                        && slot_item(item, slot, profile.role)
+                        && (split_socket || slot_item(item, slot, profile.role))
                 })
                 .map(|(i, _)| i)
                 .collect();
-            let (strict, target) = if component == "augment" {
-                let min = catalog
-                    .items
-                    .iter()
-                    .filter(|i| i.category == "augment")
-                    .map(|i| i.rating)
-                    .min()
-                    .ok_or("No augments in catalog")?;
-                (
-                    Some(match request.augments {
-                        Augments::Rating(r) => r,
-                        _ => min,
-                    }),
-                    defaults.target_rating,
-                )
+            let options = if split_socket {
+                options
             } else {
-                (request.rating, defaults.target_rating)
+                let strict = match (component.as_str(), request.augments) {
+                    ("augment", Augments::Rating(r)) => Some(r),
+                    ("augment", Augments::Lowest) => Some(
+                        catalog
+                            .items
+                            .iter()
+                            .filter(|item| item.category == "augment")
+                            .map(|item| item.rating)
+                            .min()
+                            .ok_or("No augments in catalog")?,
+                    ),
+                    _ => request.rating,
+                };
+                ranked(catalog, options, strict, defaults.target_rating)
+                    .map_err(|e| format!("{component}: {e}"))?
             };
-            let options = ranked(catalog, options, strict, target)
-                .map_err(|e| format!("{component}: {e}"))?;
             result.push(Step {
                 slot,
                 parent: false,
                 options,
             });
+        }
+    }
+    if let Some([low, high]) = split {
+        let augment_steps = result
+            .iter_mut()
+            .filter(|step| !step.parent && catalog.items[step.options[0]].category == "augment")
+            .collect::<Vec<_>>();
+        let low_count = augment_steps.len() / 2;
+        // These are virtual grade positions. The final assignment can put either
+        // grade in the helmet, provided the aggregate contains a legal augment.
+        for (n, step) in augment_steps.into_iter().enumerate() {
+            let rating = if n < low_count { low } else { high };
+            step.options
+                .retain(|index| catalog.items[*index].rating == rating);
         }
     }
     Ok(result)
@@ -529,11 +562,17 @@ pub fn assemble_with_defaults(
         Some(goal),
     )?;
     let steps = steps(catalog, request, &profile, defaults)?;
+    let needs_helmet_augment = matches!(request.augments, Augments::Split(_))
+        && profile.role == Role::Damage
+        && steps.iter().any(|step| {
+            step.slot == 0 && !step.parent && catalog.items[step.options[0]].category == "augment"
+        });
     let initial = State {
         raw: fresh.base,
         cost: 0,
         preference: 0,
         choices: vec![],
+        helmet_augment_available: !needs_helmet_augment,
     };
     let mut seed = initial.clone();
     let mut seed_affordable = true;
@@ -549,8 +588,9 @@ pub fn assemble_with_defaults(
         };
         seed.raw = add_stats(seed.raw, item.stats)?;
         seed.cost = cost;
+        seed.helmet_augment_available |= item.category == "augment" && item.stats.accuracy == 0;
     }
-    let upper = if seed_affordable {
+    let upper = if seed_affordable && seed.helmet_augment_available {
         Some(
             evaluate(
                 seed.raw,
@@ -585,7 +625,7 @@ pub fn assemble_with_defaults(
     }
     let mut states = vec![initial];
     for (n, step) in steps.iter().enumerate() {
-        let mut next: HashMap<(i64, i64, i64, u64), State> = HashMap::new();
+        let mut next: HashMap<(i64, i64, i64, u64, bool), State> = HashMap::new();
         for previous in states {
             for index in &step.options {
                 let item = &catalog.items[*index];
@@ -621,8 +661,16 @@ pub fn assemble_with_defaults(
                     cost,
                     preference,
                     choices: vec![],
+                    helmet_augment_available: previous.helmet_augment_available
+                        || (item.category == "augment" && item.stats.accuracy == 0),
                 };
-                let key = (raw.accuracy, raw.alacrity, raw.shield, cost);
+                let key = (
+                    raw.accuracy,
+                    raw.alacrity,
+                    raw.shield,
+                    cost,
+                    candidate.helmet_augment_available,
+                );
                 if next.get(&key).is_some_and(|old| {
                     secondary(old, profile.role) >= secondary(&candidate, profile.role)
                 }) {
@@ -642,6 +690,7 @@ pub fn assemble_with_defaults(
     }
     let mut best = states
         .into_iter()
+        .filter(|state| state.helmet_augment_available)
         .min_by(|a, b| {
             let sa = evaluate(
                 a.raw,
@@ -675,7 +724,7 @@ pub fn assemble_with_defaults(
         &profile.stats_requirement,
     )
     .1;
-    if request.is_full_build() {
+    if request.is_full_build() && !matches!(request.augments, Augments::Split(_)) {
         let stats = Stats::calculate(best.raw, &stim_buffs(&fresh.buffs, chosen_stim));
         if profile.role == Role::Damage && goal.signed_difference(&stats) < 0.0 {
             let values = match goal {

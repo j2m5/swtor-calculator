@@ -81,6 +81,21 @@ pub(super) fn proposed(catalog: &Catalog, request: &BuildRequest, russian: bool)
             }
         }
     }
+    let augment_counts = super::installed_augment_counts(catalog, &character);
+    if let Augments::Split([a, b]) = request.augments {
+        let (low, high) = (a.min(b), a.max(b));
+        let total: usize = augment_counts.values().sum();
+        if low == high
+            || total == 0
+            || augment_counts.get(&low).copied().unwrap_or(0) != total / 2
+            || augment_counts.get(&high).copied().unwrap_or(0) != total - total / 2
+            || augment_counts
+                .keys()
+                .any(|rating| *rating != low && *rating != high)
+        {
+            return None;
+        }
+    }
     let crystals_only = lower.is_empty();
     if crystals_only && !crystals.keys().any(|&rating| rating < target) {
         return None;
@@ -105,6 +120,21 @@ pub(super) fn proposed(catalog: &Catalog, request: &BuildRequest, russian: bool)
         (Augments::None, false) => "without augments".into(),
         (Augments::Lowest, true) => "с аугментами минимального доступного рейтинга".into(),
         (Augments::Lowest, false) => "with the lowest available augment rating".into(),
+        (Augments::Split(_), russian) => {
+            let distribution = augment_counts
+                .iter()
+                .map(|(rating, count)| format!("{rating} × {count}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "{} {distribution}",
+                if russian {
+                    "со смешанными аугментами"
+                } else {
+                    "with mixed augments"
+                }
+            )
+        }
     };
     let crystal_text = crystals
         .into_iter()
@@ -178,6 +208,23 @@ mod tests {
         request.rating = Some(rating);
         request.augments = Augments::Rating(300);
         request
+    }
+
+    #[test]
+    fn mixed_augment_offer_describes_the_actual_installed_distribution() {
+        let catalog = Catalog::load();
+        let mut selected = request(344);
+        selected.slots = Some(vec![0, 10, 11]);
+        selected.augments =
+            serde_json::from_value(serde_json::json!({"split": [286, 300]})).unwrap();
+        for (russian, expected) in [
+            (false, "with mixed augments 286 × 1, 300 × 2"),
+            (true, "со смешанными аугментами 286 × 1, 300 × 2"),
+        ] {
+            let offer = proposed(&catalog, &selected, russian).expect("mixed preview");
+            assert!(offer.question.contains(expected), "{}", offer.question);
+            assert_eq!(offer.character.equipment.iter().flatten().count(), 3);
+        }
     }
 
     #[test]

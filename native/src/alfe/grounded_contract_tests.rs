@@ -1,6 +1,148 @@
 use super::*;
 use swtor_core::alfe::{Augments, BuildRequest, GcdTarget, GuildBonus};
 
+fn mixed_summary_request(discipline: &str) -> BuildRequest {
+    let mut request = BuildRequest::for_discipline(discipline);
+    request.augments = serde_json::from_value(json!({"split": [286, 300]})).unwrap();
+    request
+}
+
+#[test]
+fn mixed_summary_reports_measured_shortfalls_and_requested_gcd() {
+    let catalog = Catalog::load();
+    let mut request = mixed_summary_request("Arsenal");
+    request.slots = Some(vec![0]);
+    request.accuracy_goal = Some(swtor_core::alfe::AccuracyGoal::Rating(100));
+    request.alacrity_goal = Some(2054);
+    request.gcd = Some(GcdTarget::Standard);
+    for (russian, accuracy, alacrity) in [
+        (
+            false,
+            "Accuracy is 100 rating below target (0 of 100)",
+            "Alacrity is 2054 rating below target (0 of 2054)",
+        ),
+        (
+            true,
+            "До порога точности не хватает 100 ед. (0 из 100)",
+            "До порога алакрити не хватает 2054 ед. (0 из 2054)",
+        ),
+    ] {
+        let summary = build_summary(&catalog, &Character::default(), &request, true, russian, "");
+        assert!(summary.contains(accuracy), "{summary}");
+        assert!(summary.contains(alacrity), "{summary}");
+        assert!(
+            summary.contains(if russian {
+                "для цели ГКД 1,4 с"
+            } else {
+                "for target GCD 1.4s"
+            }),
+            "{summary}"
+        );
+        assert!(!summary.contains("unreachable"));
+    }
+}
+
+#[test]
+fn mixed_summary_uses_percentage_points_and_tank_shield_deficit() {
+    let catalog = Catalog::load();
+    let character = Character::default();
+    let actual = character.stats(&catalog).accuracy_white_percent;
+    let mut request = mixed_summary_request("Arsenal");
+    request.slots = Some(vec![0]);
+    request.accuracy_goal = Some(swtor_core::alfe::AccuracyGoal::Percent(actual + 1.25));
+    let summary = build_summary(&catalog, &character, &request, true, false, "");
+    assert!(
+        summary.contains("Accuracy is 1.25 percentage points below target"),
+        "{summary}"
+    );
+    let summary = build_summary(&catalog, &character, &request, true, true, "");
+    assert!(summary.contains("До порога точности не хватает 1,25 п.п."), "{summary}");
+    let mut tank = mixed_summary_request("Shield Tech/Shield Specialist");
+    tank.shield_goal = Some(2000);
+    let summary = build_summary(&catalog, &character, &tank, true, false, "");
+    assert!(
+        summary.contains("Shield is 2000 rating below target (0 of 2000)"),
+        "{summary}"
+    );
+    assert!(!summary.contains("Accuracy is"));
+    assert!(!summary.contains("Alacrity is"));
+}
+
+#[test]
+fn mixed_summary_preserves_tiny_percentage_deficits_in_both_languages() {
+    let catalog = Catalog::load();
+    let character = Character::default();
+    let actual = character.stats(&catalog).accuracy_white_percent;
+    let mut request = mixed_summary_request("Arsenal");
+    request.slots = Some(vec![0]);
+    request.accuracy_goal = Some(swtor_core::alfe::AccuracyGoal::Percent(actual + 0.0001));
+    for (russian, expected) in [
+        (false, "Accuracy is 0.0001 percentage points below target"),
+        (true, "До порога точности не хватает 0,0001 п.п."),
+    ] {
+        let summary = build_summary(&catalog, &character, &request, true, russian, "");
+        assert!(summary.contains(expected), "{summary}");
+        assert!(!summary.contains("-0.00%"), "{summary}");
+        let target = format!("{:.4}%", actual + 0.0001);
+        assert!(summary.contains(&if russian { target.replace('.', ",") } else { target }), "{summary}");
+    }
+}
+
+#[test]
+fn mixed_summary_describes_an_empty_augment_distribution_naturally() {
+    let catalog = Catalog::load();
+    let request = mixed_summary_request("Arsenal");
+    for (russian, expected) in [(false, "No augments are installed."), (true, "Аугменты не установлены.")] {
+        let summary = build_summary(&catalog, &Character::default(), &request, true, russian, "");
+        assert!(summary.contains(expected), "{summary}");
+    }
+}
+
+#[test]
+fn mixed_partial_summary_does_not_treat_unstated_defaults_as_player_targets() {
+    let catalog = Catalog::load();
+    let mut request = mixed_summary_request("Arsenal");
+    request.slots = Some(vec![0]);
+    let summary = build_summary(&catalog, &Character::default(), &request, true, false, "");
+    assert!(!summary.contains("below target"), "{summary}");
+}
+
+#[test]
+fn mixed_summary_does_not_warn_for_met_floors_or_change_single_tier_summaries() {
+    let catalog = Catalog::load();
+    let mut request = mixed_summary_request("Arsenal");
+    request.slots = Some(vec![0]);
+    request.accuracy_goal = Some(swtor_core::alfe::AccuracyGoal::Rating(0));
+    request.alacrity_goal = Some(0);
+    let summary = build_summary(&catalog, &Character::default(), &request, true, false, "");
+    assert!(!summary.contains("below target"), "{summary}");
+    request.augments = Augments::Rating(300);
+    request.accuracy_goal = Some(swtor_core::alfe::AccuracyGoal::Rating(100));
+    let summary = build_summary(&catalog, &Character::default(), &request, true, false, "");
+    assert!(!summary.contains("below target"), "{summary}");
+    assert!(!summary.contains("Installed augment ratings are"), "{summary}");
+}
+
+#[test]
+fn mixed_summary_counts_only_installed_augments_on_equipped_items() {
+    let catalog = Catalog::load();
+    let mut request = BuildRequest::for_discipline("Arsenal");
+    request.slots = Some(vec![0, 1, 2]);
+    request.augments = Augments::Rating(300);
+    let mut character = swtor_core::alfe::assemble(&catalog, &request).unwrap();
+    // Keep an unequipped parent's modifications in the map: they are not installed gear.
+    character.equipment[2] = None;
+    request.augments = mixed_summary_request("Arsenal").augments;
+    for (russian, expected) in [
+        (false, "Installed augment ratings are 300 × 2"),
+        (true, "Установлены аугменты 300 × 2"),
+    ] {
+        let summary = build_summary(&catalog, &character, &request, true, russian, "");
+        assert!(summary.contains(expected), "{summary}");
+        assert!(!summary.contains("286 ×"), "{summary}");
+    }
+}
+
 struct Script {
     arguments: Value,
     tool: Value,

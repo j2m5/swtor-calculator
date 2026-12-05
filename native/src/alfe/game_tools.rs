@@ -22,8 +22,8 @@ pub(super) fn grounded_build(conversation: &[ChatMessage]) -> Option<alfe::Build
     request.gcd = constraints.gcd;
     request.guild = constraints.guild;
     request.rating = ratings.gear;
-    if let Some(rating) = ratings.augment {
-        request.augments = alfe::Augments::Rating(rating);
+    if let Some(augments) = ratings.augment_policy() {
+        request.augments = augments;
     }
     // Consume complete modifiers so that an extra restriction cannot disappear.
     // Unknown words stay in the model's normal tool-and-clarification loop.
@@ -56,6 +56,14 @@ pub(super) fn grounded_build(conversation: &[ChatMessage]) -> Option<alfe::Build
         };
     }
     Some(request)
+}
+
+pub(super) fn split_question(russian: bool) -> &'static str {
+    if russian {
+        "Какие два разных рейтинга аугментов поставить поровну?"
+    } else {
+        "Which two augment ratings should I split evenly?"
+    }
 }
 
 /// Stop invalid GCD requests before any model tool can mutate the character.
@@ -349,6 +357,13 @@ pub(super) fn request_text(conversation: &[ChatMessage]) -> String {
         && (offered_reply || !has_command(&current))
     {
         let original = offered_original.unwrap_or_else(|| request_text(&conversation[..=previous]));
+        if [split_question(true), split_question(false)].contains(&answer.content.as_str()) {
+            if let Some(completed) = super::ratings::complete_split(&original, &current) {
+                let mut history = conversation[..previous].to_vec();
+                history.push(ChatMessage { role: "user".into(), content: completed });
+                return request_text(&history);
+            }
+        }
         if offered_reply && open_request(&original) && has_command(&current) {
             // An explicit visible action can refine an open request. Keep the
             // original restrictions, while leaving its action at the front.
@@ -1136,7 +1151,9 @@ pub(super) fn schemas(scope: &Scope) -> Vec<Value> {
     let goal = json!({"anyOf":[object(json!({"rating":int}),&["rating"]),object(json!({"percent":{"type":"number"}}),&["percent"])]});
     let build = object(
         json!({"discipline":string,"slots":{"type":"array","items":{"type":"integer","minimum":0,"maximum":13}},
-        "augments":{"anyOf":[{"type":"string","enum":["lowest","none"]},object(json!({"rating":int}),&["rating"])]},
+        "augments":{"anyOf":[{"type":"string","enum":["lowest","none"]},object(json!({"rating":int}),&["rating"]),
+            object(json!({"split":{"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2,"uniqueItems":true,
+                "description":"Two augment ratings requested in equal numbers. With an odd number of sockets the higher rating gets the extra socket."}}), &["split"])]},
         "rating":int,"guild":{"type":"string","enum":["fortune","alacrity","none"]},
         "gcd":{"type":"string","enum":["1.4","1.3"],"description":"Explicit requested GCD in seconds. Default 1.4; 1.3 requires the user to request Zeal/alacrity guild bonus."},
         "stim":{"type":"string","enum":["versatile","proficient","fortitude"]},"accuracy_goal":goal,"alacrity_goal":int,"shield_goal":int,

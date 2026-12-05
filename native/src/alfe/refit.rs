@@ -332,6 +332,13 @@ fn describe(
             alfe::Augments::Rating(n) => {
                 format!("{} {n}", choose("рейтинг аугментов", "augment rating"))
             }
+            alfe::Augments::Split([first, second]) => {
+                if ru {
+                    format!("аугменты рейтингов {first} и {second} поровну")
+                } else {
+                    format!("augments split evenly between ratings {first} and {second}")
+                }
+            }
             alfe::Augments::None => choose("без аугментов", "without augments").into(),
         };
         lines.push(format!("{scope} {tier}, {augs}."));

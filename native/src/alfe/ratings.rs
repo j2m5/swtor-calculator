@@ -2,11 +2,22 @@
 use super::game_tools::constraints::{self, Constraints};
 use std::sync::LazyLock;
 use swtor_core::Catalog;
+#[path = "ratings/split.rs"]
+mod split;
 
 pub(super) struct Ratings {
     pub gear: Option<u32>,
     pub augment: Option<u32>,
+    split: Option<[u32; 2]>,
     pub residual: String,
+}
+
+impl Ratings {
+    pub(super) fn augment_policy(&self) -> Option<swtor_core::alfe::Augments> {
+        self.split
+            .map(swtor_core::alfe::Augments::Split)
+            .or_else(|| self.augment.map(swtor_core::alfe::Augments::Rating))
+    }
 }
 
 pub(super) struct BuildUpdate {
@@ -24,8 +35,9 @@ impl BuildUpdate {
             }
             Some(modifiers)
         } else {
-            if (ratings.gear.is_none() && ratings.augment.is_none())
-                || !rating_update(&ratings.residual)
+            if (ratings.gear.is_none() && ratings.augment_policy().is_none())
+                || !(rating_update(&ratings.residual)
+                    || (ratings.split.is_some() && rebuild_command(&ratings.residual)))
             {
                 return None;
             }
@@ -130,8 +142,11 @@ fn merge_followup(original: &str, followup: &str) -> Option<String> {
 
 fn merge_ratings(original: &str, update: &Ratings) -> Option<String> {
     let previous = parse(original).ok()?;
+    let policy = update
+        .augment_policy()
+        .or_else(|| previous.augment_policy());
     let mut residual = previous.residual;
-    if update.augment.is_some() {
+    if update.augment_policy().is_some() {
         let tokens: Vec<_> = residual.split_whitespace().collect();
         let mut keep = vec![true; tokens.len()];
         for i in 0..tokens.len().saturating_sub(1) {
@@ -152,8 +167,14 @@ fn merge_ratings(original: &str, update: &Ratings) -> Option<String> {
     if let Some(gear) = update.gear.or(previous.gear) {
         residual.push_str(&format!(", item rating {gear}"));
     }
-    if let Some(augment) = update.augment.or(previous.augment) {
-        residual.push_str(&format!(", augment rating {augment}"));
+    match policy {
+        Some(swtor_core::alfe::Augments::Rating(augment)) => {
+            residual.push_str(&format!(", augment rating {augment}"))
+        }
+        Some(swtor_core::alfe::Augments::Split([first, second])) => {
+            residual.push_str(&format!(", augments {first} and {second} in equal halves"))
+        }
+        _ => {}
     }
     Some(residual)
 }
@@ -185,6 +206,7 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     let mut result = Ratings {
         gear: None,
         augment: None,
+        split: None,
         residual: String::new(),
     };
     let mut removed = vec![false; tokens.len()];
@@ -192,6 +214,23 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     let mut series = None;
     let mut i = 0;
     while i < tokens.len() {
+        if let Some((pair, length)) = split::phrase(&tokens[i..])? {
+            if result.split.is_some_and(|previous| previous != pair) {
+                return Err("Conflicting equal-half augment ratings".into());
+            }
+            let end = i + length;
+            consume(&tokens, &mut removed, i, end)?;
+            if i > 0 && tokens[i - 1] == "чтобы" {
+                removed[i - 1] = true;
+            }
+            if matches!(&tokens[end..], ["and" | "и" | "or" | "или", next, rest @ ..] if augment_number(&[*next]).is_some() && !matches!(labels(rest), Some((false, _))))
+            {
+                return Err("Specify exactly two equal-half augment ratings".into());
+            }
+            result.split = Some(pair);
+            i = end;
+            continue;
+        }
         if let Some((value, length)) = numbered_augment(&tokens[i..]) {
             let mut end = i + length;
             if value < 100 {
@@ -254,7 +293,19 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     if let Some(series) = series {
         result.augment = Some(series_rating(series, result.augment)?);
     }
-    if no_augments && result.augment.is_some() {
+    if result.split.is_some() && result.augment.is_some() {
+        return Err("Conflicting single and equal-half augment ratings".into());
+    }
+    if split::intent(&tokens)
+        && (result.split.is_none()
+            || tokens
+                .iter()
+                .zip(&removed)
+                .any(|(token, used)| !used && split::half_marker(token)))
+    {
+        return Err("Specify exactly two augment ratings in equal halves".into());
+    }
+    if no_augments && result.augment_policy().is_some() {
         return Err("The player both excluded augments and specified an augment rating".into());
     }
     result.residual = tokens
@@ -268,6 +319,62 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
         .trim_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '.'))
         .to_string();
     Ok(result)
+}
+
+/// Recognizable incomplete equal-half requests need a rating clarification.
+pub(super) fn split_error(text: &str) -> bool {
+    let normalized = text.to_lowercase().replace('ё', "е");
+    let tokens: Vec<_> = constraints::tokenize(&normalized)
+        .into_iter()
+        .map(|token| swtor_core::alfe::equipment_alias(token).unwrap_or(token))
+        .collect();
+    split::intent(&tokens) && parse(text).is_err()
+}
+
+pub(super) fn complete_split(original: &str, reply: &str) -> Option<String> {
+    if !split_error(original) {
+        return None;
+    }
+    let reply = reply.to_lowercase().replace('ё', "е");
+    let reply = constraints::tokenize(&reply);
+    let (first, used) = augment_number(&reply)?;
+    let values = if used == reply.len() {
+        vec![first]
+    } else {
+        let ["and" | "и", rest @ ..] = &reply[used..] else {
+            return None;
+        };
+        let (second, used) = augment_number(rest)?;
+        if used != rest.len() {
+            return None;
+        }
+        vec![first, second]
+    };
+    let normalized = original.to_lowercase().replace('ё', "е");
+    let tokens: Vec<_> = constraints::tokenize(&normalized)
+        .into_iter()
+        .map(|token| swtor_core::alfe::equipment_alias(token).unwrap_or(token))
+        .collect();
+    for start in 0..tokens.len() {
+        if !augment(tokens[start]) && !split::half_marker(tokens[start]) {
+            continue;
+        }
+        // Every supported clause is short; never scan across arbitrary prose.
+        for end in (start + 1..=tokens.len().min(start + 32)).rev() {
+            let Some([first, second]) = split::completion(&tokens[start..end], &values) else {
+                continue;
+            };
+            let completed = format!(
+                "{} augments {first} and {second} in equal halves {}",
+                tokens[..start].join(" "),
+                tokens[end..].join(" ")
+            );
+            if parse(&completed).is_ok() {
+                return Some(completed.trim().to_string());
+            }
+        }
+    }
+    None
 }
 
 fn set_rating(current: &mut Option<u32>, value: u32) -> Result<(), String> {
@@ -480,6 +587,213 @@ fn labels(tokens: &[&str]) -> Option<(bool, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equal_half_augments_ground_in_both_languages() {
+        use crate::alfe::{game_tools, ChatMessage};
+        for phrase in [
+            "с аугментами 300 и 318 пополам",
+            "с аугментами 318 и 300 пополам",
+            "чтобы половина аугов была 300 другая половина 318",
+            "with half the augments at 300 and the other half at 318",
+            "with augments 318 and 300 in equal halves",
+            "with half 77 augments and half 86 augments",
+            "with half of the augments at 318, and the other half at 300",
+            "с 77 и 86 аугментами пополам",
+            "с половиной аугментов 300 и другой половиной 318",
+            "чтобы половина аугов 300, остальные 318",
+            "with half the augments at 300 and the rest at 318",
+            "с аугментами 300/318 пополам",
+            "with augments 300/318 in equal halves",
+            "with augments split evenly between 300 and 318",
+            "with augments split equally between 318 and 300",
+        ] {
+            let text = format!("Build Arsenal {phrase}");
+            let conversation = [ChatMessage {
+                role: "user".into(),
+                content: text.clone(),
+            }];
+            let request = game_tools::grounded_build(&conversation).expect(&text);
+            assert_eq!(
+                serde_json::to_value(request.augments).unwrap(),
+                serde_json::json!({"split": [300,318]}),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn equal_half_followups_replace_and_preserve_the_applied_order() {
+        use crate::alfe::{game_tools, ChatMessage};
+        let mut history = vec![ChatMessage {
+            role: "user".into(),
+            content: "Собери билд для Arsenal".into(),
+        }];
+        for (followup, expected) in [
+            ("пересобери под 318 ауги", serde_json::json!({"rating":318})),
+            (
+                "пересобери чтобы половина аугов была 300 другая половина 318",
+                serde_json::json!({"split":[300,318]}),
+            ),
+            (
+                "Пересобери под гильдбаф на крит",
+                serde_json::json!({"split":[300,318]}),
+            ),
+            ("пересобери под 300 ауги", serde_json::json!({"rating":300})),
+            (
+                "please rebuild with augments split evenly between 300 and 318",
+                serde_json::json!({"split":[300,318]}),
+            ),
+            (
+                "давай пересоберем, чтобы половина аугов была 318 другая половина 300",
+                serde_json::json!({"split":[300,318]}),
+            ),
+        ] {
+            history.push(ChatMessage { role: "assistant".into(), content: "Built.\n[Calculator results] [{\"tool\":\"prepare_requested_build\",\"result\":[{\"action\":\"assemble\"}]}]".into() });
+            history.push(ChatMessage {
+                role: "user".into(),
+                content: followup.into(),
+            });
+            let request = game_tools::grounded_build(&history).expect(followup);
+            assert_eq!(
+                serde_json::to_value(request.augments).unwrap(),
+                expected,
+                "{followup}"
+            );
+        }
+        let merged = merge_followup(
+            "Build Arsenal only weapons item rating 344 without augments, unknown restriction 123",
+            "300 and 318 augments in equal halves",
+        )
+        .expect("split update");
+        assert!(merged.contains("only weapons"));
+        assert!(merged.contains("unknown restriction 123"));
+        assert_eq!(parse(&merged).unwrap().gear, Some(344));
+    }
+
+    #[test]
+    fn equal_half_requests_reject_conflicts_and_preserve_action_limits() {
+        use crate::alfe::{game_tools, ChatMessage};
+        for phrase in [
+            "without augments and augments 300 and 318 in equal halves",
+            "augments 300 and 318 in equal halves and augment rating 318",
+            "augments 300 or 318 in equal halves",
+            "augments 300 and 300 in equal halves",
+            "half 88 augments and half 86 augments",
+            "augments 300 and 318 in equal halves and 310",
+            "half the augments at 300 and the other half at 318 and half at 286",
+            "augments 300/318",
+            "augments split evenly between 300 or 318",
+            "augments split equally between 300 and 318 and 286",
+        ] {
+            assert!(parse(phrase).is_err(), "{phrase}");
+        }
+        for text in [
+            "Build Arsenal with half the augments at 300 and the other half at 318, unknown restriction",
+            "Should I build Arsenal with half the augments at 300 and the other half at 318?",
+            "Don't build Arsenal with half the augments at 300 and the other half at 318",
+        ] {
+            let history = [ChatMessage { role: "user".into(), content: text.into() }];
+            assert!(game_tools::grounded_build(&history).is_none(), "{text}");
+        }
+        for followup in [
+            "please rebuild with augments split evenly between 300 and 318?",
+            "please rebuild with augments split evenly between 300 and 318 only helmet",
+            "давай пересоберем, чтобы половина аугов была 300 другая половина 318, но не покупай",
+        ] {
+            assert!(merge_followup("Build Arsenal", followup).is_none(), "{followup}");
+        }
+    }
+
+    #[test]
+    fn equal_half_parser_keeps_gear_stats_and_incomplete_intent_distinct() {
+        let ratings = parse("Build Arsenal item rating 344 with augments 318 and 300 in equal halves, accuracy rating 300, unknown restriction 123").unwrap();
+        assert_eq!(ratings.gear, Some(344));
+        assert_eq!(
+            serde_json::to_value(ratings.augment_policy()).unwrap(),
+            serde_json::json!({"split":[300,318]})
+        );
+        assert!(ratings.residual.contains("accuracy rating 300"));
+        assert!(ratings.residual.contains("unknown restriction 123"));
+        assert_eq!(
+            parse("Build Arsenal augments 300 and 318 in equal halves and 344 gear rating")
+                .unwrap()
+                .gear,
+            Some(344)
+        );
+        for text in [
+            "половина аугов 300 другая половина",
+            "augments 300 or 318 in equal halves",
+            "without augments, half 300 augments and half 318 augments",
+            "half 300 augments and half 318 augments and half 286 augments",
+            "augments split evenly between 300 and",
+        ] {
+            assert!(split_error(text), "{text}");
+        }
+        for text in [
+            "Build Arsenal",
+            "What are augments?",
+            "augment rating 318",
+            "half 300 augments and half 318 augments",
+        ] {
+            assert!(!split_error(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn equal_half_clarification_completes_only_bounded_missing_grade_clauses() {
+        for (original, reply) in [
+            (
+                "Собери билд для Arsenal чтобы половина аугов была 300 другая половина",
+                "318",
+            ),
+            (
+                "Build Arsenal with half the augments at 300 and the other half at",
+                "318",
+            ),
+            (
+                "Build Arsenal only weapons item rating 344 with augments in equal halves",
+                "300 and 318",
+            ),
+            ("Собери билд для Arsenal с аугментами пополам", "300 и 318"),
+            ("Build Arsenal with augments split evenly between", "300 and 318"),
+        ] {
+            let completed = complete_split(original, reply).expect(original);
+            assert_eq!(
+                serde_json::to_value(parse(&completed).unwrap().augment_policy()).unwrap(),
+                serde_json::json!({"split":[300,318]})
+            );
+            assert!(completed.contains("arsenal"));
+            if original.contains("only weapons") {
+                assert!(completed.contains("only weapons"));
+                assert_eq!(parse(&completed).unwrap().gear, Some(344));
+            }
+        }
+        for reply in [
+            "318 and buy it",
+            "300 or 318",
+            "318, only helmet",
+            "300 and 318 and 286",
+            "300 and 300",
+        ] {
+            assert!(
+                complete_split("Build Arsenal with augments in equal halves", reply).is_none(),
+                "{reply}"
+            );
+        }
+        assert!(complete_split("Build Arsenal with augment rating 300", "318").is_none());
+        assert!(complete_split(
+            "Build Arsenal without augments with half the augments at 300 and the other half at",
+            "318"
+        )
+        .is_none());
+        let completed = complete_split(
+            "Don't build Arsenal with half the augments at 300 and the other half at",
+            "318",
+        )
+        .unwrap();
+        assert!(completed.contains("don't build"));
+    }
 
     #[test]
     fn augment_series_and_item_ratings_bind_to_the_augment() {

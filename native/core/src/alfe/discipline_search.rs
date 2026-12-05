@@ -344,7 +344,15 @@ fn candidates(
     tokens: &[&str],
     mut excluded_clause: impl FnMut(Exclusion, Range<usize>),
 ) -> Vec<Discipline> {
-    let words: Vec<_> = tokens.iter().map(|w| spellings(w)).collect();
+    let mut words: Vec<_> = tokens.iter().map(|w| spellings(w)).collect();
+    // Inside the class buff's full name, "Mark" does not name a second discipline.
+    for (start, phrase) in tokens.windows(3).enumerate() {
+        if phrase == ["mark", "of", "power"] {
+            for options in &mut words[start..start + phrase.len()] {
+                options.clear();
+            }
+        }
+    }
     let mut classes: Vec<Vec<&str>> = vec![];
     let mut rejected_classes = vec![];
     let mut previous_class = None;

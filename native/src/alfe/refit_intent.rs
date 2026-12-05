@@ -347,6 +347,12 @@ pub(super) fn parse(
             )
         }
     };
+    if matches!(ratings.augment_policy(), Some(Augments::Split(_))) {
+        return clarify(
+            "Распределение аугментов поровну доступно при полной пересборке. Можно задать оба рейтинга в команде «пересобери билд».",
+            "An even split between augment ratings is available for a full rebuild. Ask me to rebuild your character and specify both ratings.",
+        );
+    }
     let mut residual = ratings.residual.clone();
     let mut locked = Vec::new();
     let mut named_items = std::collections::BTreeSet::new();

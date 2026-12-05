@@ -49,6 +49,8 @@ pub enum Augments {
     #[default]
     Lowest,
     Rating(u32),
+    /// Two ratings split evenly. An odd socket goes to the higher rating.
+    Split([u32; 2]),
     None,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
