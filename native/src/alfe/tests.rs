@@ -173,8 +173,8 @@ fn calculator_dispatches_the_tank_order_and_vengeance_preview_to_their_distinct_
         if preview {
             assert!(result.character.is_none());
             assert!(result.text.contains("Vengeance"));
-            assert_eq!(report.result["character"]["stats"]["buffed_accuracy"], 2724);
-            assert_eq!(report.result["character"]["stats"]["alacrity"], 3316);
+            assert_eq!(report.result["character"]["stats"]["buffed_accuracy"], 2862);
+            assert_eq!(report.result["character"]["stats"]["alacrity"], 3510);
         } else {
             active = result.character.unwrap();
             assert_eq!(active.equipment.iter().flatten().count(), 14);
@@ -270,10 +270,10 @@ fn service_overload_keeps_the_requested_vengeance_build_and_preview() {
         let result = &reply.reports[0].result;
         assert_eq!(result["source"], "local_calculator_on_overload");
         assert_eq!(result["simulation"], preview);
-        assert_eq!(result["character"]["stats"]["buffed_accuracy"], 2724);
+        assert_eq!(result["character"]["stats"]["buffed_accuracy"], 2862);
         assert_eq!(
             result["character"]["stats"]["alacrity"],
-            if preview { 3316 } else { 2136 }
+            if preview { 3510 } else { 2214 }
         );
         assert!(reply.text.contains(if preview {
             "locally"
@@ -668,11 +668,13 @@ fn advice_simulates_real_build_without_changing_character() {
 }
 
 #[test]
-fn infeasible_no_augment_build_reports_the_missing_rating_without_equipping() {
+fn infeasible_explicit_no_augment_target_reports_the_missing_rating_without_equipping() {
     let catalog = Catalog::load();
     let initial = Character::default();
-    let conversation = chat("Собери билд венженс без аугментов");
-    let request = super::game_tools::grounded_build(&conversation).unwrap();
+    let conversation = chat("Собери билд венженс без аугментов с алакрити 10000");
+    let mut request = swtor_core::alfe::BuildRequest::for_discipline("Vengeance");
+    request.augments = swtor_core::alfe::Augments::None;
+    request.alacrity_goal = Some(10000);
     let mut model = Script {
         replies: vec![],
         seen: vec![],
@@ -691,8 +693,7 @@ fn infeasible_no_augment_build_reports_the_missing_rating_without_equipping() {
     assert!(reply.character.is_none() && model.seen.is_empty());
     assert!(
         reply.text.contains("алакрити")
-            && reply.text.contains("1920")
-            && reply.text.contains("2054"),
+            && reply.text.contains("10000"),
         "{}",
         reply.text
     );
@@ -1208,9 +1209,6 @@ fn gcd_build_commands_ground_bilingual_targets_and_explicit_guild() {
         "Build Vengeance with Zeal and GCD 1.3 and unknown restrictions",
         "Build Vengeance with Zeal and GCD 1.3 and alacrity 2000",
         "Build Vengeance with GCD 1.2",
-        "Build Vengeance with GCD 1.3",
-        "Build Vengeance without guild bonus and GCD 1.3",
-        "Build Vengeance with Fortune and GCD 1.3",
     ] {
         assert!(
             super::game_tools::grounded_build(&chat(prompt)).is_none(),
@@ -1222,12 +1220,12 @@ fn gcd_build_commands_ground_bilingual_targets_and_explicit_guild() {
 #[test]
 fn gcd_clarification_followups_keep_the_pending_build_and_change_only_the_choice() {
     for (reply, gcd, guild) in [
-        ("с Zeal", "1.3", "alacrity"),
-        ("with Zeal", "1.3", "alacrity"),
+        ("GCD 1.3 with Zeal", "1.3", "alacrity"),
+        ("1.3 with Zeal", "1.3", "alacrity"),
         ("тогда 1,4", "1.4", "fortune"),
         ("then 1.4", "1.4", "fortune"),
     ] {
-        let mut history = chat("Build Vengeance without augments with GCD 1.3");
+        let mut history = chat("Build Vengeance without augments with GCD 1.2");
         let question = super::game_tools::gcd_question(&history, false).unwrap();
         history.push(ChatMessage {
             role: "assistant".into(),
@@ -1382,7 +1380,6 @@ fn grounded_commands_preserve_known_constraints_and_reject_unknown_details() {
         "Build Vengeance without unknown modules",
         "Build Vengeance 380",
         "Build Vengeance only helmet",
-        "Build Vengeance with 1.3 GCD",
         "Build a Juggernaut",
     ] {
         assert!(
@@ -1670,7 +1667,7 @@ fn order_validation_requires_item_clarification_before_an_ambiguous_critical_pur
     let item = catalog
         .items
         .iter()
-        .position(|i| i.stats.critical > 0)
+        .position(|i| i.stats.critical > 0 && !i.is_archived())
         .unwrap();
     let mut model = Script {
         replies: vec![
@@ -2404,7 +2401,7 @@ fn strict_arsenal_order_asks_about_the_two_implants_before_applying_anything() {
         result.text
     );
     assert!(
-        ["344", "340", "300", "implant"]
+        ["344", "380", "300", "unavailable"]
             .iter()
             .all(|word| result.text.to_lowercase().contains(word)),
         "{}",
@@ -2451,7 +2448,7 @@ fn rating_exception_applies_only_the_displayed_offer_and_preserves_every_augment
     messages[2].content = "да, но без аугментов".into();
     assert!(resolve(&messages).is_none());
     messages[2].content = "да".into();
-    messages[1].content = offer.question.replace("340", "339");
+    messages[1].content = offer.question.replace("380", "379");
     assert!(resolve(&messages).is_none());
     assert!(resolve(&chat("да")).is_none());
 
@@ -3101,7 +3098,7 @@ fn rejected_ambiguous_purchase_asks_instead_of_showing_technical_error() {
     let item = catalog
         .items
         .iter()
-        .position(|i| i.stats.critical > 0)
+        .position(|i| i.stats.critical > 0 && !i.is_archived())
         .unwrap();
     let mut model = Script {
         replies: vec![
@@ -3696,8 +3693,8 @@ fn clickable_clarification_discipline_choices_keep_original_constraints_and_side
 fn clickable_clarification_gcd_choices_are_ordinary_working_replies() {
     let catalog = Catalog::load();
     for prompt in [
-        "Build Vengeance with GCD 1.3 and Fortune without augments",
-        "собери венгу с ГКД 1,3 и Fortune без аугментов",
+        "Build Vengeance with GCD 1.2 and Fortune without augments",
+        "собери венгу с ГКД 1,2 и Fortune без аугментов",
         "Build Vengeance with GCD 1.2 and Fortune without augments",
     ] {
         let history = chat(prompt);
@@ -3755,11 +3752,7 @@ fn clickable_clarification_gcd_choices_are_ordinary_working_replies() {
             );
             assert_eq!(
                 request.guild,
-                Some(if index == 0 {
-                    swtor_core::alfe::GuildBonus::Alacrity
-                } else {
-                    swtor_core::alfe::GuildBonus::Fortune
-                })
+                Some(swtor_core::alfe::GuildBonus::Fortune)
             );
         }
         assert!(model.seen.is_empty());

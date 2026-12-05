@@ -316,7 +316,8 @@ impl Search<'_> {
         let mut sources = Vec::new();
         for owned in c.inventory.iter().flatten() {
             let item = &self.catalog.items[owned.item];
-            if item.category == category
+            if !item.is_archived()
+                && item.category == category
                 && requested_rating(item, self.request)
                 && if parent.is_some() {
                     valid_item(item, self.profile.role, slot)
@@ -366,7 +367,8 @@ impl Search<'_> {
                                     continue;
                                 }
                             }
-                            if item.category == category
+                            if !item.is_archived()
+                                && item.category == category
                                 && requested_rating(item, self.request)
                                 && valid_item(item, self.profile.role, slot)
                             {
@@ -552,6 +554,9 @@ fn replace_gear(
             let Some(module) = module else {
                 continue;
             };
+            if catalog.items[module.item].is_archived() {
+                continue;
+            }
             let category = &catalog.items[module.item].category;
             if let Some(target) = catalog.items[replacement.item]
                 .components
@@ -590,7 +595,7 @@ fn purchase_options(
         .items
         .iter()
         .enumerate()
-        .filter(|(_, i)| i.category == category)
+        .filter(|(_, i)| !i.is_archived() && i.category == category)
         .filter(|(_, i)| {
             if category == EQUIPMENT_SLOTS[slot] {
                 gear_compatible(i, slot, profile)
@@ -717,7 +722,7 @@ pub fn refit(
     // only a subset is editable.
     let mut full_request = request.clone();
     full_request.slots = None;
-    let accuracy = full_request.accuracy_target(&profile);
+    let accuracy = full_request.accuracy_target_with_buffs(&profile, &current.buffs);
     accuracy.validate()?;
     let alacrity = full_request.alacrity_target(&profile, guild)?;
     let shield = request
@@ -754,7 +759,8 @@ pub fn refit(
     });
     for (slot, index) in &request.modular {
         let item = catalog.items.get(*index).ok_or("Unknown requested shell")?;
-        if *slot >= 14
+        if item.is_archived()
+            || *slot >= 14
             || item.category != EQUIPMENT_SLOTS[*slot]
             || !item.components.iter().any(|c| c != "augment")
             || !super::build::kalikoran_compatible(item, *slot, &profile)

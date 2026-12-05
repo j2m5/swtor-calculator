@@ -220,12 +220,60 @@ fn flat(flag: bool, value: i64) -> i64 {
     }
 }
 fn percent(rating: i64, cap: f64, divisor: f64) -> f64 {
-    cap * (1.0 - (1.0 - 0.01 / cap).powf((rating as f64 / f64::from(Stats::LEVEL)) / divisor)) * 100.0
+    cap * (1.0 - (1.0 - 0.01 / cap).powf((rating as f64 / f64::from(Stats::LEVEL)) / divisor))
+        * 100.0
 }
 
 impl Stats {
     /// Character level used by the calculator's rating curves.
-    pub const LEVEL: i32 = 80;
+    pub const LEVEL: i32 = 85;
+
+    /// Smallest rating that reaches a percentage on the unrounded shared curve.
+    fn rating_for_percent(target: f64, cap: f64, divisor: f64) -> i64 {
+        if target.is_nan() || target >= cap * 100.0 {
+            return i64::MAX;
+        }
+        if target <= 0.0 {
+            return 0;
+        }
+        // Bounded binary search also handles curves rounding to their cap.
+        let mut low = 0_i64;
+        let mut high = i64::MAX;
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if percent(mid, cap, divisor) >= target {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        low
+    }
+
+    /// Returns i64::MAX when the target is invalid or unreachable.
+    pub fn accuracy_rating_floor(total_percent: f64, buffs: &Buffs) -> i64 {
+        Self::rating_for_percent(
+            total_percent
+                - 100.0
+                - enabled(buffs.companion_accuracy, 1.0)
+                - enabled(buffs.discipline_accuracy, 10.0),
+            0.3,
+            3.2,
+        )
+    }
+
+    pub fn alacrity_rating_floor(gcd_seconds: f64, buffs: &Buffs) -> i64 {
+        if !gcd_seconds.is_finite() || gcd_seconds <= 0.0 {
+            return i64::MAX;
+        }
+        Self::rating_for_percent(
+            (1.5 / gcd_seconds - 1.0) * 100.0
+                - enabled(buffs.discipline_alacrity, 3.0)
+                - enabled(buffs.guild_alacrity, 5.0),
+            0.3,
+            3.2,
+        )
+    }
 
     pub(crate) fn calculate(raw: RawStats, b: &Buffs) -> Self {
         let mastery = ((raw.mastery + flat(b.datacron_mastery, 224) + flat(b.stim_mastery, 264))

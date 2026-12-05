@@ -150,7 +150,7 @@ fn current_refit_preview_uses_real_items_and_only_the_current_shown_offer_can_be
     let after = applied.character.as_ref().unwrap();
     assert_eq!(&after.equipment[10..12], &player.equipment[10..12]);
     assert_eq!(after.balance, player.balance);
-    assert!(after.stats(&catalog).buffed_accuracy >= 2694);
+    assert!(after.stats(&catalog).buffed_accuracy >= 2862);
     assert_eq!(after.equipment.iter().flatten().count(), 14);
     assert!(applied
         .reports

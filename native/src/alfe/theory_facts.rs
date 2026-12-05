@@ -44,7 +44,7 @@ pub(super) fn answer(
         return None;
     }
     let russian = super::language::russian(conversation);
-    if let Some(items) = item_fact(catalog, &query, russian) {
+    if let Some(items) = item_fact(catalog, character, &query, russian) {
         return Some(items);
     }
     if contains(
@@ -244,9 +244,9 @@ fn alacrity_fact(
         Ok(value) => value,
         Err(_) => {
             return Some(if russian {
-                "Правила калькулятора поддерживают ГКД 1,4 и 1,3 секунды. Для 1,3 требуется гильдейский бонус Zeal. Уточните один ГКД и гильдейский бонус.".into()
+                "Правила калькулятора поддерживают ГКД 1,4 и 1,3 секунды. Уточните один ГКД и гильдейский бонус.".into()
             } else {
-                "Calculator rules support 1.4s and 1.3s GCD. 1.3s requires the Zeal guild bonus. Specify one GCD and guild bonus.".into()
+                "Calculator rules support 1.4s and 1.3s GCD. Specify one GCD and guild bonus.".into()
             })
         }
     };
@@ -336,7 +336,7 @@ fn accuracy_fact(
         };
     }
     let request = BuildRequest::for_discipline(&profile.name);
-    let AccuracyGoal::Rating(rating) = request.accuracy_target(profile) else {
+    let AccuracyGoal::Rating(rating) = request.accuracy_target_with_buffs(profile, &character.buffs) else {
         unreachable!()
     };
     let mut percent_request = request.clone();
@@ -344,10 +344,16 @@ fn accuracy_fact(
     let AccuracyGoal::Percent(percent) = percent_request.accuracy_target(profile) else {
         unreachable!()
     };
+    let mut buffs = character.buffs.clone();
+    buffs.discipline_accuracy = false;
+    buffs.companion_accuracy = true;
+    let with_companion = swtor_core::Stats::accuracy_rating_floor(percent, &buffs);
+    buffs.companion_accuracy = false;
+    let without_companion = swtor_core::Stats::accuracy_rating_floor(percent, &buffs);
     if russian {
-        format!("Локальные правила полной DPS-сборки: цель {rating} рейтинга точности. Минимальная процентная цель — {percent:.0}% общей точности с учетом бонуса компаньона. Рейтинг и процент — разные величины, фактический процент зависит от включенных бонусов. Сейчас у персонажа {} ({:.2}%).", stats.buffed_accuracy, stats.accuracy_white_percent)
+        format!("Локальные правила полной DPS-сборки: цель {rating} рейтинга точности. Для {percent:.0}% общей точности нужно {with_companion} рейтинга с бонусом компаньона +1% или {without_companion} без него. Рейтинг включает экипировку, аугменты и стим; проценты зависят от включенных бонусов. Сейчас у персонажа {} ({:.2}%).", stats.buffed_accuracy, stats.accuracy_white_percent)
     } else {
-        format!("Local full DPS build rules use {rating} accuracy rating. The minimum percentage target is {percent:.0}% total accuracy including the companion bonus. Rating and percentage are different quantities. The actual percentage depends on enabled buffs. Current character: {} ({:.2}%).", stats.buffed_accuracy, stats.accuracy_white_percent)
+        format!("Local full DPS build rules use {rating} accuracy rating. For {percent:.0}% total accuracy, use {with_companion} rating with the +1% companion bonus or {without_companion} without it. Rating includes gear, augments and stim; percentages depend on enabled buffs. Current character: {} ({:.2}%).", stats.buffed_accuracy, stats.accuracy_white_percent)
     }
 }
 
@@ -472,11 +478,11 @@ fn stim_fact(
     });
     if let Some(role) = role {
         let goal = profile
-            .map(|p| BuildRequest::for_discipline(&p.name).accuracy_target(p))
+            .map(|p| BuildRequest::for_discipline(&p.name).accuracy_target_with_buffs(p, &character.buffs))
             .unwrap_or(AccuracyGoal::Rating(
                 candidates
                     .first()
-                    .map_or(0, |p| p.stats_requirement.accuracy),
+                    .map_or(0, |p| match BuildRequest::for_discipline(&p.name).accuracy_target_with_buffs(p, &character.buffs) { AccuracyGoal::Rating(n) => n, _ => 0 }),
             ));
         if let Ok(stim) = alfe::choose_stim(role, character, catalog, goal, None) {
             let name = match stim {
@@ -524,7 +530,9 @@ fn passive_fact(profile: &Discipline, russian: bool) -> String {
         Passive::Accuracy => Some(super::summary_buff_label("discipline_accuracy", russian)),
         Passive::None => None,
     };
-    label.map(str::to_owned).unwrap_or_else(|| {
+    label.map(|label| if profile.passive == Passive::Accuracy {
+        format!("{label}. {}", if russian { "Пассивный бонус действует и без экипировки." } else { "The passive bonus applies even without equipment." })
+    } else { label.to_owned() }).unwrap_or_else(|| {
         if russian {
             "В профиле нет бонуса дисциплины к точности или скорости.".into()
         } else {
@@ -554,7 +562,7 @@ fn bonus_fact(profile: Option<&Discipline>, russian: bool) -> String {
     text
 }
 
-fn item_fact(catalog: &Catalog, query: &str, russian: bool) -> Option<String> {
+fn item_fact(catalog: &Catalog, character: &Character, query: &str, russian: bool) -> Option<String> {
     if !contains(
         query,
         &[
@@ -575,7 +583,7 @@ fn item_fact(catalog: &Catalog, query: &str, russian: bool) -> Option<String> {
     ) {
         return None;
     }
-    let matches = super::catalog_names::full_names(query, catalog);
+    let matches = super::catalog_names::full_names_for_character(query, catalog, character);
     let mut indexes = matches
         .into_iter()
         .flat_map(|m| m.items)
@@ -601,6 +609,9 @@ fn item_fact(catalog: &Catalog, query: &str, russian: bool) -> Option<String> {
     .to_owned()];
     for index in indexes.iter().take(8) {
         let item = &catalog.items[*index];
+        if item.is_archived() {
+            lines.push(if russian { "Архивный предмет персонажа; покупка недоступна." } else { "Owned archived item; unavailable for purchase." }.into());
+        }
         let stats = if item.statmodifiers.is_empty() {
             if russian {
                 "базовые статы не указаны"
@@ -669,12 +680,12 @@ mod tests {
     fn alacrity_uses_requested_mirror_passive_and_guild() {
         let text = ask("How much alacrity for Gunnery with Zeal and GCD 1.3?").unwrap();
         assert!(text.contains("Gunnery"), "{text}");
-        assert!(text.contains("2134"), "{text}");
+        assert!(text.contains("2268"), "{text}");
         assert!(text.contains("Zeal"), "{text}");
         assert!(!text.contains("Arsenal"), "{text}");
         let text = ask("How much alacrity for Telekinetics with Zeal and GCD 1.3?").unwrap();
         assert!(
-            text.contains("3209") && !text.contains("Lightning"),
+            text.contains("3409") && !text.contains("Lightning"),
             "{text}"
         );
     }
@@ -694,14 +705,14 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert!(text.contains("2054"), "{text}");
-        assert!(!text.contains("560"), "{text}");
+        assert!(text.contains("2182"), "{text}");
+        assert!(!text.contains("595"), "{text}");
     }
 
     #[test]
     fn accuracy_explains_the_calculator_target() {
         let text = ask("How much accuracy does Vengeance DPS need?").unwrap();
-        assert!(text.contains("2694"), "{text}");
+        assert!(text.contains("2862") && text.contains("3254"), "{text}");
         assert!(text.contains("110"), "{text}");
         assert!(text.contains("companion"), "{text}");
     }

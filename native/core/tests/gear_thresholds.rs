@@ -35,26 +35,31 @@ fn default_real_catalog_vengeance_respects_both_rating_floors_and_sources() {
     let catalog = Catalog::load();
     let character = assemble(&catalog, &BuildRequest::for_discipline("Vengeance")).unwrap();
     let stats = character.stats(&catalog);
+    assert!(character
+        .equipment
+        .iter()
+        .flatten()
+        .all(|owned| catalog.items[owned.item].rating == 380));
     assert!(
-        stats.buffed_accuracy >= 2694,
+        stats.buffed_accuracy >= 2862,
         "accuracy {}",
         stats.buffed_accuracy
     );
-    assert!(stats.alacrity >= 2054, "alacrity {}", stats.alacrity);
-    // Independent count enumeration: five legal intrinsic sources of 640,
+    assert!(stats.alacrity >= 2182, "alacrity {}", stats.alacrity);
+    // Independent count enumeration: five legal intrinsic sources of 918,
     // thirteen legal accuracy augment hosts of 108, optional 264 from a stim.
     let minimum = (0..=5)
         .flat_map(|pieces| {
             (0..=13)
-                .flat_map(move |augments| [0, 264].map(|stim| pieces * 640 + augments * 108 + stim))
+                .flat_map(move |augments| [0, 264].map(|stim| pieces * 918 + augments * 108 + stim))
         })
-        .filter(|accuracy| *accuracy >= 2694)
+        .filter(|accuracy| *accuracy >= 2862)
         .min()
         .unwrap();
-    assert_eq!(minimum, 2724);
+    assert_eq!(minimum, 2862);
     assert_eq!(stats.buffed_accuracy, minimum);
-    assert!(character.buffs.stim_accuracy);
-    assert_eq!(stats.buffed_accuracy - stats.accuracy, 264);
+    assert!(character.buffs.stim_mastery);
+    assert_eq!(stats.buffed_accuracy - stats.accuracy, 0);
     assert_damage_sources(&catalog, &character);
 }
 
@@ -66,10 +71,13 @@ fn accuracy_in_boots_can_meet_a_higher_target_without_augments() {
     request.guild = Some(GuildBonus::Alacrity);
     request.accuracy_goal = Some(AccuracyGoal::Rating(3100));
     let gear = assemble(&catalog, &request).unwrap();
-    assert_eq!(gear.stats(&catalog).buffed_accuracy, 3200);
-    assert!(gear.stats(&catalog).alacrity >= 560);
+    assert_eq!(gear.stats(&catalog).buffed_accuracy, 3672);
+    assert!(gear.stats(&catalog).alacrity >= 595);
     let boots = gear.equipment[4].unwrap();
-    assert_eq!(catalog.items[boots.item].stats.accuracy, 640);
+    assert!(
+        catalog.items[boots.item].stats.accuracy == 0
+            || catalog.items[boots.item].stats.accuracy == 918
+    );
     assert_damage_sources(&catalog, &gear);
 }
 
@@ -83,8 +91,8 @@ fn complete_slot_lists_keep_both_dps_minimums_for_explicit_low_targets() {
         request.accuracy_goal = Some(goal);
         let gear = assemble(&catalog, &request).unwrap();
         let stats = gear.stats(&catalog);
-        assert!(stats.buffed_accuracy >= 2694 && stats.accuracy_white_percent >= 110.0);
-        assert!(stats.alacrity >= 2054);
+        assert!(stats.buffed_accuracy >= 2862 && stats.accuracy_white_percent >= 110.0);
+        assert!(stats.alacrity >= 2182);
     }
 }
 
@@ -96,14 +104,14 @@ fn explicit_versatile_stim_reaches_the_closest_unstimulated_accuracy_floor() {
     let character = assemble(&catalog, &request).unwrap();
     let stats = character.stats(&catalog);
     let minimum = (0..=5)
-        .flat_map(|pieces| (0..=13).map(move |augments| pieces * 640 + augments * 108))
-        .filter(|accuracy| *accuracy >= 2694)
+        .flat_map(|pieces| (0..=13).map(move |augments| pieces * 918 + augments * 108))
+        .filter(|accuracy| *accuracy >= 2862)
         .min()
         .unwrap();
-    assert_eq!(minimum, 2776);
+    assert_eq!(minimum, 2862);
     assert_eq!(stats.buffed_accuracy, minimum);
     assert_eq!(stats.buffed_accuracy, stats.accuracy);
-    assert!(stats.alacrity >= 2054);
+    assert!(stats.alacrity >= 2182);
     assert_damage_sources(&catalog, &character);
 }
 
@@ -169,15 +177,15 @@ fn every_real_profile_obeys_role_sources_and_augment_placement() {
         match profile.role {
             Role::Damage => {
                 assert!(
-                    stats.buffed_accuracy >= 2694,
+                    stats.buffed_accuracy >= 2862,
                     "{}: {}",
                     profile.name,
                     stats.buffed_accuracy
                 );
                 let floor = if profile.passive == Passive::Alacrity {
-                    1123
+                    1193
                 } else {
-                    2054
+                    2182
                 };
                 assert!(
                     stats.alacrity >= floor,
@@ -211,10 +219,10 @@ fn modular_helmet_and_real_equipment_swap_preserve_rating_floors() {
     let modular = assemble(&catalog, &request).unwrap();
     assert_eq!(modular.equipment[0].unwrap().item, shell);
     assert_damage_sources(&catalog, &modular);
-    assert!(modular.stats(&catalog).buffed_accuracy >= 2694);
-    assert!(modular.stats(&catalog).alacrity >= 2054);
+    assert!(modular.stats(&catalog).buffed_accuracy >= 2862);
+    assert!(modular.stats(&catalog).alacrity >= 2182);
 
-    let mut character = assemble(&catalog, &BuildRequest::for_discipline("Vengeance")).unwrap();
+    let mut character = modular.clone();
     let before = character.stats(&catalog).buffed_accuracy;
     let head = character.equipment[0].unwrap();
     let old_parts = character.modifications[&head.id].clone();
@@ -249,7 +257,7 @@ fn modular_helmet_and_real_equipment_swap_preserve_rating_floors() {
     character.unequip(&catalog, 0).unwrap();
     character.equip(&catalog, bag).unwrap();
     assert_eq!(character.stats(&catalog).buffed_accuracy, before);
-    assert!(character.stats(&catalog).alacrity >= 2054);
+    assert!(character.stats(&catalog).alacrity >= 2182);
     assert_damage_sources(&catalog, &character);
 }
 
@@ -257,13 +265,15 @@ fn modular_helmet_and_real_equipment_swap_preserve_rating_floors() {
 fn gcd_targets_and_real_builds_include_guild_and_discipline_alacrity() {
     let catalog = Catalog::load();
     for (discipline, guild, gcd, expected) in [
-        ("Vengeance", GuildBonus::Fortune, GcdTarget::Standard, 2054),
-        ("Vengeance", GuildBonus::None, GcdTarget::Standard, 2054),
-        ("Vengeance", GuildBonus::Alacrity, GcdTarget::Standard, 560),
-        ("Vengeance", GuildBonus::Alacrity, GcdTarget::Fast, 3209),
-        ("Arsenal", GuildBonus::Fortune, GcdTarget::Standard, 1123),
+        ("Vengeance", GuildBonus::Fortune, GcdTarget::Standard, 2182),
+        ("Vengeance", GuildBonus::None, GcdTarget::Standard, 2182),
+        ("Vengeance", GuildBonus::None, GcdTarget::Fast, 5770),
+        ("Arsenal", GuildBonus::None, GcdTarget::Fast, 4272),
+        ("Vengeance", GuildBonus::Alacrity, GcdTarget::Standard, 595),
+        ("Vengeance", GuildBonus::Alacrity, GcdTarget::Fast, 3409),
+        ("Arsenal", GuildBonus::Fortune, GcdTarget::Standard, 1193),
         ("Arsenal", GuildBonus::Alacrity, GcdTarget::Standard, 0),
-        ("Arsenal", GuildBonus::Alacrity, GcdTarget::Fast, 2134),
+        ("Arsenal", GuildBonus::Alacrity, GcdTarget::Fast, 2268),
     ] {
         let profile = resolve_discipline(discipline).unwrap();
         let mut request = BuildRequest::for_discipline(discipline);
@@ -273,7 +283,7 @@ fn gcd_targets_and_real_builds_include_guild_and_discipline_alacrity() {
         let character = assemble(&catalog, &request).unwrap();
         let stats = character.stats(&catalog);
         assert!(
-            stats.buffed_accuracy >= 2694,
+            stats.buffed_accuracy >= 2862,
             "{discipline} {guild:?} {gcd:?}: {}",
             stats.buffed_accuracy
         );
@@ -284,4 +294,94 @@ fn gcd_targets_and_real_builds_include_guild_and_discipline_alacrity() {
         );
         assert_damage_sources(&catalog, &character);
     }
+}
+#[test]
+fn all_discipline_reference_entries_match_the_character_rating_curve() {
+    for profile in profiles() {
+        let buffs = swtor_core::Buffs {
+            discipline_alacrity: profile.passive == Passive::Alacrity,
+            ..Default::default()
+        };
+        let expected_accuracy = if profile.role == Role::Damage {
+            swtor_core::Stats::accuracy_rating_floor(110.0, &buffs)
+        } else {
+            0
+        };
+        let expected_alacrity = if profile.role == Role::Tank {
+            0
+        } else {
+            swtor_core::Stats::alacrity_rating_floor(1.4, &buffs)
+        };
+        assert_eq!(
+            profile.stats_requirement.accuracy, expected_accuracy,
+            "{}", profile.name
+        );
+        assert_eq!(
+            profile.stats_requirement.alacrity, expected_alacrity,
+            "{}", profile.name
+        );
+    }
+}
+
+#[test]
+fn level_85_rating_boundaries_are_derived_without_display_rounding() {
+    assert_eq!(swtor_core::Stats::LEVEL, 85);
+    let profile = resolve_discipline("Vengeance").unwrap();
+    let passive = resolve_discipline("Arsenal").unwrap();
+    for (profile, guild, standard, fast) in [
+        (&profile, GuildBonus::None, 2182, 5770),
+        (&passive, GuildBonus::None, 1193, 4272),
+        (&profile, GuildBonus::Alacrity, 595, 3409),
+        (&passive, GuildBonus::Alacrity, 0, 2268),
+    ] {
+        let mut request = BuildRequest::for_discipline(&profile.name);
+        assert_eq!(request.alacrity_target(profile, guild).unwrap(), standard);
+        request.gcd = Some(GcdTarget::Fast);
+        assert_eq!(request.alacrity_target(profile, guild).unwrap(), fast);
+    }
+    let catalog = Catalog { items: vec![] };
+    let mut character = Character::default();
+    character.base.accuracy = 2861;
+    assert!(character.stats(&catalog).accuracy_white_percent < 110.0);
+    character.base.accuracy = 2862;
+    assert!(character.stats(&catalog).accuracy_white_percent >= 110.0);
+    character.buffs.companion_accuracy = false;
+    character.base.accuracy = 3253;
+    assert!(character.stats(&catalog).accuracy_white_percent < 110.0);
+    character.base.accuracy = 3254;
+    assert!(character.stats(&catalog).accuracy_white_percent >= 110.0);
+    character.buffs.discipline_accuracy = true;
+    character.base.accuracy = 0;
+    assert_eq!(character.stats(&catalog).accuracy_white_percent, 110.0);
+}
+#[test]
+fn invalid_or_unreachable_rating_helpers_terminate() {
+    let buffs = swtor_core::Buffs::default();
+    for target in [f64::NAN, f64::INFINITY, 131.0, 200.0] {
+        assert_eq!(
+            swtor_core::Stats::accuracy_rating_floor(target, &buffs),
+            i64::MAX
+        );
+    }
+    for gcd in [f64::NAN, 0.0, -1.0, f64::NEG_INFINITY] {
+        assert_eq!(
+            swtor_core::Stats::alacrity_rating_floor(gcd, &buffs),
+            i64::MAX
+        );
+    }
+}
+#[test]
+fn effective_accuracy_target_uses_supplied_buffs() {
+    let profile = resolve_discipline("Vengeance").unwrap();
+    let request = BuildRequest::for_discipline("Vengeance");
+    let mut buffs = swtor_core::Buffs::default();
+    assert_eq!(
+        request.accuracy_target_with_buffs(&profile, &buffs),
+        AccuracyGoal::Rating(2862)
+    );
+    buffs.companion_accuracy = false;
+    assert_eq!(
+        request.accuracy_target_with_buffs(&profile, &buffs),
+        AccuracyGoal::Rating(3254)
+    );
 }

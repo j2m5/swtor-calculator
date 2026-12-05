@@ -4,17 +4,23 @@ use std::path::PathBuf;
 
 pub struct Measurement {
     directory: PathBuf,
-    pub catalog_len: usize,
+    pub shop_ids: Vec<i32>,
 }
 
 impl Measurement {
     pub fn from_env() -> Option<Self> {
         std::env::var_os("SWTOR_MEASURE_DIR")
             .filter(|value| !value.is_empty())
-            .map(|directory| Self {
-                directory: directory.into(),
-                catalog_len: swtor_core::Catalog::load().items.len(),
-            })
+            .map(|directory| Self::new(directory.into()))
+    }
+
+    fn new(directory: PathBuf) -> Self {
+        let shop_ids = swtor_core::Catalog::load()
+            .filter(&[], &[], &[])
+            .into_iter()
+            .map(|id| id as i32)
+            .collect();
+        Self { directory, shop_ids }
     }
 
     pub fn command(&self) -> Result<Option<String>, String> {
@@ -86,7 +92,7 @@ impl Measurement {
             _ => return Err(format!("unknown acknowledgement phase: {phase}")),
         };
         if expected.is_some()
-            && (catalog_count != self.catalog_len || bag_slots != 108 || Some(occupied) != expected)
+            && (catalog_count != self.shop_ids.len() || bag_slots != 108 || Some(occupied) != expected)
         {
             return Err(format!("unexpected displayed model for {phase}: catalog={catalog_count}, bag={bag_slots}, occupied={occupied}"));
         }
@@ -112,10 +118,7 @@ mod tests {
             std::process::id()
         ));
         std::fs::create_dir(&directory).unwrap();
-        Measurement {
-            directory,
-            catalog_len: swtor_core::Catalog::load().items.len(),
-        }
+        Measurement::new(directory)
     }
 
     #[test]
@@ -133,7 +136,7 @@ mod tests {
     #[test]
     fn acknowledgement_requires_the_complete_expected_gui_model() {
         let measurement = fixture();
-        let count = measurement.catalog_len;
+        let count = measurement.shop_ids.len();
         assert!(measurement.acknowledge("purchase", count, 108, 0).is_err());
         assert!(measurement
             .acknowledge("purchase", count - 1, 108, 1)

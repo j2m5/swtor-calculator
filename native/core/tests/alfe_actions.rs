@@ -11,7 +11,7 @@ fn buy_two_install_one() {
     let parent = catalog
         .items
         .iter()
-        .position(|i| i.category == "helmet" && i.rating == 344)
+        .position(|i| i.category == "helmet" && i.rating == 380 && !i.is_archived())
         .unwrap();
     let mut current = Character::default();
     let bag = current.buy(&catalog, parent).unwrap();

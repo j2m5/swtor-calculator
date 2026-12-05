@@ -163,9 +163,9 @@ pub(super) fn finish(
     }
     if game_tools::gcd_question(conversation, russian).as_ref() == Some(text) {
         builtin_options = Some(if russian {
-            vec!["ГКД 1,3 с Zeal".into(), "1,4".into()]
+            vec!["ГКД 1,3".into(), "1,4".into()]
         } else {
-            vec!["GCD 1.3 with Zeal".into(), "1.4".into()]
+            vec!["GCD 1.3".into(), "1.4".into()]
         });
     }
     if existing.is_none() && builtin_options.is_none() && !game_tools::is_clarification(text) {

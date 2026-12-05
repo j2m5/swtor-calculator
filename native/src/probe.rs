@@ -178,7 +178,7 @@ fn execute(ui: &CalculatorWindow, measurement: &Measurement, command: &str) -> R
                 "ready",
                 &before.catalog,
                 &before.bag,
-                measurement.catalog_len,
+                &measurement.shop_ids,
             )?;
             // Same callback used by the shop TouchArea's ordinary right click.
             ui.invoke_buy(before.catalog[0]);
@@ -188,7 +188,7 @@ fn execute(ui: &CalculatorWindow, measurement: &Measurement, command: &str) -> R
                 "purchase",
                 &before.catalog,
                 &before.bag,
-                measurement.catalog_len,
+                &measurement.shop_ids,
             )?;
             for index in 1..108 {
                 ui.invoke_buy(before.catalog[index]);
@@ -200,7 +200,7 @@ fn execute(ui: &CalculatorWindow, measurement: &Measurement, command: &str) -> R
     // is dispatched by the shown window's event loop. Timestamp immediately after
     // rereading and verifying those models; this is not a frame-presentation probe.
     let after = snapshot(ui)?;
-    validate_benchmark(command, &after.catalog, &after.bag, measurement.catalog_len)?;
+    validate_benchmark(command, &after.catalog, &after.bag, &measurement.shop_ids)?;
     measurement.acknowledge(
         command,
         after.catalog.len(),
@@ -213,17 +213,11 @@ fn validate_benchmark(
     phase: &str,
     catalog: &[i32],
     bag: &[i32],
-    expected_items: usize,
+    expected_ids: &[i32],
 ) -> Result<(), String> {
-    if catalog.len() != expected_items
-        || bag.len() != 108
-        || catalog
-            .iter()
-            .enumerate()
-            .any(|(index, id)| *id != index as i32)
-    {
+    if catalog != expected_ids || catalog.len() < 108 || bag.len() != 108 {
         return Err(
-            "benchmark requires the complete original-order catalog and 108 inventory slots".into(),
+            "benchmark requires the complete shop in catalog order and 108 inventory slots".into(),
         );
     }
     let valid = match phase {
@@ -247,33 +241,48 @@ fn validate_benchmark(
 mod tests {
     use super::*;
 
+    fn active_shop() -> Vec<i32> {
+        swtor_core::Catalog::load().filter(&[], &[], &[])
+            .into_iter().map(|id| id as i32).collect()
+    }
+
+    #[test]
+    fn archived_catalog_ids_can_leave_gaps_between_shop_rows() {
+        let visible: Vec<i32> = (0..110).filter(|id| *id != 9).collect();
+        let bag = vec![-1; 108];
+        assert!(validate_benchmark("ready", &visible, &bag, &visible).is_ok());
+        let mut wrong = visible.clone();
+        wrong[9] = 9;
+        assert!(validate_benchmark("ready", &wrong, &bag, &visible).is_err());
+    }
+
     #[test]
     fn purchase_validation_checks_the_actual_displayed_original_item_id() {
-        let catalog: Vec<i32> = (0..swtor_core::Catalog::load().items.len() as i32).collect();
+        let catalog = active_shop();
         let mut bag = vec![-1; 108];
-        assert!(validate_benchmark("purchase", &catalog, &bag, catalog.len()).is_err());
-        bag[0] = 15;
-        assert!(validate_benchmark("purchase", &catalog, &bag, catalog.len()).is_err());
-        bag[0] = 0;
-        assert!(validate_benchmark("purchase", &catalog, &bag, catalog.len()).is_ok());
+        assert!(validate_benchmark("purchase", &catalog, &bag, &catalog).is_err());
+        bag[0] = catalog[1];
+        assert!(validate_benchmark("purchase", &catalog, &bag, &catalog).is_err());
+        bag[0] = catalog[0];
+        assert!(validate_benchmark("purchase", &catalog, &bag, &catalog).is_ok());
         assert!(validate_benchmark(
             "purchase",
             &catalog[..catalog.len() - 1],
             &bag,
-            catalog.len()
+            &catalog
         )
         .is_err());
     }
 
     #[test]
     fn full_bag_validation_requires_each_normal_purchase_to_reach_the_ui() {
-        let catalog: Vec<i32> = (0..swtor_core::Catalog::load().items.len() as i32).collect();
-        let mut bag: Vec<i32> = (0..108).collect();
-        assert!(validate_benchmark("fill", &catalog, &bag, catalog.len()).is_ok());
+        let catalog = active_shop();
+        let mut bag = catalog[..108].to_vec();
+        assert!(validate_benchmark("fill", &catalog, &bag, &catalog).is_ok());
         bag[107] = -1;
-        assert!(validate_benchmark("fill", &catalog, &bag, catalog.len()).is_err());
-        bag[107] = 0;
-        assert!(validate_benchmark("fill", &catalog, &bag, catalog.len()).is_err());
-        assert!(validate_benchmark("ready", &catalog, &[-1; 108], catalog.len()).is_ok());
+        assert!(validate_benchmark("fill", &catalog, &bag, &catalog).is_err());
+        bag[107] = catalog[0];
+        assert!(validate_benchmark("fill", &catalog, &bag, &catalog).is_err());
+        assert!(validate_benchmark("ready", &catalog, &[-1; 108], &catalog).is_ok());
     }
 }

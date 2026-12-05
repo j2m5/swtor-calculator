@@ -29,9 +29,9 @@ fn selected_options_and_shop_share_original_ids_after_multiple_selections() {
     let mut filters = Filters::default();
     filters.toggle("category", "chest");
     filters.toggle("category", "helmet");
-    filters.toggle("rating", "344");
+    filters.toggle("rating", "380");
     let visible = filters.visible(&catalog);
-    assert_eq!(visible.len(), 20);
+    assert_eq!(visible.len(), 24);
     assert!(visible.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(visible
         .iter()
@@ -45,11 +45,12 @@ fn selected_options_and_shop_share_original_ids_after_multiple_selections() {
         2
     );
     filters.toggle("category", "chest");
-    assert_eq!(filters.visible(&catalog).len(), 10);
-    assert_eq!(
-        Filters::default().visible(&catalog),
-        (0..catalog.items.len()).collect::<Vec<_>>()
-    );
+    assert_eq!(filters.visible(&catalog).len(), 12);
+    let active = Filters::default().visible(&catalog);
+    assert!(active.iter().all(|&id| !catalog.items[id].name.starts_with("Rakata ")));
+    assert!(active.iter().any(|&id| catalog.items[id].name == "Advanced Accuracy Augment 74"));
+    assert!(active.iter().any(|&id| catalog.items[id].name == "Crest of the Dread Master"));
+    assert_eq!(active.len(), 270);
 }
 
 #[test]
@@ -57,6 +58,7 @@ fn rating_filter_exposes_380_and_selects_only_the_new_shop_items() {
     let catalog = Catalog::load();
     let mut filters = Filters::default();
     filters.toggle("rating", "380");
+    assert!(filters.options("rating").iter().all(|row| row.value != "344"));
     assert!(filters.options("rating").iter().any(|row| row.value == "380" && row.selected));
     filters.toggle("category", "ear");
     let entries = filters.visible(&catalog);

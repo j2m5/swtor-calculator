@@ -111,7 +111,11 @@ fn kalikoran_earpiece_can_be_bought_equipped_and_saved_alongside_legacy_equipmen
         .find(|&index| catalog.items[index].name == "Kalikoran Adept Device")
         .expect("level-85 earpiece in the shop");
     let mut player = Character::default();
-    let old = player.buy(&catalog, 9).unwrap();
+    let mut saved = serde_json::to_value(&player).unwrap();
+    saved["inventory"][0] = serde_json::json!(OwnedItem { id: 1, item: 9 });
+    saved["next_id"] = serde_json::json!(2);
+    player = serde_json::from_value(saved).unwrap();
+    let old = 0;
     assert_eq!(player.equip(&catalog, old).unwrap(), 0);
     let baseline = player.stats(&catalog);
     let bag = player.buy(&catalog, ear).unwrap();
@@ -122,11 +126,19 @@ fn kalikoran_earpiece_can_be_bought_equipped_and_saved_alongside_legacy_equipmen
     assert_eq!(stats.mastery - baseline.mastery, 1829);
     assert_eq!(stats.endurance - baseline.endurance, 2295);
     let store = swtor_core::saves::BuildStore::open(":memory:").unwrap();
-    let key = store.save("Kalikoran and Rakata", &player, &catalog).unwrap();
+    let key = store
+        .save("Kalikoran and Rakata", &player, &catalog)
+        .unwrap();
     let loaded = store.load(&key, &catalog).unwrap();
     assert_eq!(loaded, player);
-    assert_eq!(catalog.items[loaded.equipment[0].unwrap().item].name, "Rakata Force Lord's Helmet");
-    assert_eq!(catalog.items[loaded.equipment[9].unwrap().item].name, "Kalikoran Adept Device");
+    assert_eq!(
+        catalog.items[loaded.equipment[0].unwrap().item].name,
+        "Rakata Force Lord's Helmet"
+    );
+    assert_eq!(
+        catalog.items[loaded.equipment[9].unwrap().item].name,
+        "Kalikoran Adept Device"
+    );
 }
 
 #[test]
@@ -141,20 +153,43 @@ fn each_kalikoran_set_offers_the_legal_stat_choices_for_all_nine_slots() {
     ] {
         let prefix = format!("Kalikoran {family}'s ");
         for &slot in &EQUIPMENT_SLOTS[..9] {
-            let rows: Vec<_> = catalog.items.iter().filter(|item| {
-                item.rating == 380 && item.category == slot && item.name.starts_with(&prefix)
-            }).collect();
-            let options = if matches!(slot, "wrist" | "waist") { &[][..] } else { expected };
+            let rows: Vec<_> = catalog
+                .items
+                .iter()
+                .filter(|item| {
+                    item.rating == 380 && item.category == slot && item.name.starts_with(&prefix)
+                })
+                .collect();
+            let options = if matches!(slot, "wrist" | "waist") {
+                &[][..]
+            } else {
+                expected
+            };
             assert_eq!(rows.len(), options.len().max(1), "{family} {slot}");
             let mut stats = Vec::new();
             for item in rows {
-                assert!(item.components.iter().any(|c| c == "augment"), "{}", item.name);
+                assert!(
+                    item.components.iter().any(|c| c == "augment"),
+                    "{}",
+                    item.name
+                );
                 let raw = item.stats;
                 let found: Vec<_> = [
-                    ("Absorb", raw.absorb), ("Accuracy", raw.accuracy), ("Alacrity", raw.alacrity),
-                    ("Critical", raw.critical), ("Shield", raw.shield),
-                ].into_iter().filter(|(_, rating)| *rating > 0).collect();
-                assert_eq!(found.len(), usize::from(!options.is_empty()), "{}", item.name);
+                    ("Absorb", raw.absorb),
+                    ("Accuracy", raw.accuracy),
+                    ("Alacrity", raw.alacrity),
+                    ("Critical", raw.critical),
+                    ("Shield", raw.shield),
+                ]
+                .into_iter()
+                .filter(|(_, rating)| *rating > 0)
+                .collect();
+                assert_eq!(
+                    found.len(),
+                    usize::from(!options.is_empty()),
+                    "{}",
+                    item.name
+                );
                 if let Some((stat, rating)) = found.first() {
                     assert_eq!(*rating, i64::from(item.secondarystat), "{}", item.name);
                     stats.push(*stat);
@@ -228,16 +263,16 @@ fn find(c: &Catalog, name: &str) -> usize {
 }
 
 #[test]
-fn filtered_purchase_uses_source_identity_and_reset_restores_all_items() {
+fn filtered_purchase_uses_source_identity_and_reset_restores_active_items() {
     let c = Catalog::load();
-    let indices = c.filter(&["helmet"], &[344], &["artifact"]);
+    let indices = c.filter(&["helmet"], &[380], &["artifact"]);
     assert!(!indices.is_empty());
     assert!(indices.windows(2).all(|w| w[0] < w[1]));
-    assert_eq!(c.items[indices[0]].name, "Rakata Force Lord's Helmet");
+    assert_eq!(c.items[indices[0]].name, "Kalikoran Decimator's Headgear");
     let mut p = Character::default();
     p.buy(&c, indices[0]).unwrap();
     assert_eq!(p.inventory[0].unwrap().item, indices[0]);
-    assert_eq!(c.filter(&[], &[], &[]).len(), c.items.len());
+    assert_eq!(c.filter(&[], &[], &[]).len(), c.items.len() - 106);
     assert!(c.filter(&["missing"], &[], &[]).is_empty());
 }
 
@@ -245,13 +280,10 @@ fn filtered_purchase_uses_source_identity_and_reset_restores_all_items() {
 fn multiple_selected_categories_ratings_and_qualities_preserve_legacy_order() {
     let c = Catalog::load();
     let filtered = c.filter(&["chest", "helmet"], &[344], &["artifact"]);
-    assert_eq!(
-        filtered,
-        vec![9, 10, 18, 19, 27, 28, 36, 37, 45, 46, 54, 55, 63, 64, 72, 73, 81, 82, 90, 91]
-    );
+    assert!(filtered.is_empty());
     // OR within each dimension, AND between dimensions, and no duplicates.
     let filtered = c.filter(&["helmet", "helmet"], &[0, 344], &["artifact", "legendary"]);
-    assert_eq!(filtered.len(), 12);
+    assert_eq!(filtered.len(), 2);
     assert_eq!(c.items[filtered[0]].name, "Intelligence Agent's Helmet");
     assert!(filtered.windows(2).all(|w| w[0] < w[1]));
 }
@@ -261,8 +293,14 @@ fn rakata_moves_equips_and_returns_original_stats_once() {
     let c = Catalog::load();
     let mut p = Character::default();
     let before = p.stats(&c);
-    p.buy(&c, find(&c, "Rakata Force Lord's Helmet")).unwrap();
-    assert_eq!(p.balance, 2_499_999_979);
+    let mut saved = serde_json::to_value(&p).unwrap();
+    saved["inventory"][0] = serde_json::json!(OwnedItem {
+        id: 1,
+        item: find(&c, "Rakata Force Lord's Helmet")
+    });
+    saved["next_id"] = serde_json::json!(2);
+    p = serde_json::from_value(saved).unwrap();
+    assert_eq!(p.balance, 2_500_000_000);
     p.move_item(0, 107).unwrap();
     assert!(p.inventory[0].is_none());
     assert_eq!(p.equip(&c, 107), Ok(0));
@@ -323,7 +361,11 @@ fn two_implants_and_relics_use_independent_slots_and_third_is_rejected() {
     let c = Catalog::load();
     for (category, first) in [("implant", 10), ("relic", 12)] {
         let mut p = Character::default();
-        let index = c.items.iter().position(|i| i.category == category).unwrap();
+        let index = c
+            .items
+            .iter()
+            .position(|i| i.category == category && !i.is_archived())
+            .unwrap();
         for _ in 0..3 {
             p.buy(&c, index).unwrap();
         }
@@ -336,9 +378,14 @@ fn two_implants_and_relics_use_independent_slots_and_third_is_rejected() {
 }
 
 #[test]
-fn all_catalog_items_purchase_and_every_wearable_recalculates_reversibly() {
+fn active_catalog_items_purchase_and_every_wearable_recalculates_reversibly() {
     let c = Catalog::load();
-    for (index, item) in c.items.iter().enumerate() {
+    for (index, item) in c
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| !item.is_archived())
+    {
         let mut p = Character::default();
         let baseline = p.stats(&c);
         p.buy(&c, index).unwrap();
@@ -462,7 +509,7 @@ fn endurance_stim_and_health_bonuses_match_original_rounding() {
         (s.buffed_endurance, s.health, s.buffed_defense),
         (1440, 125255, 109)
     );
-    assert_eq!(format!("{:.2}", s.defense_percent), "5.28");
+    assert_eq!(format!("{:.2}", s.defense_percent), "5.26");
     p.buffs.companion_health = true;
     assert_eq!(p.stats(&c).health, 126508);
 }
@@ -477,9 +524,9 @@ fn percentage_buffs_and_stims_change_their_intended_outputs() {
     assert_eq!(p.stats(&c).accuracy_white_percent, 110.0);
     p.buffs.stim_accuracy = true;
     let s = p.stats(&c);
-    assert_eq!(format!("{:.2}", s.accuracy_white_percent), "111.03");
+    assert_eq!(format!("{:.2}", s.accuracy_white_percent), "110.97");
     assert_eq!(s.buffed_critical, 109);
-    assert_eq!(format!("{:.2}", s.critical_multiplier_percent), "51.57");
+    assert_eq!(format!("{:.2}", s.critical_multiplier_percent), "51.54");
     let baseline = s.critical_chance_percent;
     p.buffs.class_critical = false;
     assert!((baseline - p.stats(&c).critical_chance_percent - 5.0).abs() < 1e-10);

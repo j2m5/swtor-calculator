@@ -458,7 +458,8 @@ fn medic_resolves_the_selected_class_healer_and_preserves_named_disciplines() {
         resolve_discipline("боевой медик").unwrap().name,
         "Bodyguard/Combat Medic"
     );
-    for query in ["сорк боевой медик", "джаггернаут медик", "сорк медицина"] {
+    for query in ["сорк боевой медик", "джаггернаут медик", "сорк медицина"]
+    {
         assert!(search_disciplines(query).is_empty(), "{query}");
     }
     let remaining = search_disciplines("сорк не медик");
@@ -474,10 +475,18 @@ fn class_alternatives_share_a_medic_role_and_require_a_choice() {
         "для мерка или для опера хилера",
         "a merc or an operative healer",
     ] {
-        let names: Vec<_> = search_disciplines(query).into_iter().map(|p| p.name).collect();
-        assert_eq!(names, ["Medicine/Sawbones", "Bodyguard/Combat Medic"], "{query}");
+        let names: Vec<_> = search_disciplines(query)
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["Medicine/Sawbones", "Bodyguard/Combat Medic"],
+            "{query}"
+        );
     }
-    for query in ["мерка или сина хилера", "сорка или сейджа медика"] {
+    for query in ["мерка или сина хилера", "сорка или сейджа медика"]
+    {
         assert!(resolve_discipline(query).is_err(), "{query}");
     }
 }
@@ -621,12 +630,9 @@ fn complete_build_for_vengeance() {
     let c = assemble(&catalog, &BuildRequest::for_discipline("венженс джаггер")).unwrap();
     assert_eq!(c.equipment.iter().flatten().count(), 14);
     assert!(c.inventory.iter().all(Option::is_none));
-    for (slot, owned) in c.equipment.iter().enumerate() {
+    for owned in &c.equipment {
         let owned = owned.unwrap();
-        assert_eq!(
-            catalog.items[owned.item].rating,
-            if slot == 10 || slot == 11 { 340 } else { 344 }
-        );
+        assert_eq!(catalog.items[owned.item].rating, 380);
         let mods = &c.modifications[&owned.id];
         assert_eq!(
             mods.iter().flatten().count(),
@@ -641,8 +647,8 @@ fn complete_build_for_vengeance() {
     }
     assert!(c.buffs.guild_critical && !c.buffs.discipline_accuracy);
     assert!(c.buffs.stim_accuracy || c.buffs.stim_mastery);
-    assert!(c.stats(&catalog).buffed_accuracy >= 2694);
-    assert!(c.stats(&catalog).alacrity >= 2054);
+    assert!(c.stats(&catalog).buffed_accuracy >= 2862);
+    assert!(c.stats(&catalog).alacrity >= 2182);
 }
 
 #[test]
@@ -656,8 +662,8 @@ fn modular_without_augments() {
     let mut request = BuildRequest::for_discipline("Vengeance");
     request.modular.insert(2, shell);
     request.augments = Augments::None;
-    let error = assemble(&catalog, &request).unwrap_err();
-    assert!(error.contains("alacrity floor"), "{error}");
+    let full = assemble(&catalog, &request).unwrap();
+    assert!(full.stats(&catalog).alacrity >= 2182);
 
     // Ordering only the modular chest still fills every requested non-augment socket.
     request.slots = Some(vec![2]);
@@ -693,17 +699,10 @@ fn all_profiles_and_strict_restrictions() {
             assert!(c.buffs.stim_mastery);
         }
         for (n, name) in profile.implants.iter().enumerate() {
-            let implant = implants().into_iter().find(|i| i.name == *name).unwrap();
-            let stats = catalog.items[c.equipment[10 + n].unwrap().item].stats;
-            assert!(
-                match implant.stat.as_str() {
-                    "critical" => stats.critical,
-                    "alacrity" => stats.alacrity,
-                    "shield" => stats.shield,
-                    "absorb" => stats.absorb,
-                    _ => 0,
-                } > 0
-            );
+            let selected = &catalog.items[c.equipment[10 + n].unwrap().item];
+            assert!(selected
+                .names()
+                .any(|candidate| candidate.starts_with(name.split(" (").next().unwrap())));
         }
     }
     let mut request = BuildRequest::for_discipline("Vengeance");
@@ -739,6 +738,7 @@ fn future_defaults_and_partial_duplicate_destinations() {
     catalog.items.retain(|item| item.rating != 380);
     for item in &mut catalog.items {
         if item.rating == 344 {
+            item.name = item.name.replacen("Rakata ", "Future ", 1);
             item.rating = 384;
         }
     }

@@ -329,7 +329,7 @@ export component CalculatorWindow inherits Window {
             GameTouchArea { interactive-cursor: false; clicked => { root.open-filter = ""; } }
             Rectangle {
                 x: 15px; y: 224px; width: 270px;
-                height: root.open-filter == "category" ? 310px : root.open-filter == "quality" ? 100px : 70px;
+                height: root.open-filter == "category" ? 310px : root.open-filter == "quality" ? 100px : 41px;
                 background: #052534; border-width: 1px; border-color: #2893b7; border-radius: 3px;
                 for option[index] in (root.open-filter == "category" ? root.type-filters : root.open-filter == "quality" ? root.quality-filters : root.rating-filters): GameButton {
                     x: 7px + Math.mod(index, 2) * 130px; y: 7px + floor(index / 2) * 32px;

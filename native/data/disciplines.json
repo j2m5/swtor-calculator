@@ -25,8 +25,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Pummeler",
@@ -45,8 +45,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Pummeler",
@@ -65,8 +65,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Pummeler",
@@ -85,8 +85,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 1123
+      "accuracy": 2862,
+      "alacrity": 1193
     },
     "keywords": [
       "Pummeler",
@@ -105,8 +105,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Pummeler",
@@ -126,7 +126,7 @@
     "statsRequirement": {
       "shield": 0,
       "accuracy": 0,
-      "alacrity": 2054
+      "alacrity": 2182
     },
     "keywords": [
       "Force Healer",
@@ -145,8 +145,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Force Lord",
@@ -165,8 +165,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Force Lord",
@@ -204,8 +204,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Force Lord",
@@ -224,8 +224,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Force Lord",
@@ -244,8 +244,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Targeter",
@@ -265,8 +265,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Targeter",
@@ -286,8 +286,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Targeter",
@@ -308,7 +308,7 @@
     "statsRequirement": {
       "shield": 0,
       "accuracy": 0,
-      "alacrity": 2054
+      "alacrity": 2182
     },
     "keywords": [
       "Mender",
@@ -327,8 +327,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Targeter",
@@ -348,8 +348,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Targeter",
@@ -370,7 +370,7 @@
     "statsRequirement": {
       "shield": 0,
       "accuracy": 0,
-      "alacrity": 2054
+      "alacrity": 2182
     },
     "keywords": [
       "Med Tech",
@@ -389,8 +389,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 1123
+      "accuracy": 2862,
+      "alacrity": 1193
     },
     "keywords": [
       "Boltblaster",
@@ -410,8 +410,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Boltblaster",
@@ -451,8 +451,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Boltblaster",
@@ -472,8 +472,8 @@
     "role": "dps",
     "statsRequirement": {
       "shield": 0,
-      "accuracy": 2694,
-      "alacrity": 2054
+      "accuracy": 2862,
+      "alacrity": 2182
     },
     "keywords": [
       "Boltblaster",

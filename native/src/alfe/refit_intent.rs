@@ -331,9 +331,9 @@ pub(super) fn parse(
                 "Какой ГКД и гильдбонус использовать?",
                 "Which GCD and guild bonus should I use?",
                 if russian {
-                    vec!["ГКД 1,4".into(), "ГКД 1,3 с Zeal".into()]
+                    vec!["ГКД 1,4".into(), "ГКД 1,3".into()]
                 } else {
-                    vec!["GCD 1.4".into(), "GCD 1.3 with Zeal".into()]
+                    vec!["GCD 1.4".into(), "GCD 1.3".into()]
                 },
             )
         }
@@ -413,7 +413,7 @@ pub(super) fn parse(
                 locked.extend([7, 8]);
             }
             let mut slot_clause = clause.to_owned();
-            let mut lock_names = super::catalog_names::full_names(clause, catalog);
+            let mut lock_names = super::catalog_names::full_names_for_character(clause, catalog, current);
             lock_names.sort_by_key(|name| std::cmp::Reverse(name.start));
             for name in lock_names {
                 let slots: Vec<_> = current

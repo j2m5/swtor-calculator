@@ -164,7 +164,10 @@ fn steps(
         }
         for rating in ratings {
             if !catalog.items.iter().any(|item| {
-                item.category == "augment" && item.rating == rating && role_item(item, profile.role)
+                !item.is_archived()
+                    && item.category == "augment"
+                    && item.rating == rating
+                    && role_item(item, profile.role)
             }) {
                 return Err(format!(
                     "augment: No compatible item at requested rating {rating}"
@@ -192,7 +195,8 @@ fn steps(
         let mut candidates;
         if let Some(index) = request.modular.get(&slot) {
             let item = catalog.items.get(*index).ok_or("Unknown shell")?;
-            if item.category != category
+            if item.is_archived()
+                || item.category != category
                 || !item.components.iter().any(|c| c != "augment")
                 || !slot_item(item, slot, profile.role)
                 || !kalikoran_compatible(item, slot, profile)
@@ -205,7 +209,9 @@ fn steps(
                 .items
                 .iter()
                 .enumerate()
-                .filter(|(_, item)| item.category == category && item.rating > 0)
+                .filter(|(_, item)| {
+                    !item.is_archived() && item.category == category && item.rating > 0
+                })
                 .filter(|(_, item)| slot_item(item, slot, profile.role))
                 .filter(|(_, item)| kalikoran_compatible(item, slot, profile))
                 .filter(|(_, item)| {
@@ -273,7 +279,8 @@ fn steps(
                 .iter()
                 .enumerate()
                 .filter(|(_, item)| {
-                    item.category == *component
+                    !item.is_archived()
+                        && item.category == *component
                         && role_item(item, profile.role)
                         && (split_socket || slot_item(item, slot, profile.role))
                 })
@@ -288,7 +295,7 @@ fn steps(
                         catalog
                             .items
                             .iter()
-                            .filter(|item| item.category == "augment")
+                            .filter(|item| !item.is_archived() && item.category == "augment")
                             .map(|item| item.rating)
                             .min()
                             .ok_or("No augments in catalog")?,

@@ -193,7 +193,14 @@ mod tests {
             .position(|i| i.category == "augment" && i.stats.accuracy == 108)
             .unwrap();
         let mut c = Character::default();
-        c.buy(&catalog, parent).unwrap();
+        // Historical ownership is restored directly; archived shells cannot be purchased.
+        let mut saved = serde_json::to_value(&c).unwrap();
+        saved["inventory"][0] = serde_json::json!(OwnedItem {
+            id: 1,
+            item: parent
+        });
+        saved["next_id"] = serde_json::json!(2);
+        c = serde_json::from_value(saved).unwrap();
         c.buy(&catalog, augment).unwrap();
         let p = c.inventory[0].unwrap();
         let m = c.inventory[1].unwrap();

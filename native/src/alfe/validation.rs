@@ -124,6 +124,7 @@ impl OrderValidation {
                 continue;
             };
             let entry = catalog.items.get(*item).ok_or("Unknown catalog item")?;
+            if entry.is_archived() { return Err("Requested equipment is archived and unavailable; active gear uses rating 380".into()); }
             let mut left = *quantity;
             for allowance in &mut allowances {
                 if allowance.item.is_some_and(|i| i != *item)
@@ -641,6 +642,11 @@ fn purchase_clauses(
             continue;
         }
         let words = tokens(clause);
+        if category(clause) != Some("augment")
+            && words.iter().any(|w| matches!(*w, "rakata" | "раката"))
+        {
+            return Err("Requested equipment is archived and unavailable; active gear uses rating 380".into());
+        }
         let names = catalog_names::full_names(clause, catalog);
         // A full title permits an omitted count, but an undecodable explicit
         // count must not silently become one. Inspect the literal prefix so a
@@ -771,7 +777,7 @@ fn purchase_clauses(
                 .iter()
                 .enumerate()
                 .filter(|(_, entry)| {
-                    category.is_none_or(|c| entry.category == c)
+                    !entry.is_archived() && category.is_none_or(|c| entry.category == c)
                         && rating.is_none_or(|r| entry.rating == r)
                         && stat.is_none_or(|s| match s {
                             "critical" => entry.stats.critical > 0,

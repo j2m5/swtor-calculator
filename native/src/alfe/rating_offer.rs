@@ -18,6 +18,42 @@ pub(super) fn proposed(catalog: &Catalog, request: &BuildRequest, russian: bool)
     if !request.modular.is_empty() {
         return None;
     }
+    let active_rating = build_defaults().target_rating;
+    if target < active_rating
+        && catalog
+            .items
+            .iter()
+            .any(|item| item.rating == target && item.is_archived())
+    {
+        let mut active = request.clone();
+        active.rating = Some(active_rating);
+        let character = assemble(catalog, &active).ok()?;
+        let counts = super::installed_augment_counts(catalog, &character)
+            .iter()
+            .map(|(rating, count)| format!("{rating} × {count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let discipline = &request.discipline;
+        let question = if russian {
+            let augments = if counts.is_empty() {
+                "без аугментов".into()
+            } else {
+                format!("с аугментами ({counts})")
+            };
+            format!("Экипировка рейтинга {target} недоступна. Могу собрать {discipline} в экипировке рейтинга {active_rating} {augments}. Собрать так?")
+        } else {
+            let augments = if counts.is_empty() {
+                "without augments".into()
+            } else {
+                format!("with augments ({counts})")
+            };
+            format!("Equipment rating {target} is unavailable. I can equip {discipline} in rating {active_rating} gear {augments}. Use this build?")
+        };
+        return Some(Offer {
+            question,
+            character,
+        });
+    }
     // Only an unavailable equipment tier qualifies. Invalid requests, unsupported
     // augments, socket errors and affordability failures retain their own errors.
     let error = assemble(catalog, request).err()?;
@@ -217,10 +253,7 @@ mod tests {
         selected.slots = Some(vec![0, 10, 11]);
         selected.augments =
             serde_json::from_value(serde_json::json!({"split": [286, 300]})).unwrap();
-        for (russian, expected) in [
-            (false, "with mixed augments 286 × 1, 300 × 2"),
-            (true, "со смешанными аугментами 286 × 1, 300 × 2"),
-        ] {
+        for (russian, expected) in [(false, "286 × 1, 300 × 2"), (true, "286 × 1, 300 × 2")] {
             let offer = proposed(&catalog, &selected, russian).expect("mixed preview");
             assert!(offer.question.contains(expected), "{}", offer.question);
             assert_eq!(offer.character.equipment.iter().flatten().count(), 3);
@@ -228,25 +261,22 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_implants_are_described_from_the_actual_preview() {
+    fn retired_rating_offer_describes_actual_equipment_and_augments() {
         let catalog = Catalog::load();
         let offer =
-            proposed(&catalog, &request(344), false).expect("available mixed-rating preview");
+            proposed(&catalog, &request(344), false).expect("active equipment preview");
         assert!(offer.question.contains("Arsenal"));
         assert!(offer.question.contains("344"));
         assert!(offer.question.contains("300"));
         assert!(
-            offer.question.contains("2 implants at 340"),
+            offer.question.contains("rating 380 gear"),
             "{}",
             offer.question
         );
-        assert!(offer.question.contains("other 12 pieces have rating 344"));
-        for (slot, owned) in offer.character.equipment.iter().enumerate() {
+        assert!(offer.question.contains("unavailable"));
+        for owned in offer.character.equipment.iter() {
             let item = &catalog.items[owned.unwrap().item];
-            assert_eq!(
-                item.rating,
-                if slot == 10 || slot == 11 { 340 } else { 344 }
-            );
+            assert_eq!(item.rating, 380);
             for modification in offer
                 .character
                 .modifications
@@ -286,7 +316,7 @@ mod tests {
         selected.slots = Some(vec![10]);
         let offer = proposed(&catalog, &selected, true).expect("one implant preview");
         assert_eq!(offer.character.equipment.iter().flatten().count(), 1);
-        assert!(offer.question.contains("1 имплант"), "{}", offer.question);
+        assert!(offer.question.contains("380"), "{}", offer.question);
         selected.augments = Augments::Rating(999);
         assert!(proposed(&catalog, &selected, false).is_none());
     }
@@ -294,7 +324,7 @@ mod tests {
     #[test]
     fn exact_builds_invalid_requests_and_modular_requests_have_no_offer() {
         let catalog = Catalog::load();
-        let mut selected = request(344);
+        let mut selected = request(380);
         selected.slots = Some(vec![0]);
         assert!(proposed(&catalog, &selected, false).is_none());
         selected.slots = Some(vec![99]);
@@ -307,12 +337,12 @@ mod tests {
     #[test]
     fn weapons_at_the_requested_rating_can_offer_their_real_crystal_tier() {
         let catalog = Catalog::load();
-        let mut weapons = request(344);
+        let mut weapons = request(384);
         weapons.slots = Some(vec![7, 8]);
         let offer = proposed(&catalog, &weapons, true).expect("only the crystal tier differs");
         assert_eq!(offer.character.equipment.iter().flatten().count(), 2);
         assert!(
-            offer.question.contains("344")
+            offer.question.contains("384")
                 && offer.question.contains("136")
                 && !offer.question.contains("имплант"),
             "{}",

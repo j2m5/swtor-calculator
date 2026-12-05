@@ -1,5 +1,5 @@
-mod catalog;
 pub mod alfe;
+mod catalog;
 mod modifications;
 pub mod saves;
 mod stats;
@@ -122,6 +122,9 @@ impl Character {
     }
     pub fn buy(&mut self, catalog: &Catalog, item: usize) -> Result<usize, ActionError> {
         let entry = catalog.items.get(item).ok_or(ActionError::InvalidItem)?;
+        if entry.is_archived() {
+            return Err(ActionError::InvalidItem);
+        }
         let slot = self.free_inventory_slot()?;
         if self.balance < entry.price {
             return Err(ActionError::InsufficientFunds);

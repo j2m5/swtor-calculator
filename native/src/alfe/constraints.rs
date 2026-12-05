@@ -9,11 +9,7 @@ pub(crate) struct Constraints {
 }
 
 pub(crate) fn parse(text: &str) -> Result<Constraints, String> {
-    let result = parse_partial(text)?;
-    if result.gcd == Some(GcdTarget::Fast) && result.guild != Some(GuildBonus::Alacrity) {
-        return Err("GCD 1.3 requires Zeal (the alacrity guild bonus); clarify the guild bonus or choose GCD 1.4".into());
-    }
-    Ok(result)
+    parse_partial(text)
 }
 
 /// A follow-up can inherit Zeal from the previous order. Validate the pair after merging.
@@ -243,6 +239,15 @@ fn gcd_value(token: &str) -> Option<GcdTarget> {
 /// A short answer to our GCD question may replace only the requested GCD.
 /// All equipment and guild constraints remain user supplied.
 pub(crate) fn gcd_reply(original: &str, reply: &str) -> Option<String> {
+    let tokens = tokenize(reply);
+    if let [value, rest @ ..] = tokens.as_slice() {
+        if gcd_value(value).is_some() && !rest.is_empty() {
+            let bonus = parse(&rest.join(" ")).ok()?;
+            if bonus.guild.is_some() && bonus.residual.trim().is_empty() {
+                return gcd_reply(original, &format!("GCD {reply}"));
+            }
+        }
+    }
     if let Ok(choice) = parse(reply) {
         if let Some(gcd) = choice.gcd.filter(|_| choice.residual.trim().is_empty()) {
             // A complete visible answer can replace an invalid GCD as well as
@@ -459,7 +464,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn excluded_zeal_cannot_authorize_the_fast_gcd() {
+    fn explicit_fast_gcd_supports_excluded_zeal() {
         for request in [
             "Build Vengeance with GCD 1.3 without Zeal",
             "Build Vengeance with GCD 1.3 no Zeal",
@@ -468,14 +473,14 @@ mod tests {
             "Build Vengeance with GCD 1.3 without the Zeal guild buff",
             "Build Vengeance with GCD 1.3 without +5% guild alacrity",
         ] {
-            assert!(parse(request).is_err(), "{request}");
+            assert_eq!(parse(request).unwrap().gcd, Some(GcdTarget::Fast), "{request}");
         }
     }
 
     #[test]
     fn choosing_standard_after_excluding_zeal_keeps_the_build() {
         let original = "build vengeance without zeal with gcd 1.3";
-        assert!(parse(original).is_err());
+        assert!(parse(original).is_ok());
         let revised = gcd_reply(original, "then 1.4").unwrap();
         let constraints = parse(&revised).unwrap();
         assert_eq!(constraints.gcd, Some(GcdTarget::Standard));

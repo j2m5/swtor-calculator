@@ -22,6 +22,11 @@ pub struct Item {
 }
 
 impl Item {
+    /// Retired purchase family; keep raw rows and indexes for existing builds.
+    pub fn is_archived(&self) -> bool {
+        self.name.starts_with("Rakata ")
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.name.as_str()).chain(self.aliases.iter().map(String::as_str))
     }
@@ -46,7 +51,8 @@ impl Catalog {
             .iter()
             .enumerate()
             .filter(|(_, item)| {
-                (categories.is_empty() || categories.contains(&item.category.as_str()))
+                !item.is_archived()
+                    && (categories.is_empty() || categories.contains(&item.category.as_str()))
                     && (ratings.is_empty() || ratings.contains(&item.rating))
                     && (qualities.is_empty() || qualities.contains(&item.quality.as_str()))
             })

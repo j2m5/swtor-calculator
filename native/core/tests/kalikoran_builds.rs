@@ -229,7 +229,7 @@ fn strict_weapon_rating_keeps_auxiliary_crystal_at_its_own_tier() {
 
 #[test]
 fn legacy_strict_weapon_rating_still_reports_the_crystal_exception() {
-    let mut weapon = item("Rakata Pummeler Mainhand", "mainhand");
+    let mut weapon = item("Active Pummeler Mainhand", "mainhand");
     weapon.rating = 344;
     weapon.components = vec!["crystal".into()];
     let mut crystal = item("Advanced Eviscerating Crystal", "crystal");
@@ -256,11 +256,11 @@ fn refit_repairs_wrong_family_even_when_stat_targets_are_met() {
     let bag = character.buy(&catalog, 0).unwrap();
     character.equip(&catalog, bag).unwrap();
     let mut request = partial("Vengeance", vec![2]);
-    request.accuracy_goal = Some(AccuracyGoal::Rating(2694));
+    request.accuracy_goal = Some(AccuracyGoal::Rating(2862));
     request.guild = Some(GuildBonus::Alacrity);
     // Targets are supplied by the existing character; the only necessary action is a family replacement.
-    character.base.accuracy = 2694;
-    character.base.alacrity = 2054;
+    character.base.accuracy = 2862;
+    character.base.alacrity = 2182;
     let result = refit(
         &catalog,
         &character,
@@ -336,4 +336,27 @@ fn explicit_kalikoran_shell_cannot_override_the_discipline_family() {
     )
     .unwrap_err()
     .contains("shell is incompatible"));
+}
+#[test]
+fn archived_items_are_never_new_solver_choices() {
+    let mut retired = item("Rakata Adept Device", "ear");
+    retired.rating = 344;
+    retired.stats.critical = 100;
+    let mut active = retired.clone();
+    active.name = "Active Adept Device".into();
+    active.rating = 340;
+    let catalog = Catalog {
+        items: vec![retired, active],
+    };
+    let request = partial("Vengeance", vec![9]);
+    let mut request = request;
+    request.rating = Some(344);
+    assert!(assemble(&catalog, &request).is_err());
+    request.rating = None;
+    assert_eq!(
+        assemble(&catalog, &request).unwrap().equipment[9]
+            .unwrap()
+            .item,
+        1
+    );
 }

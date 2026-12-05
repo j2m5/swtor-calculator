@@ -49,7 +49,7 @@ fn no_op_keeps_real_identity_inventory_and_balance() {
 #[test]
 fn reuses_real_bag_copy_and_retains_displaced_item() {
     let catalog = Catalog {
-        items: vec![item("chest", 0, 2054, 20), item("chest", 2694, 2054, 100)],
+        items: vec![item("chest", 0, 2182, 20), item("chest", 2862, 2182, 100)],
     };
     let mut c = Character::default();
     let first = c.buy(&catalog, 0).unwrap();
@@ -70,7 +70,7 @@ fn reuses_real_bag_copy_and_retains_displaced_item() {
 #[test]
 fn locks_return_actual_shortfall_and_cancel_is_error() {
     let catalog = Catalog {
-        items: vec![item("chest", 0, 2054, 20), item("chest", 2694, 2054, 100)],
+        items: vec![item("chest", 0, 2182, 20), item("chest", 2862, 2182, 100)],
     };
     let mut c = Character::default();
     let bag = c.buy(&catalog, 0).unwrap();
@@ -86,7 +86,7 @@ fn locks_return_actual_shortfall_and_cancel_is_error() {
     .unwrap();
     assert!(!first.reached);
     assert_eq!(first.character.equipment, c.equipment);
-    assert_eq!(first.accuracy_shortfall, 2694.0);
+    assert_eq!(first.accuracy_shortfall, 2862.0);
     assert_eq!(
         first,
         refit(
@@ -108,7 +108,7 @@ fn locks_return_actual_shortfall_and_cancel_is_error() {
 
 #[test]
 fn cheapest_and_fewest_touched_slots_are_distinct_objectives() {
-    let mut chest = item("chest", 0, 2054, 20);
+    let mut chest = item("chest", 0, 2182, 20);
     chest.components = vec!["augment".into()];
     let mut ear = item("ear", 0, 0, 20);
     ear.components = vec!["augment".into()];
@@ -116,8 +116,8 @@ fn cheapest_and_fewest_touched_slots_are_distinct_objectives() {
         items: vec![
             chest,
             ear,
-            item("chest", 2694, 2054, 10),
-            item("augment", 1347, 0, 1),
+            item("chest", 2862, 2182, 10),
+            item("augment", 1431, 0, 1),
         ],
     };
     let mut c = Character::default();
@@ -144,10 +144,10 @@ fn cheapest_and_fewest_touched_slots_are_distinct_objectives() {
 fn rearranges_real_augment_and_never_uses_a_locked_donor() {
     let mut helmet = item("helmet", 0, 0, 1);
     helmet.components = vec!["augment".into()];
-    let mut chest = item("chest", 0, 2054, 1);
+    let mut chest = item("chest", 0, 2182, 1);
     chest.components = vec!["augment".into()];
     let catalog = Catalog {
-        items: vec![helmet, chest, item("augment", 2694, 0, 1)],
+        items: vec![helmet, chest, item("augment", 2862, 0, 1)],
     };
     let mut c = Character::default();
     for i in [0, 1] {
@@ -251,7 +251,7 @@ fn real_deficit_refit_preserves_locked_mask_implants_and_all_owned_ids() {
         .unwrap();
     let bag = c.extract_modification(&catalog, parent, socket).unwrap();
     let module = c.inventory[bag].unwrap();
-    assert!(c.stats(&catalog).buffed_accuracy < 2694);
+    assert!(c.stats(&catalog).buffed_accuracy < 2862);
     let before = c.clone();
     let result = refit(
         &catalog,
@@ -330,7 +330,7 @@ fn real_single_owned_augment_repair_stops_at_proven_zero_cost_optimum() {
 
 #[test]
 fn explicit_ratings_apply_to_existing_owned_copies_and_locks() {
-    let mut old = item("chest", 2694, 2054, 1);
+    let mut old = item("chest", 2862, 2182, 1);
     old.rating = 340;
     old.components = vec!["augment".into()];
     let mut augment = item("augment", 0, 0, 1);
@@ -366,7 +366,7 @@ fn explicit_ratings_apply_to_existing_owned_copies_and_locks() {
 #[test]
 fn insufficient_budget_is_a_nonfulfilled_result_and_bad_input_is_an_error() {
     let catalog = Catalog {
-        items: vec![item("chest", 0, 2054, 20), item("chest", 2694, 2054, 100)],
+        items: vec![item("chest", 0, 2182, 20), item("chest", 2862, 2182, 100)],
     };
     let mut c = Character::default();
     let b = c.buy(&catalog, 0).unwrap();
@@ -403,7 +403,7 @@ fn insufficient_budget_is_a_nonfulfilled_result_and_bad_input_is_an_error() {
 #[test]
 fn current_guild_and_stim_are_preserved_and_explicit_gcd_uses_real_passives() {
     let catalog = Catalog {
-        items: vec![item("chest", 2430, 560, 1)],
+        items: vec![item("chest", 2598, 595, 1)],
     };
     let mut c = Character::default();
     let b = c.buy(&catalog, 0).unwrap();
@@ -426,15 +426,15 @@ fn current_guild_and_stim_are_preserved_and_explicit_gcd_uses_real_passives() {
     )
     .unwrap();
     assert!(!result.reached);
-    assert_eq!(result.alacrity_shortfall, 3209 - 560);
+    assert_eq!(result.alacrity_shortfall, 3409 - 595);
 }
 
 #[test]
 fn full_inventory_reports_actual_capacity_rejections_separately() {
     let catalog = Catalog {
         items: vec![
-            item("chest", 0, 2054, 20),
-            item("chest", 2694, 2054, 100),
+            item("chest", 0, 2182, 20),
+            item("chest", 2862, 2182, 100),
             item("unused", 0, 0, 0),
         ],
     };
@@ -455,10 +455,10 @@ fn full_inventory_reports_actual_capacity_rejections_separately() {
 
 #[test]
 fn bag_copy_of_same_shell_can_have_better_actual_socketed_stats() {
-    let mut shell = item("chest", 0, 2054, 1);
+    let mut shell = item("chest", 0, 2182, 1);
     shell.components = vec!["augment".into()];
     let catalog = Catalog {
-        items: vec![shell, item("augment", 2694, 0, 1)],
+        items: vec![shell, item("augment", 2862, 0, 1)],
     };
     let mut c = Character::default();
     let b = c.buy(&catalog, 0).unwrap();
@@ -479,4 +479,60 @@ fn bag_copy_of_same_shell_can_have_better_actual_socketed_stats() {
         .values()
         .flatten()
         .any(|m| *m == Some(module)));
+}
+#[test]
+fn refit_uses_the_actual_companion_accuracy_bonus() {
+    let catalog = Catalog {
+        items: vec![item("chest", 3253, 2182, 1), item("chest", 3254, 2182, 1)],
+    };
+    let mut c = Character::default();
+    c.buffs.companion_accuracy = false;
+    let bag = c.buy(&catalog, 0).unwrap();
+    c.equip(&catalog, bag).unwrap();
+    let mut r = request();
+    r.stim = Some(Stim::Versatile);
+    let result = refit(&catalog, &c, &r, &[], false, &AtomicBool::new(false)).unwrap();
+    assert!(result.reached);
+    assert_eq!(result.stats.buffed_accuracy, 3254);
+    assert!(result.stats.accuracy_white_percent >= 110.0);
+}
+
+#[test]
+fn archived_owned_piece_may_stay_locked_but_is_never_reacquired() {
+    let mut catalog = Catalog {
+        items: vec![item("chest", 2862, 2182, 1)],
+    };
+    let mut c = Character::default();
+    let bag = c.buy(&catalog, 0).unwrap();
+    c.equip(&catalog, bag).unwrap();
+    catalog.items[0].name = "Rakata Retired Chest".into();
+    let result = refit(
+        &catalog,
+        &c,
+        &request(),
+        &[2],
+        false,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert!(result.reached);
+    assert_eq!(result.character.equipment, c.equipment);
+    let owned = c.equipment[2].unwrap();
+    c.unequip(&catalog, 2).unwrap();
+    let result = refit(
+        &catalog,
+        &c,
+        &request(),
+        &[],
+        false,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert!(!result.reached);
+    assert!(result
+        .character
+        .inventory
+        .iter()
+        .flatten()
+        .any(|o| *o == owned));
 }

@@ -72,7 +72,8 @@ pub fn search_catalog(catalog: &Catalog, query: &CatalogQuery) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, item)| {
-            (query.categories.is_empty() || query.categories.contains(&item.category))
+            !item.is_archived()
+                && (query.categories.is_empty() || query.categories.contains(&item.category))
                 && (query.ratings.is_empty() || query.ratings.contains(&item.rating))
                 && text.split_whitespace().all(|word| {
                     item.names().any(|name| name.to_lowercase().contains(word))

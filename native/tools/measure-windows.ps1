@@ -26,6 +26,9 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
 $ExecutableSha256 = (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash
 $ExecutableBytes = (Get-Item -LiteralPath $Executable).Length
 $bundledCatalog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '../data/catalog.json') | ConvertFrom-Json
+$shopIds = @(for ($row = 0; $row -lt $bundledCatalog.Count; $row++) {
+    if (-not $bundledCatalog[$row].name.StartsWith('Rakata ')) { $row }
+})
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Drawing;
@@ -162,7 +165,7 @@ function Wait-Acknowledgement($Process, [string]$Directory, [string]$Phase, [int
         Start-Sleep -Milliseconds 5
     }
     $ack = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-    if ($ack.phase -ne $Phase -or $ack.catalog_count -ne $bundledCatalog.Count -or $ack.bag_slots -ne 108 -or $ack.occupied -ne $Occupied) {
+    if ($ack.phase -ne $Phase -or $ack.catalog_count -ne $shopIds.Count -or $ack.bag_slots -ne 108 -or $ack.occupied -ne $Occupied) {
         throw "Unexpected displayed GUI model: $(ConvertTo-Json -Compress $ack)"
     }
     if ($ack.unix_micros -le 0) { throw 'Acknowledgement lacks its GUI update timestamp.' }
@@ -395,9 +398,9 @@ function Invoke-MouseSmoke {
         if ($comments.onLoad -cnotcontains $greeting.vendor_comment) { throw 'Initial displayed vendor comment is not an onLoad greeting.' }
         $helmetId = -1
         foreach ($index in 0..($catalog.Count - 1)) {
-            if ($catalog[$index].name -eq "Rakata Force Lord's Helmet") { $helmetId = $index; break }
+            if ($catalog[$index].name -eq "Kalikoran Decimator's Headgear") { $helmetId = $index; break }
         }
-        if ($helmetId -lt 0) { throw 'Reference Rakata helmet is absent from bundled catalog.' }
+        if ($helmetId -lt 0) { throw 'Reference Kalikoran helmet is absent from bundled catalog.' }
         # These are logical client coordinates from native/ui/main.slint.
         Invoke-PointerClick $window 52 207
         Invoke-PointerClick $window 84 244
@@ -407,7 +410,7 @@ function Invoke-MouseSmoke {
         Invoke-PointerClick $window 700 210
         $filtered = Read-Inspection $process $directory
         if ($filtered.vendor_comment -cne $greeting.vendor_comment) { throw 'Pointer filters changed the displayed greeting without a purchase.' }
-        if ($filtered.visible_catalog_ids.Count -ge $catalog.Count -or $filtered.visible_catalog_ids.Count -eq 0) { throw 'Pointer filters did not narrow the real catalog.' }
+        if ($filtered.visible_catalog_ids.Count -ge $shopIds.Count -or $filtered.visible_catalog_ids.Count -eq 0) { throw 'Pointer filters did not narrow the real catalog.' }
         if ($filtered.visible_catalog_ids[0] -ne $helmetId) { throw "Filtered first row is $($filtered.visible_catalog_ids[0]), expected original catalog id $helmetId." }
         $emptyBagPixels = Get-BagPixelDigest $window
         Invoke-PointerClick $window 140 280 -Right
@@ -437,7 +440,7 @@ function Invoke-MouseSmoke {
         if ($rejected.vendor_comment -cne $beforeRejected.vendor_comment) { throw 'Rejected occupied drop changed the displayed vendor comment.' }
         Invoke-PointerClick $window 1175 127 -Right
         $equipped = Read-Inspection $process $directory
-        if ($equipped.bag_catalog_ids[1] -ne -1 -or $equipped.gear_catalog_ids -notcontains $helmetId -or $equipped.accuracy -ne 640) { throw 'Pointer equip did not update displayed gear and Accuracy640.' }
+        if ($equipped.bag_catalog_ids[1] -ne -1 -or $equipped.gear_catalog_ids -notcontains $helmetId -or $equipped.accuracy -ne 918) { throw 'Pointer equip did not update displayed gear and Accuracy918.' }
         if ($equipped.vendor_comment -cne $beforeRejected.vendor_comment) { throw 'Equipping an item changed the displayed vendor comment.' }
         Invoke-PointerClick $window 988 398 -Right
         $unequipped = Read-Inspection $process $directory
@@ -445,7 +448,7 @@ function Invoke-MouseSmoke {
         if ($unequipped.vendor_comment -cne $beforeRejected.vendor_comment) { throw 'Unequipping an item changed the displayed vendor comment.' }
         Invoke-PointerClick $window 275 207
         $reset = Read-Inspection $process $directory
-        if ($reset.visible_catalog_ids.Count -ne $catalog.Count) { throw 'Pointer reset did not restore the full catalog.' }
+        if (($reset.visible_catalog_ids -join ',') -ne ($shopIds -join ',')) { throw 'Pointer reset did not restore the active shop in catalog order.' }
         Invoke-PointerDrag $window 282 269 282 600
         $scrolled = Read-Inspection $process $directory
         if ($scrolled.shop_scroll_y -eq $reset.shop_scroll_y) { throw "Dragging custom scrollbar thumb did not change actual shop offset ($($reset.shop_scroll_y) -> $($scrolled.shop_scroll_y))." }
@@ -482,7 +485,7 @@ function Invoke-MouseSmoke {
             executable = $Executable; executable_sha256 = $ExecutableSha256; executable_bytes = $ExecutableBytes
             purchase_pixel_confirmation = @{ empty_bag0_sha256 = $emptyBagPixels; purchased_bag0_sha256 = $purchasedBagPixels; wait_after_model_update_ms = 300 }
             timing_limit = 'Pixel confirmation is a separate smoke assertion after real filtered input and a render pause; benchmark startup measures process creation to GUI model update.'
-            checks = @('onLoad greeting survives filters', 'category and rating filters', 'purchase displayed original catalog item and onBuy comment', 'next successful purchase changes onBuy comment', 'drag to free cell preserves comment', 'occupied drop rejected and preserves comment', 'equip Accuracy640 preserves comment', 'unequip Accuracy0 preserves comment', 'reset restores full catalog', 'custom thumb drag', 'mouse wheel', 'long original vendor line scrolls independently in both directions', 'return home selects an original greeting')
+            checks = @('onLoad greeting survives filters', 'category and rating filters', 'purchase displayed original catalog item and onBuy comment', 'next successful purchase changes onBuy comment', 'drag to free cell preserves comment', 'occupied drop rejected and preserves comment', 'equip Accuracy918 preserves comment', 'unequip Accuracy0 preserves comment', 'reset restores full catalog', 'custom thumb drag', 'mouse wheel', 'long original vendor line scrolls independently in both directions', 'return home selects an original greeting')
             snapshots = @{ greeting = $greeting; filtered = $filtered; bought = $bought; moved = $moved; second_purchase = $beforeRejected; occupied_drop = $rejected; equipped = $equipped; unequipped = $unequipped; reset = $reset; scrolled = $scrolled; wheeled = $wheeled }
         }
         $outputFullPath = [IO.Path]::GetFullPath($OutputPath)
@@ -573,7 +576,7 @@ $result = [ordered]@{
     executable = $Executable; measured_at_utc = [DateTime]::UtcNow.ToString('o')
     executable_sha256 = $ExecutableSha256; executable_bytes = $ExecutableBytes
     operating_system = [Environment]::OSVersion.VersionString; logical_client_size = @(1500, 745)
-    wait_seconds_after_state = 9; runs_per_state = 3; catalog_count = $bundledCatalog.Count; bag_slots = 108
+    wait_seconds_after_state = 9; runs_per_state = 3; catalog_count = $shopIds.Count; bag_slots = 108
     filled_purchase_sequence = 'Original catalog indices 0 through 107, dispatched through ordinary GUI buy callbacks.'
     startup_event = 'OS process creation timestamp to app-side verification that the first normal buy callback updated the displayed Slint bag model.'
     artwork_score_fields = @('shop0_unique_colors', 'shop0_spatial_channel_range', 'bag0_unique_colors', 'bag0_spatial_channel_range', 'bag107_unique_colors', 'bag107_spatial_channel_range', 'shop0_to_bag0_mean_absolute_rgb_difference', 'capture_method_1_PrintWindow_2_GetDC', 'bag0_to_adjacent_empty_mean_absolute_rgb_difference')

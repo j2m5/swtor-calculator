@@ -38,7 +38,7 @@ const CATEGORIES: &[&str] = &[
     "crystal",
 ];
 const QUALITIES: &[&str] = &["prototype", "artifact", "legendary", "moddable"];
-const RATINGS: &[&str] = &["340", "344", "380"];
+const RATINGS: &[&str] = &["340", "380"];
 
 fn choices(group: &str) -> &'static [&'static str] {
     match group {

@@ -77,7 +77,7 @@ fn check_guild_rebuild(config: &ProviderConfig, after_simulation: bool) {
     assert!(player.buffs.guild_alacrity && !player.buffs.guild_critical);
     assert_equipped_grade(&catalog, &player, 86, 318);
     assert!(
-        result.text.contains("560") && result.text.contains("Zeal"),
+        result.text.contains("595") && result.text.contains("Zeal"),
         "{}",
         result.text
     );

@@ -44,9 +44,15 @@ fn columns(connection: &sqlite::Connection) -> Vec<String> {
 fn modded(catalog: &Catalog) -> Character {
     let index = |name| catalog.items.iter().position(|i| i.name == name).unwrap();
     let mut character = Character::default();
-    let bag = character
-        .buy(catalog, index("Rakata Force Lord's Helmet"))
-        .unwrap();
+    // Existing native-save fixture, with the original raw catalog identity.
+    let mut value = serde_json::to_value(&character).unwrap();
+    value["inventory"][0] = json!(OwnedItem {
+        id: 1,
+        item: index("Rakata Force Lord's Helmet")
+    });
+    value["next_id"] = json!(2);
+    character = serde_json::from_value(value).unwrap();
+    let bag = 0;
     character.equip(catalog, bag).unwrap();
     let parent = character.equipment[0].unwrap();
     let bag = character
@@ -375,4 +381,50 @@ fn exhausted_purchase_identity_fails_without_changing_character() {
         .to_string()
         .contains("идентификатор"));
     assert_eq!(character, before);
+}
+
+#[test]
+fn historical_sqlite_rakata_equipment_and_bag_remain_editable_after_archiving() {
+    let db = TestDb::new();
+    let store = db.open();
+    let catalog = Catalog::load();
+    let augment = catalog
+        .items
+        .iter()
+        .position(|i| i.name == "Advanced Accuracy Augment 74")
+        .unwrap();
+    let mut value = serde_json::to_value(Character::default()).unwrap();
+    value["equipment"][0] = json!(OwnedItem { id: 1, item: 9 });
+    value["inventory"][42] = json!(OwnedItem { id: 2, item: 10 });
+    value["modifications"] = json!({"1": [OwnedItem { id: 3, item: augment }]});
+    value["next_id"] = json!(4);
+    db.connection()
+        .query(
+            "INSERT INTO builds (key,name,version,data) VALUES (?1,?2,1,?3)",
+            &["historical-rakata", "Historical Rakata", &value.to_string()],
+        )
+        .unwrap();
+    let mut restored = store.load("historical-rakata", &catalog).unwrap();
+    assert_eq!(restored.equipment[0], Some(OwnedItem { id: 1, item: 9 }));
+    assert_eq!(restored.inventory[42], Some(OwnedItem { id: 2, item: 10 }));
+    assert_eq!(catalog.items[9].name, "Rakata Force Lord's Helmet");
+    assert_eq!(restored.stats(&catalog).accuracy, 748);
+    let parent = restored.equipment[0].unwrap();
+    let slot = restored.extract_modification(&catalog, parent, 0).unwrap();
+    assert_eq!(restored.stats(&catalog).accuracy, 640);
+    let modification = restored.inventory[slot].unwrap();
+    restored
+        .install_modification(&catalog, parent, slot, modification)
+        .unwrap();
+    let slot = restored.unequip(&catalog, 0).unwrap();
+    restored.equip(&catalog, slot).unwrap();
+    restored.equip(&catalog, 42).unwrap();
+    assert_eq!(restored.equipment[2].unwrap().item, 10);
+    let slot = restored.unequip(&catalog, 2).unwrap();
+    let owned = restored.inventory[slot].unwrap();
+    restored.delete_inventory_item(slot, owned).unwrap();
+    let key = store
+        .save("Edited archived equipment", &restored, &catalog)
+        .unwrap();
+    assert_eq!(store.load(&key, &catalog).unwrap(), restored);
 }

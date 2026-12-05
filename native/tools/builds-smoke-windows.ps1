@@ -134,7 +134,7 @@ try {
     $null = Assert-Dialog 'None'
     $initial = Read-BuildInspection
     $snapshots.initial = $initial
-    # Stable real-pointer helmet + 344 filters, two buys, one equip and one bonus.
+    # Stable real-pointer helmet + 380 filters, two buys, one equip and one bonus.
     Invoke-PointerClick $window 52 207
     Invoke-PointerClick $window 84 244
     Invoke-PointerClick $window 700 210
@@ -147,7 +147,7 @@ try {
     Invoke-PointerClick $window 1133 127 -Right
     Invoke-PointerClick $window 337 164
     $prepared = Read-BuildInspection
-    if ($prepared.bag_catalog_ids[1] -ne $helmet -or $prepared.gear_catalog_ids -notcontains $helmet -or $prepared.accuracy -ne 640) { throw 'Prepare fixture failed: expected equipped Accuracy640 helmet plus owned bag copy.' }
+    if ($prepared.bag_catalog_ids[1] -ne $helmet -or $prepared.gear_catalog_ids -notcontains $helmet -or $prepared.accuracy -ne 918) { throw 'Prepare fixture failed: expected equipped Accuracy918 helmet plus owned bag copy.' }
     $snapshots.prepared = $prepared
     Invoke-PointerClick $window 1215 705
     $null = Assert-Dialog 'Save'
@@ -252,7 +252,7 @@ try {
         executable = $Executable; executable_sha256 = $ExecutableSha256
         isolated_data_directory = $dataDirectory; last_measure_directory = $directory
         saved_key = $key; exact_unicode_name = $buildName; snapshots = $snapshots
-        checks = @('former import region is inert on empty native list', 'home save dialog', 'Unicode SendInput TextInput and saved row', 'reset cancel and confirm', 'row load restores bag gear balance bonuses and Accuracy640', 'SQLite row persists across fresh process', 'invalid key retains dialog and character', 'valid key loads after rejected key', 'delete cancel and confirm retain current character', 'ten ordinary saves and custom scrollbar restore distinct tenth build')
+        checks = @('former import region is inert on empty native list', 'home save dialog', 'Unicode SendInput TextInput and saved row', 'reset cancel and confirm', 'row load restores bag gear balance bonuses and Accuracy918', 'SQLite row persists across fresh process', 'invalid key retains dialog and character', 'valid key loads after rejected key', 'delete cancel and confirm retain current character', 'ten ordinary saves and custom scrollbar restore distinct tenth build')
     }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath))
     [IO.File]::WriteAllText($OutputPath,(ConvertTo-Json $result -Depth 10))

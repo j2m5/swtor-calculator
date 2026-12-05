@@ -94,7 +94,7 @@ try {
 
     Invoke-PointerClick $window 485 53
     Assert-SameInventory $initial (Read-Inspection $process $directory) 'details -> home'
-    # Same stable shop filter coordinates as measure-windows.ps1: helmet + 344.
+    # Same stable shop filter coordinates as measure-windows.ps1: helmet + 380.
     Invoke-PointerClick $window 52 207
     Invoke-PointerClick $window 84 244
     Invoke-PointerClick $window 700 210
@@ -111,7 +111,7 @@ try {
     Invoke-PointerClick $window 140 280 -Right
     Invoke-PointerClick $window 1133 127 -Right
     $equipped = Read-Inspection $process $directory
-    if ($equipped.gear_catalog_ids -notcontains $helmet -or $equipped.bag_catalog_ids[1] -ne $helmet -or $equipped.accuracy -ne 640) { throw 'Pointer equip did not show Accuracy640 and retain the second helmet.' }
+    if ($equipped.gear_catalog_ids -notcontains $helmet -or $equipped.bag_catalog_ids[1] -ne $helmet -or $equipped.accuracy -ne 918) { throw 'Pointer equip did not show Accuracy918 and retain the second helmet.' }
     [SwtorMeasureWindow]::Move($window, 20, 720)
     Start-Sleep -Milliseconds 180
     $homeBagDigest = Get-BagPixelDigest $window 1
@@ -158,7 +158,7 @@ try {
         measure_directory = $directory; isolated_data_directory = $dataDirectory
         ink = @{ initial_pie = $emptyPieInk; initial_bars = $emptyColumnInk; equipped_pie = $pieInk; equipped_bars = $columnInk }
         snapshots = @{ initial = $initial; equipped = $equipped; returned = $returned }
-        checks = @('Details pie at defaults', 'empty equipment zero columns', 'real purchase/equip Accuracy640', 'live pie and column refresh', 'pie legend selection', 'column legend selection', 'operations and pylons open', 'pylon rotation mode and right turn', 'pylon back', 'home retains bag, gear, stats and pixels')
+        checks = @('Details pie at defaults', 'empty equipment zero columns', 'real purchase/equip Accuracy918', 'live pie and column refresh', 'pie legend selection', 'column legend selection', 'operations and pylons open', 'pylon rotation mode and right turn', 'pylon back', 'home retains bag, gear, stats and pixels')
     }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath))
     [IO.File]::WriteAllText($OutputPath, (ConvertTo-Json $result -Depth 8))

@@ -1,6 +1,7 @@
 //! Conservative spelling matches retain source spans, so numeric name suffixes
 //! never become purchase quantities. Catalog indexes always retain identity.
-use swtor_core::{alfe::typo_distance, Catalog};
+use std::collections::HashSet;
+use swtor_core::{alfe::typo_distance, Catalog, Character};
 
 pub(super) struct NameMatch {
     pub start: usize,
@@ -26,23 +27,45 @@ fn words(text: &str) -> Vec<(usize, usize, &str)> {
 }
 
 pub(super) fn full_names(text: &str, catalog: &Catalog) -> Vec<NameMatch> {
-    match_names(text, catalog, false)
+    match_names(text, catalog, false, |_| false)
+}
+
+/// Inspecting or keeping an owned piece can refer to an archived item by name.
+pub(super) fn full_names_for_character(
+    text: &str,
+    catalog: &Catalog,
+    character: &Character,
+) -> Vec<NameMatch> {
+    let owned: HashSet<_> = character
+        .equipment
+        .iter()
+        .chain(&character.inventory)
+        .flatten()
+        .map(|piece| piece.item)
+        .collect();
+    match_names(text, catalog, false, |id| owned.contains(&id))
 }
 
 pub(super) fn numeric_conflicts(text: &str, catalog: &Catalog) -> Vec<usize> {
-    match_names(text, catalog, true)
+    match_names(text, catalog, true, |_| false)
         .into_iter()
         .flat_map(|m| m.items)
         .collect()
 }
 
-fn match_names(text: &str, catalog: &Catalog, allow_numeric_conflict: bool) -> Vec<NameMatch> {
+fn match_names(
+    text: &str,
+    catalog: &Catalog,
+    allow_numeric_conflict: bool,
+    include_archived: impl Fn(usize) -> bool,
+) -> Vec<NameMatch> {
     let input = words(text);
     let mut found: Vec<NameMatch> = Vec::new();
     let titles = catalog
         .items
         .iter()
         .enumerate()
+        .filter(|(id, item)| !item.is_archived() || include_archived(*id))
         .flat_map(|(id, item)| item.names().map(move |name| (id, name)));
     for (item, title) in titles {
         let name = title.to_lowercase().replace('ё', "е");
@@ -119,7 +142,13 @@ pub(super) fn candidates(
 ) -> Vec<String> {
     let mut names: Vec<_> = indexes
         .into_iter()
-        .filter_map(|i| catalog.items.get(i).map(|item| item.name.clone()))
+        .filter_map(|i| {
+            catalog
+                .items
+                .get(i)
+                .filter(|item| !item.is_archived())
+                .map(|item| item.name.clone())
+        })
         .collect();
     names.sort();
     names.dedup();
@@ -142,7 +171,8 @@ pub(super) fn search(
 ) -> Vec<usize> {
     let eligible = |index: usize| {
         let entry = &catalog.items[index];
-        (category.is_empty() || entry.category == category)
+        !entry.is_archived()
+            && (category.is_empty() || entry.category == category)
             && rating.is_none_or(|r| u64::from(entry.rating) == r)
     };
     let exact: Vec<_> = catalog
@@ -207,6 +237,46 @@ mod tests {
     use super::super::{game_tools, validation, ChatMessage};
     use serde_json::json;
     use swtor_core::{alfe::GameAction, Catalog, Character};
+
+    #[test]
+    fn archived_name_resolution_is_scoped_to_items_in_this_characters_save() {
+        let catalog = test_catalog(&["Rakata Force Lord's Helmet", "Rakata Pummeler's Helmet"]);
+        let text = "keep rakata force lord's helmet";
+        let mut current = Character::default();
+        assert!(super::full_names_for_character(text, &catalog, &current).is_empty());
+        current.inventory[3] = Some(swtor_core::OwnedItem { id: 8, item: 0 });
+        let names = super::full_names_for_character(text, &catalog, &current);
+        assert_eq!(names.first().expect("owned bag item").items, [0]);
+        current.equipment[0] = current.inventory[3].take();
+        let names = super::full_names_for_character(text, &catalog, &current);
+        assert_eq!(names.first().expect("equipped item").items, [0]);
+        assert!(super::full_names_for_character(
+            "keep rakata pummeler's helmet",
+            &catalog,
+            &current
+        )
+        .is_empty());
+        assert!(super::full_names(text, &catalog).is_empty());
+    }
+
+    #[test]
+    fn archived_names_never_match_search_purchase_or_suggestions() {
+        let catalog = Catalog::load();
+        let archived = catalog
+            .items
+            .iter()
+            .position(|item| item.name == "Rakata Force Lord's Helmet")
+            .unwrap();
+        assert!(super::full_names("buy Rakata Force Lord's Helmet", &catalog).is_empty());
+        assert!(super::numeric_conflicts("buy Rakata Force Lord's Helmet", &catalog).is_empty());
+        assert!(super::search(&catalog, "rakata", "", None).is_empty());
+        assert!(super::search(&catalog, "rakta", "", None).is_empty());
+        assert!(super::candidates(&catalog, [archived]).is_empty());
+        assert!(super::search(&catalog, "", "", None)
+            .iter()
+            .all(|&id| !catalog.items[id].is_archived()));
+        assert!(validation::named_purchase("buy Rakata Force Lord's Helmet", &catalog).is_none());
+    }
 
     fn test_catalog(names: &[&str]) -> Catalog {
         Catalog {
@@ -325,12 +395,16 @@ mod tests {
         ]);
         assert!(matches!(
             validation::named_purchase("buy two Active Reload Package (Alacrity)!", &catalog),
-            Some(Ok(GameAction::Buy { item: 1, quantity: 2 }))
+            Some(Ok(GameAction::Buy {
+                item: 1,
+                quantity: 2
+            }))
         ));
         assert!(validation::named_purchase(
             "buy Active Reload Package (Alacrity) and equip it",
             &catalog
-        ).is_none());
+        )
+        .is_none());
     }
 
     #[test]

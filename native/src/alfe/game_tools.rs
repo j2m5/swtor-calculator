@@ -78,19 +78,11 @@ pub(super) fn gcd_question(conversation: &[ChatMessage], russian: bool) -> Optio
     {
         return None;
     }
-    let error = constraints::parse(&text).err()?;
+    constraints::parse(&text).err()?;
     if russian {
-        Some(if error.contains("requires Zeal") {
-            "Какой вариант выбрать — ГКД 1,3 секунды с гильдбафом Zeal (+5% к алакрити) или 1,4 секунды с выбранным гильдбафом?".into()
-        } else {
-            "Какой ГКД и гильдбаф использовать — 1,3 секунды с Zeal или 1,4 секунды с гильдбафом на твой выбор?".into()
-        })
+        Some("Какой ГКД использовать — 1,3 или 1,4 секунды, и какой гильдейский бонус выбрать?".into())
     } else {
-        Some(if error.contains("requires Zeal") {
-            "Which would you prefer — a 1.3s GCD with Zeal (+5% alacrity), or a 1.4s GCD with your selected guild bonus?".into()
-        } else {
-            "Which GCD and guild bonus should I use — 1.3s with Zeal, or 1.4s with the guild bonus of your choice?".into()
-        })
+        Some("Which GCD should I use — 1.3 or 1.4 seconds, and which guild bonus?".into())
     }
 }
 
@@ -375,7 +367,7 @@ pub(super) fn request_text(conversation: &[ChatMessage]) -> String {
             return format!("{current} {original}");
         }
         let question = answer.content.to_lowercase();
-        if (question.contains("гкд") || question.contains("gcd")) && question.contains("zeal") {
+        if question.contains("гкд") || question.contains("gcd") {
             if let Some(updated) = constraints::gcd_reply(&original, &current) {
                 return updated;
             }
@@ -1127,7 +1119,7 @@ pub(super) fn model_tool_content(name: &str, result: &Value) -> String {
 }
 
 fn item(catalog: &Catalog, index: usize) -> Value {
-    catalog.items.get(index).map(|i|json!({"item":index,"name":i.name,"category":i.category,"rating":i.rating,"quality":i.quality,"price":i.price,"stats":i.stats,"components":i.components})).unwrap_or(Value::Null)
+    catalog.items.get(index).map(|i|json!({"item":index,"name":i.name,"category":i.category,"rating":i.rating,"quality":i.quality,"archived":i.is_archived(),"price":i.price,"stats":i.stats,"components":i.components})).unwrap_or(Value::Null)
 }
 pub(super) fn search(catalog: &Catalog, args: &Value) -> Result<Value, String> {
     let query = args["query"].as_str().unwrap_or_default().to_lowercase();
@@ -1160,7 +1152,7 @@ pub(super) fn schemas(scope: &Scope) -> Vec<Value> {
             object(json!({"split":{"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2,"uniqueItems":true,
                 "description":"Two augment ratings requested in equal numbers. With an odd number of sockets the higher rating gets the extra socket."}}), &["split"])]},
         "rating":int,"guild":{"type":"string","enum":["fortune","alacrity","none"]},
-        "gcd":{"type":"string","enum":["1.4","1.3"],"description":"Explicit requested GCD in seconds. Default 1.4; 1.3 requires the user to request Zeal/alacrity guild bonus."},
+        "gcd":{"type":"string","enum":["1.4","1.3"],"description":"Explicit requested GCD in seconds. Default 1.4; explicit 1.3 is supported with or without Zeal."},
         "stim":{"type":"string","enum":["versatile","proficient","fortitude"]},"accuracy_goal":goal,"alacrity_goal":int,"shield_goal":int,
         "modular":{"type":"object","additionalProperties":{"type":"integer","minimum":0}}}),
         &["discipline"],
@@ -1225,6 +1217,22 @@ pub(super) fn disciplines(args: &Value) -> Value {
     };
     let mut result = json!({"profiles":profiles,"defaults":alfe::build_defaults(),
         "buff_indices":["class_mastery","class_power","class_critical","class_endurance","companion_health","companion_multiplier","companion_healing","companion_critical","companion_accuracy","stim_accuracy","stim_mastery","stim_endurance","datacron_mastery","datacron_endurance","discipline_alacrity","discipline_accuracy","guild_alacrity","guild_critical"]});
+    result["stat_level"] = json!(swtor_core::Stats::LEVEL);
+    let mut buffs = swtor_core::Buffs::default();
+    buffs.companion_accuracy = true;
+    let with_companion = swtor_core::Stats::accuracy_rating_floor(110.0, &buffs);
+    buffs.companion_accuracy = false;
+    result["accuracy_110"] = json!({"with_companion":with_companion,
+        "without_companion":swtor_core::Stats::accuracy_rating_floor(110.0, &buffs)});
+    result["gcd_floors"] = json!([(false,false),(true,false),(false,true),(true,true)]
+        .into_iter().map(|(discipline,guild)| {
+            let mut buffs = swtor_core::Buffs::default();
+            buffs.discipline_alacrity = discipline;
+            buffs.guild_alacrity = guild;
+            json!({"bonus_percent":u32::from(discipline)*3+u32::from(guild)*5,
+                "1.4":swtor_core::Stats::alacrity_rating_floor(1.4,&buffs),
+                "1.3":swtor_core::Stats::alacrity_rating_floor(1.3,&buffs)})
+        }).collect::<Vec<_>>());
     if !query.trim().is_empty() {
         for (index, profile) in profiles.iter().enumerate() {
             if let Some((class, discipline)) = profile.mentioned_side(query) {

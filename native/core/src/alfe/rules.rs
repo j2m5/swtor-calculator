@@ -91,6 +91,27 @@ impl BuildRequest {
         }
     }
 
+    /// Effective accuracy goal for the supplied character bonuses. Full DPS
+    /// builds enforce 110%; partial builds retain their requested target.
+    pub fn accuracy_target_with_buffs(
+        &self,
+        profile: &Discipline,
+        buffs: &crate::Buffs,
+    ) -> AccuracyGoal {
+        let goal = self.accuracy_target(profile);
+        if profile.role != Role::Damage || !self.is_full_build() {
+            return goal;
+        }
+        let mut effective = buffs.clone();
+        effective.discipline_accuracy = profile.passive == Passive::Accuracy;
+        match goal {
+            AccuracyGoal::Rating(rating) => {
+                AccuracyGoal::Rating(rating.max(Stats::accuracy_rating_floor(110.0, &effective)))
+            }
+            percent => percent,
+        }
+    }
+
     pub fn gcd_target(&self, profile: &Discipline) -> Option<GcdTarget> {
         self.gcd.or_else(|| {
             (profile.role != Role::Tank && (self.alacrity_goal.is_none() || self.is_full_build()))
@@ -106,19 +127,16 @@ impl BuildRequest {
         let Some(gcd) = self.gcd_target(profile) else {
             return Ok(requested);
         };
-        let passive = profile.passive == Passive::Alacrity;
-        let zeal = guild == GuildBonus::Alacrity;
-        let floor = match (gcd, zeal, passive) {
-            (GcdTarget::Standard, false, false) => 2054,
-            (GcdTarget::Standard, false, true) => 1123,
-            (GcdTarget::Standard, true, false) => 560,
-            (GcdTarget::Standard, true, true) => 0,
-            (GcdTarget::Fast, true, false) => 3209,
-            (GcdTarget::Fast, true, true) => 2134,
-            (GcdTarget::Fast, false, _) => {
-                return Err("A 1.3s GCD requires the Zeal guild bonus".into())
-            }
+        let buffs = crate::Buffs {
+            discipline_alacrity: profile.passive == Passive::Alacrity,
+            guild_alacrity: guild == GuildBonus::Alacrity,
+            ..crate::Buffs::default()
         };
+        let seconds = match gcd {
+            GcdTarget::Standard => 1.4,
+            GcdTarget::Fast => 1.3,
+        };
+        let floor = Stats::alacrity_rating_floor(seconds, &buffs);
         Ok(floor.max(requested))
     }
 }

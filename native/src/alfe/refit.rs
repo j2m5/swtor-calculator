@@ -526,7 +526,7 @@ fn append_stats(
         GuildBonus::None
     };
     if profile.role == alfe::Role::Damage || full.accuracy_goal.is_some() {
-        let goal = match full.accuracy_target(&profile) {
+        let goal = match full.accuracy_target_with_buffs(&profile, &after.buffs) {
             AccuracyGoal::Rating(n) => format!("{n}"),
             AccuracyGoal::Percent(n) => format!("{n:.2}%"),
         };
@@ -558,7 +558,7 @@ fn append_stats(
         ));
     }
     if result.accuracy_shortfall > 0.0 {
-        let amount = match full.accuracy_target(&profile) {
+        let amount = match full.accuracy_target_with_buffs(&profile, &after.buffs) {
             AccuracyGoal::Rating(_) => format!("{:.0}", result.accuracy_shortfall),
             AccuracyGoal::Percent(_) => format!(
                 "{:.3} {}",

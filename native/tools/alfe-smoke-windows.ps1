@@ -346,6 +346,10 @@ try {
     $null = Set-AlfeDraft 'Build Vengeance'
     Invoke-PointerClick $window 1266 610
     $fullBuild = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.gear_catalog_ids | Where-Object { $_ -ge 0 }).Count -eq 14 } 'real full Vengeance build'
+    $wrongTier = @($fullBuild.gear_catalog_ids | Where-Object { $bundledCatalog[$_].rating -ne 380 })
+    if ($wrongTier.Count -ne 0 -or $fullBuild.accuracy -ne 2862) {
+        throw 'Default level-85 Vengeance must equip rating 380 and reach exactly 2862 Accuracy with the lowest augments.'
+    }
     if (@($fullBuild.pages.alfe.displayed_equipment | Where-Object { $_.detail -match '(?m)^Augment: .*Augment' }).Count -ne 14 -or
         @($fullBuild.bag_catalog_ids | Where-Object { $_ -ge 0 }).Count -ne 0) { throw 'Default Vengeance must equip all 14 slots with installed augments and leave no purchased leftovers.' }
     $snapshots.full_vengeance = $fullBuild
@@ -437,10 +441,18 @@ try {
     $built = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and $s.pages.alfe.undo_id -ne '' } 'applied build has undo'
     Press-AlfeKey 0x1B
     $null = Wait-Alfe { param($s) -not $s.pages.alfe.opened } 'visit current equipment'
-    # Slot 3 is the gauntlet slot; removing an accuracy item creates a real shortfall.
-    if ($built.pages.alfe.displayed_equipment[3].detail -notmatch 'Accuracy Rating: \+[2-9][0-9][0-9]') { throw 'Expected an accuracy gauntlet in the baseline build.' }
-    Invoke-PointerClick $window 1030 440 -Right
-    $partial = Wait-Alfe { param($s) $s.gear_catalog_ids[3] -lt 0 -and $s.pages.alfe.undo_id -eq '' } 'manual gear change invalidates old undo'
+    # Choose an equipped accuracy piece from the slots allowed for DPS, in screen coordinates.
+    $slotCenters = [ordered]@{'2' = @(988,440); '3' = @(1030,440); '4' = @(946,482); '6' = @(1030,482); '9' = @(946,586)}
+    $accuracySlot = -1
+    foreach ($slot in $slotCenters.Keys) {
+        $piece = $bundledCatalog[$built.gear_catalog_ids[[int]$slot]]
+        if ($piece.statmodifiers -match 'Accuracy Rating: [1-9]\d*') { $accuracySlot = [int]$slot; break }
+    }
+    if ($accuracySlot -lt 0) { throw 'The baseline build has no equipped accuracy piece in the permitted slots.' }
+    $center = $slotCenters[[string]$accuracySlot]
+    Invoke-PointerClick $window $center[0] $center[1] -Right
+    $partial = Wait-Alfe { param($s) $s.gear_catalog_ids[$accuracySlot] -lt 0 -and $s.pages.alfe.undo_id -eq '' } 'manual gear change invalidates old undo'
+    if ($partial.accuracy -ge 2862) { throw 'Removing the accuracy piece must put the character below 110%.' }
     Invoke-PointerClick $window 145 705
     $null = Set-AlfeDraft 'Improve my current Vengeance build, keep both implants. What is the cheapest way to reach a 1.4s GCD and the accuracy target?'
     Invoke-PointerClick $window 1266 610
@@ -450,13 +462,13 @@ try {
     $forecast = Read-StoredAnswer $preview.pages.alfe.selected_id
     if ($forecast -notmatch '0 credits' -or $forecast -notmatch 'Implant 2' -or $forecast -notmatch 'Accuracy' -or $forecast -notmatch '1.4s') { throw 'Missing gear, price or threshold in preview.' }
     Invoke-PointerClick $window 489 503
-    $applied = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and $s.gear_catalog_ids[3] -ge 0 -and $s.pages.alfe.undo_id -ne '' } 'apply offered bag item'
+    $applied = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and $s.gear_catalog_ids[$accuracySlot] -ge 0 -and $s.pages.alfe.undo_id -ne '' } 'apply offered bag item'
     Assert-AlfeCharacter $built $applied 'zero-cost refit closes the actual shortfall'
     if ((Read-StoredAnswer $applied.pages.alfe.selected_id) -notmatch 'applied in the calculator') { throw 'Missing actual application receipt.' }
     Show-EndOfReply $applied
     Save-AlfeCase 'refit-applied'
     Invoke-PointerClick $window 557 503
-    $undone = Wait-Alfe { param($s) $s.gear_catalog_ids[3] -lt 0 -and $s.pages.alfe.undo_id -eq '' } 'undo restores removed gauntlet to bag'
+    $undone = Wait-Alfe { param($s) $s.gear_catalog_ids[$accuracySlot] -lt 0 -and $s.pages.alfe.undo_id -eq '' } 'undo returns the removed accuracy piece to the bag'
     Assert-AlfeCharacter $partial $undone 'undo the refit'
     if ((ConvertTo-Json -Compress @($partial.pages.alfe.displayed_equipment)) -cne (ConvertTo-Json -Compress @($undone.pages.alfe.displayed_equipment))) {
         throw 'Undo did not restore the equipped items and installed modifications.'

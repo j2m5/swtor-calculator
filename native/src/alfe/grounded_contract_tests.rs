@@ -309,8 +309,8 @@ fn named_kalikoran_orders_keep_the_gear_tier_and_requested_family() {
 fn the_players_380_request_equips_the_correct_set_and_identifies_the_stat_level() {
     let catalog = Catalog::load();
     for (prompt, level) in [
-        ("Собери билд для Arsenal с рейтингом экипировки 380", "уровня 80"),
-        ("Build Arsenal with item rating 380", "level 80"),
+        ("Собери билд для Arsenal с рейтингом экипировки 380", "уровня 85"),
+        ("Build Arsenal with item rating 380", "level 85"),
     ] {
         let history = [ChatMessage {
             role: "user".into(),
@@ -336,6 +336,79 @@ fn the_players_380_request_equips_the_correct_set_and_identifies_the_stat_level(
             .all(|item| item.name.starts_with("Kalikoran Quickstrike's ")));
         assert!(result.text.contains(level), "{}", result.text);
     }
+}
+
+#[test]
+fn explicit_fast_gcd_without_zeal_reaches_the_grounded_packet() {
+    let catalog = Catalog::load();
+    for prompt in ["Build Vengeance with GCD 1.3 without guild bonus", "Собери венгу на ГКД 1,3 без гильдейского бонуса"] {
+        let history = [ChatMessage { role: "user".into(), content: prompt.into() }];
+        let request = game_tools::grounded_build(&history).expect(prompt);
+        assert_eq!(request.gcd, Some(GcdTarget::Fast));
+        assert_eq!(request.guild, Some(GuildBonus::None));
+        let mut model = Script { arguments: compact_build_inputs(&request), tool: Value::Null };
+        let result = run_grounded_build(&mut model, &catalog, &Character::default(), &history,
+            request, false, &AtomicBool::new(false), |_| {}).unwrap();
+        let player = result.character.expect(&result.text);
+        assert!(!player.buffs.guild_alacrity);
+        assert!(player.stats(&catalog).alacrity >= 5770, "{}", result.text);
+        assert!(!result.text.contains("requires Zeal"));
+    }
+}
+
+#[test]
+fn retired_gear_tier_offers_active_gear_without_applying_it() {
+    let catalog = Catalog::load();
+    let mut request = BuildRequest::for_discipline("Arsenal");
+    request.rating = Some(344);
+    for (russian, unavailable) in [(false, "unavailable"), (true, "недоступ")] {
+        let offer = rating_offer::proposed(&catalog, &request, russian).expect("active alternative");
+        assert!(offer.question.contains("344") && offer.question.contains("380") && offer.question.contains(unavailable), "{}", offer.question);
+        assert!(offer.character.equipment.iter().flatten().all(|o| catalog.items[o.item].rating == 380));
+    }
+    request.augments = Augments::None;
+    for (russian, wording) in [(false, "without augments"), (true, "без аугментов")] {
+        let offer = rating_offer::proposed(&catalog, &request, russian).unwrap();
+        assert!(offer.question.contains(wording), "{}", offer.question);
+    }
+}
+
+#[test]
+fn owned_archive_can_be_inspected_and_locked_but_never_purchased() {
+    let catalog = Catalog::load();
+    let index = catalog.items.iter().position(|i| i.is_archived() && i.category == "helmet").unwrap();
+    let item = &catalog.items[index];
+    let mut current = Character::default();
+    current.equipment[0] = Some(swtor_core::OwnedItem { id: 1, item: index });
+    let history = [ChatMessage { role: "user".into(), content: format!("Improve my current Vengeance build, keep {}", item.name) }];
+    let refit_intent::Intent::Plan { locked, .. } = refit_intent::parse(&catalog, &current, &history) else { panic!("archive lock lost") };
+    assert_eq!(locked, vec![0]);
+    let question = [ChatMessage { role: "user".into(), content: format!("What stats does {} have?", item.name) }];
+    let answer = theory_facts::answer(&catalog, &current, &question, &[]).expect("owned item facts");
+    assert!(answer.contains(&item.statmodifiers), "{answer}");
+    assert!(answer.contains("archived"), "{answer}");
+    assert!(theory_facts::answer(&catalog, &Character::default(), &question, &[]).is_none());
+    let order = [ChatMessage { role: "user".into(), content: format!("Buy 1 item {index}") }];
+    let action = swtor_core::alfe::GameAction::Buy { item: index, quantity: 1 };
+    assert!(validation::OrderValidation::new(&order).check(&[action], &[], &current, &catalog).is_err());
+    let order = [ChatMessage { role: "user".into(), content: format!("Buy 1 {}", item.name) }];
+    let active = catalog.items.iter().position(|i| !i.is_archived() && i.category == "helmet").unwrap();
+    let substitute = swtor_core::alfe::GameAction::Buy { item: active, quantity: 1 };
+    assert!(validation::OrderValidation::new(&order).check(&[substitute], &[], &current, &catalog).is_err());
+}
+
+#[test]
+fn discipline_reference_tool_exposes_current_stat_level_and_all_gcd_floors() {
+    let rules = game_tools::disciplines(&json!({}));
+    assert_eq!(rules["stat_level"], 85);
+    assert_eq!(rules["accuracy_110"]["with_companion"], 2862);
+    assert_eq!(rules["accuracy_110"]["without_companion"], 3254);
+    assert_eq!(rules["gcd_floors"], json!([
+        {"bonus_percent":0,"1.4":2182,"1.3":5770},
+        {"bonus_percent":3,"1.4":1193,"1.3":4272},
+        {"bonus_percent":5,"1.4":595,"1.3":3409},
+        {"bonus_percent":8,"1.4":0,"1.3":2268}
+    ]));
 }
 
 #[test]

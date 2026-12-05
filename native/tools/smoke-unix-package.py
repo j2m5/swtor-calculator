@@ -256,9 +256,13 @@ def exercise(executable: Path, root: Path, system: str, version: str) -> None:
                 wait_for(response.exists, f"{name} event-loop response")
                 return json.loads(response.read_text(encoding="utf-8"))
 
+            catalog_path = Path(__file__).resolve().parents[1] / "data" / "catalog.json"
+            items = json.loads(catalog_path.read_text(encoding="utf-8"))
+            shop_ids = [index for index, item in enumerate(items)
+                        if not item["name"].startswith("Rakata ")]
             ready = command("ready")
             require(ready.get("phase") == "ready" and ready.get("occupied") == 0 and
-                    ready.get("bag_slots") == 108 and ready.get("catalog_count", 0) >= 108,
+                    ready.get("bag_slots") == 108 and ready.get("catalog_count") == len(shop_ids),
                     f"Invalid initial displayed models: {ready!r}")
             window = wait_for(lambda: visible_window(process.pid, system, version),
                               "visible native application window")
@@ -268,10 +272,10 @@ def exercise(executable: Path, root: Path, system: str, version: str) -> None:
                     purchase.get("catalog_count") == ready["catalog_count"],
                     f"Purchase did not update displayed inventory: {purchase!r}")
             inspected = command("inspect")
-            require(inspected.get("bag_catalog_ids") == [0] + [-1] * 107,
+            require(inspected.get("bag_catalog_ids") == [shop_ids[0]] + [-1] * 107,
                     "Inspection did not show the purchased item in inventory slot zero")
-            require(inspected.get("visible_catalog_ids") == list(range(ready["catalog_count"])),
-                    "Inspection did not show the complete catalog in original order")
+            require(inspected.get("visible_catalog_ids") == shop_ids,
+                    "Inspection did not show the active shop items in catalog order")
             require(inspected.get("gear_catalog_ids") == [-1] * 14,
                     "Fresh profile unexpectedly contains equipped items")
             pages = inspected.get("pages", {})

@@ -33,7 +33,7 @@ $catalog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot
 $helmet = -1
 $augment = -1
 foreach ($index in 0..($catalog.Count-1)) {
-    if ($catalog[$index].name -ceq "Rakata Force Lord's Helmet") { $helmet = $index }
+    if ($catalog[$index].name -ceq "Kalikoran Decimator's Headgear") { $helmet = $index }
     if ($catalog[$index].name -ceq 'Advanced Accuracy Augment 74') { $augment = $index }
 }
 if ($helmet -lt 0 -or $augment -lt 0) { throw 'Reference helmet and Accuracy108 augment are missing from the checked-in catalog.' }
@@ -53,7 +53,7 @@ try {
     [void][SwtorMeasureWindow]::ShowWindow($window,9)
     [SwtorMeasureWindow]::Activate($window)
     Start-Sleep -Milliseconds 300
-    # Helmet +344 filters: ordinary shop interactions with source catalog identity.
+    # Helmet +380 filters: ordinary shop interactions with source catalog identity.
     Invoke-PointerClick $window 52 207
     Invoke-PointerClick $window 84 244
     Invoke-PointerClick $window 700 210
@@ -65,7 +65,7 @@ try {
     if ((Read-EditorState).bag_catalog_ids[0] -ne $helmet) { throw 'Real shop purchase did not place the reference helmet in bag0.' }
     Invoke-PointerClick $window 1133 127 -Right
     $baseline = Read-EditorState
-    if ($baseline.gear_catalog_ids[0] -ne $helmet -or $baseline.accuracy -ne 640) { throw 'Actual equipped helmet must contribute Accuracy640.' }
+    if ($baseline.gear_catalog_ids[0] -ne $helmet -or $baseline.accuracy -ne 918) { throw 'Actual equipped helmet must contribute Accuracy918.' }
     # Reset all filters, then Augment option index16 (ninth row, left column).
     Invoke-PointerClick $window 275 207
     Invoke-PointerClick $window 52 207
@@ -78,17 +78,17 @@ try {
     Save-EditorCase 'empty-augment-socket'
     Invoke-PointerClick $window 1133 127 -Right
     $installed = Read-EditorState
-    if ($installed.accuracy -ne 748 -or $installed.bag_catalog_ids[0] -ne -1) { throw 'Installing the real Accuracy108 augment must change640 to748 and consume bag0.' }
-    Save-EditorCase 'installed-748'
-    # Rakata helmet has one augment socket: panel x608..892,y276..321.
+    if ($installed.accuracy -ne 1026 -or $installed.bag_catalog_ids[0] -ne -1) { throw 'Installing the real Accuracy108 augment must change918 to1026 and consume bag0.' }
+    Save-EditorCase 'installed-1026'
+    # Kalikoran helmet has one augment socket: panel x608..892,y276..321.
     Invoke-PointerClick $window 650 296 -Right
     $extracted = Read-EditorState
-    if ($extracted.accuracy -ne 640 -or $extracted.bag_catalog_ids[0] -ne $augment) { throw 'Extraction must return the actual augment and change748 to640.' }
-    Save-EditorCase 'extracted-640'
+    if ($extracted.accuracy -ne 918 -or $extracted.bag_catalog_ids[0] -ne $augment) { throw 'Extraction must return the actual augment and change1026 to918.' }
+    Save-EditorCase 'extracted-918'
     Click-WithKey 0x11 1133 127
     Invoke-PointerClick $window 1133 127 -Right
     $reinstalled = Read-EditorState
-    if ($reinstalled.accuracy -ne 748 -or $reinstalled.bag_catalog_ids[0] -ne -1) { throw 'Ctrl+clicking a loose augment must preserve the open helmet editor target.' }
+    if ($reinstalled.accuracy -ne 1026 -or $reinstalled.bag_catalog_ids[0] -ne -1) { throw 'Ctrl+clicking a loose augment must preserve the open helmet editor target.' }
     Invoke-PointerClick $window 887 208
     Invoke-PointerClick $window 1215 705
     Submit-EditorText 'Modified equipment'
@@ -101,31 +101,31 @@ try {
     if ($list.pages.saved_build_count -ne 1 -or $list.pages.saved_builds[0].name -cne 'Modified equipment') { throw 'Ordinary native Save did not create the expected row.' }
     Invoke-PointerClick $window 1024 260
     $restored = Read-EditorState
-    if ($restored.accuracy -ne 748 -or ($restored.gear_catalog_ids -join ',') -ne ($installed.gear_catalog_ids -join ',')) { throw 'Native save failed to restore modified helmet and Accuracy748.' }
+    if ($restored.accuracy -ne 1026 -or ($restored.gear_catalog_ids -join ',') -ne ($installed.gear_catalog_ids -join ',')) { throw 'Native save failed to restore modified helmet and Accuracy1026.' }
     Click-WithKey 0x11 988 398
     Invoke-PointerClick $window 650 296 -Right
     $restoredExtracted = Read-EditorState
-    if ($restoredExtracted.accuracy -ne 640 -or $restoredExtracted.bag_catalog_ids[0] -ne $augment) { throw 'Restored modification must remain extractable as the original catalog augment.' }
+    if ($restoredExtracted.accuracy -ne 918 -or $restoredExtracted.bag_catalog_ids[0] -ne $augment) { throw 'Restored modification must remain extractable as the original catalog augment.' }
     Invoke-PointerClick $window 887 208
     Click-WithKey 0x12 1133 127
     if ((Read-EditorState).pages.dialog_kind -ne 'DeleteItem') { throw 'Alt+click did not open the ordinary DeleteItem confirmation.' }
     Invoke-PointerClick $window 745 460
     $cancelled = Read-EditorState
-    if ($cancelled.bag_catalog_ids[0] -ne $augment -or $cancelled.accuracy -ne 640) { throw 'Cancel Alt deletion lost the augment or changed gear ratings.' }
+    if ($cancelled.bag_catalog_ids[0] -ne $augment -or $cancelled.accuracy -ne 918) { throw 'Cancel Alt deletion lost the augment or changed gear ratings.' }
     Click-WithKey 0x12 1133 127
     Invoke-PointerClick $window 590 460
     $deleted = Read-EditorState
-    if ($deleted.bag_catalog_ids[0] -ne -1 -or $deleted.accuracy -ne 640) { throw 'Confirmed Alt deletion must remove only the loose augment.' }
+    if ($deleted.bag_catalog_ids[0] -ne -1 -or $deleted.accuracy -ne 918) { throw 'Confirmed Alt deletion must remove only the loose augment.' }
     Save-EditorCase 'alt-deleted'
     Invoke-PointerClick $window 850 53
     Invoke-PointerClick $window 1024 260
     $reloaded = Read-EditorState
-    if ($reloaded.accuracy -ne 748 -or $reloaded.bag_catalog_ids[0] -ne -1) { throw 'Deleting the active loose augment must not mutate the saved modified snapshot.' }
+    if ($reloaded.accuracy -ne 1026 -or $reloaded.bag_catalog_ids[0] -ne -1) { throw 'Deleting the active loose augment must not mutate the saved modified snapshot.' }
     $result = [ordered]@{
         passed = $true; mode = 'real shop, native editor and native build save'
         executable_sha256 = $ExecutableSha256; isolated_data_directory = $dataDirectory
         helmet_catalog_id = $helmet; augment_catalog_id = $augment
-        checks = @('shop filters preserve original catalog identities', 'real helmet Accuracy640', 'real augment install748 and extract640', 'loose augment preserves editor target', 'native save restores installed modification', 'restored component remains extractable', 'Alt delete cancel and confirm', 'active deletion preserves saved snapshot')
+        checks = @('shop filters preserve original catalog identities', 'real helmet Accuracy918', 'real augment install1026 and extract918', 'loose augment preserves editor target', 'native save restores installed modification', 'restored component remains extractable', 'Alt delete cancel and confirm', 'active deletion preserves saved snapshot')
         snapshots = @{baseline=$baseline; installed=$installed; extracted=$extracted; restored=$restored; deleted=$deleted; reloaded=$reloaded}
     }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath))

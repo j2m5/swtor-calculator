@@ -35,8 +35,8 @@ fn complete_arsenal_split_uses_seven_of_each_and_meets_floors() {
     eprintln!("complete Arsenal split: {:?}", start.elapsed());
     assert!(c.equipment.iter().all(Option::is_some));
     assert_eq!(grades(&catalog, &c), BTreeMap::from([(300, 7), (318, 7)]));
-    assert!(c.stats(&catalog).buffed_accuracy >= 2694);
-    assert!(c.stats(&catalog).raw.alacrity >= 1123);
+    assert!(c.stats(&catalog).buffed_accuracy >= 2862);
+    assert!(c.stats(&catalog).raw.alacrity >= 1193);
     let helmet = c.equipment[0].unwrap();
     assert_eq!(catalog.items[helmet.item].stats.accuracy, 0);
     assert!(c.modifications[&helmet.id]
@@ -195,7 +195,7 @@ fn healer_and_tank_split_builds_preserve_role_stat_restrictions() {
         let stats = c.stats(&catalog);
         assert_eq!(stats.raw.accuracy, 0);
         if discipline == "Corruption" {
-            assert!(stats.raw.alacrity >= 2054);
+            assert!(stats.raw.alacrity >= 2182);
             assert_eq!(stats.raw.shield + stats.raw.absorb + stats.raw.defense, 0);
         } else {
             assert_eq!(stats.raw.alacrity + stats.raw.critical, 0);
