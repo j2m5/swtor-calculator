@@ -707,7 +707,7 @@ fn all_profiles_and_strict_restrictions() {
         }
     }
     let mut request = BuildRequest::for_discipline("Vengeance");
-    request.rating = Some(380);
+    request.rating = Some(381);
     assert!(assemble(&catalog, &request).is_err());
     request.rating = Some(344);
     assert!(
@@ -735,9 +735,11 @@ fn all_profiles_and_strict_restrictions() {
 #[test]
 fn future_defaults_and_partial_duplicate_destinations() {
     let mut catalog = Catalog::load();
+    // Keep a hypothetical future tier distinct from the real named 380 sets.
+    catalog.items.retain(|item| item.rating != 380);
     for item in &mut catalog.items {
         if item.rating == 344 {
-            item.rating = 380;
+            item.rating = 384;
         }
     }
     let request = BuildRequest::for_discipline("Vengeance");
@@ -745,12 +747,12 @@ fn future_defaults_and_partial_duplicate_destinations() {
         &catalog,
         &request,
         &BuildDefaults {
-            target_rating: 380,
+            target_rating: 384,
             guild: GuildBonus::Alacrity,
         },
     )
     .unwrap();
-    assert_eq!(catalog.items[c.equipment[0].unwrap().item].rating, 380);
+    assert_eq!(catalog.items[c.equipment[0].unwrap().item].rating, 384);
     assert_eq!(catalog.items[c.equipment[10].unwrap().item].rating, 340);
     assert!(c.buffs.guild_alacrity && !c.buffs.guild_critical);
     let mut request = BuildRequest::for_discipline("Vengeance");

@@ -38,7 +38,7 @@ const CATEGORIES: &[&str] = &[
     "crystal",
 ];
 const QUALITIES: &[&str] = &["prototype", "artifact", "legendary", "moddable"];
-const RATINGS: &[&str] = &["340", "344"];
+const RATINGS: &[&str] = &["340", "344", "380"];
 
 fn choices(group: &str) -> &'static [&'static str] {
     match group {
@@ -264,9 +264,15 @@ fn item_row(index: usize, item: &Item, icons: &mut Icons) -> ItemRow {
     for slot in &item.components {
         detail.push(format!("{}: Пустой слот", capitalized(slot)));
     }
+    // The source name of the default Kalikoran variant omits its tertiary stat.
+    let display_name = item.aliases.iter().find(|alias| {
+        item.rating == 380 && alias.strip_prefix(item.name.as_str()).is_some_and(|suffix| {
+            matches!(suffix, " (Accuracy)" | " (Alacrity)" | " (Critical)" | " (Absorb)" | " (Shield)")
+        })
+    }).unwrap_or(&item.name);
     ItemRow {
         id: index as i32,
-        name: item.name.as_str().into(),
+        name: display_name.as_str().into(),
         icon: icons.get(&item.icon),
         quality,
         name_color,
@@ -307,6 +313,7 @@ impl Screen {
     }
 
     fn new(window: &CalculatorWindow) -> Self {
+        window.set_stat_level(Stats::LEVEL);
         let catalog = Catalog::load();
         let character = Character::default();
         let mut icons = Icons::default();

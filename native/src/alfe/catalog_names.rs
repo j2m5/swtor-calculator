@@ -50,6 +50,7 @@ fn match_names(text: &str, catalog: &Catalog, allow_numeric_conflict: bool) -> V
         if expected.is_empty() || input.len() < expected.len() {
             continue;
         }
+        let trailing_punctuation = &name[expected[expected.len() - 1].1..];
         for window in input.windows(expected.len()) {
             let score = window
                 .iter()
@@ -68,7 +69,12 @@ fn match_names(text: &str, catalog: &Catalog, allow_numeric_conflict: bool) -> V
                 });
             let Some(score) = score else { continue };
             let start = window[0].0;
-            let end = window[window.len() - 1].1;
+            let last_word_end = window[window.len() - 1].1;
+            let end = if text[last_word_end..].starts_with(trailing_punctuation) {
+                last_word_end + trailing_punctuation.len()
+            } else {
+                last_word_end
+            };
             if let Some(existing) = found.iter_mut().find(|m| m.start == start && m.end == end) {
                 if score < existing.score {
                     existing.items.clear();
@@ -311,6 +317,22 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn named_purchase_accepts_the_complete_parenthesized_variant() {
+        let catalog = test_catalog(&[
+            "Active Reload Package (Critical)",
+            "Active Reload Package (Alacrity)",
+        ]);
+        assert!(matches!(
+            validation::named_purchase("buy two Active Reload Package (Alacrity)!", &catalog),
+            Some(Ok(GameAction::Buy { item: 1, quantity: 2 }))
+        ));
+        assert!(validation::named_purchase(
+            "buy Active Reload Package (Alacrity) and equip it",
+            &catalog
+        ).is_none());
+    }
+
     #[test]
     fn catalog_spelling_literal_helper_and_guards() {
         let catalog = test_catalog(&["Advanced Accuracy Augment 74"]);

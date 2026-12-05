@@ -2177,5 +2177,3231 @@
       "augment"
     ],
     "price": 21
+  },
+  {
+    "name": "Kalikoran Decimator's Headgear",
+    "aliases": [
+      "Kalikoran Decimator's Headgear (Accuracy)"
+    ],
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-headgear-36"
+  },
+  {
+    "name": "Kalikoran Decimator's Headgear (Alacrity)",
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-headgear-17"
+  },
+  {
+    "name": "Kalikoran Decimator's Headgear (Critical)",
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-headgear-11"
+  },
+  {
+    "name": "Kalikoran Decimator's Cuffs",
+    "rating": 380,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1612, Power: 683, Mastery: 1829",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-cuffs-7"
+  },
+  {
+    "name": "Kalikoran Decimator's Robe",
+    "aliases": [
+      "Kalikoran Decimator's Robe (Critical)"
+    ],
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-robe-40"
+  },
+  {
+    "name": "Kalikoran Decimator's Robe (Accuracy)",
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Accuracy Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-robe-30"
+  },
+  {
+    "name": "Kalikoran Decimator's Robe (Alacrity)",
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-robe-20"
+  },
+  {
+    "name": "Kalikoran Decimator's Gloves",
+    "aliases": [
+      "Kalikoran Decimator's Gloves (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-gloves-14"
+  },
+  {
+    "name": "Kalikoran Decimator's Gloves (Accuracy)",
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-gloves-12"
+  },
+  {
+    "name": "Kalikoran Decimator's Gloves (Critical)",
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-gloves-18"
+  },
+  {
+    "name": "Kalikoran Decimator's Boots",
+    "aliases": [
+      "Kalikoran Decimator's Boots (Critical)"
+    ],
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-boots-32"
+  },
+  {
+    "name": "Kalikoran Decimator's Boots (Accuracy)",
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-boots-40"
+  },
+  {
+    "name": "Kalikoran Decimator's Boots (Alacrity)",
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-boots-22"
+  },
+  {
+    "name": "Kalikoran Decimator's Belt",
+    "rating": 380,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1612, Power: 683, Mastery: 1829",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-belt-25"
+  },
+  {
+    "name": "Kalikoran Decimator's Lower Robe",
+    "aliases": [
+      "Kalikoran Decimator's Lower Robe (Accuracy)"
+    ],
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-lower-robe-17"
+  },
+  {
+    "name": "Kalikoran Decimator's Lower Robe (Alacrity)",
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-lower-robe-29"
+  },
+  {
+    "name": "Kalikoran Decimator's Lower Robe (Critical)",
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.inq.raid.cdps1.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-lower-robe-19"
+  },
+  {
+    "name": "Kalikoran Decimator's Mainhand",
+    "aliases": [
+      "Kalikoran Decimator's Mainhand (Critical)"
+    ],
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-lightsaber-41"
+  },
+  {
+    "name": "Kalikoran Decimator's Mainhand (Accuracy)",
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Accuracy Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-lightsaber-33"
+  },
+  {
+    "name": "Kalikoran Decimator's Mainhand (Alacrity)",
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-lightsaber-32"
+  },
+  {
+    "name": "Kalikoran Decimator's Offhand",
+    "aliases": [
+      "Kalikoran Decimator's Offhand (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-focus-27"
+  },
+  {
+    "name": "Kalikoran Decimator's Offhand (Accuracy)",
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-focus-33"
+  },
+  {
+    "name": "Kalikoran Decimator's Offhand (Critical)",
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-decimators-focus-4"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Helmet",
+    "aliases": [
+      "Kalikoran Quickstrike's Helmet (Accuracy)"
+    ],
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-helmet-33"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Helmet (Alacrity)",
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-helmet-15"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Helmet (Critical)",
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-helmet-32"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Vambraces",
+    "rating": 380,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1612, Power: 683, Mastery: 1829",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-vambraces-21"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Body Armor",
+    "aliases": [
+      "Kalikoran Quickstrike's Body Armor (Critical)"
+    ],
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-body-armor-2"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Body Armor (Accuracy)",
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Accuracy Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-body-armor-28"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Body Armor (Alacrity)",
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-body-armor-21"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Gauntlets",
+    "aliases": [
+      "Kalikoran Quickstrike's Gauntlets (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-gauntlets-13"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Gauntlets (Accuracy)",
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Accuracy Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-gauntlets-22"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Gauntlets (Critical)",
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-gauntlets-3"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Boots",
+    "aliases": [
+      "Kalikoran Quickstrike's Boots (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-boots-28"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Boots (Accuracy)",
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Accuracy Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-boots-22"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Boots (Critical)",
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-boots-29"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Belt",
+    "rating": 380,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1612, Power: 683, Mastery: 1829",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-belt-24"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Legplates",
+    "aliases": [
+      "Kalikoran Quickstrike's Legplates (Accuracy)"
+    ],
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-legplates-15"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Legplates (Alacrity)",
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-legplates-28"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Legplates (Critical)",
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rdps1.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-legplates-2"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Mainhand",
+    "aliases": [
+      "Kalikoran Quickstrike's Mainhand (Critical)"
+    ],
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-lightsaber-15"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Mainhand (Accuracy)",
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Accuracy Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-lightsaber-13"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Mainhand (Alacrity)",
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-lightsaber-28"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Offhand",
+    "aliases": [
+      "Kalikoran Quickstrike's Offhand (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-focus-37"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Offhand (Accuracy)",
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Accuracy Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-focus-34"
+  },
+  {
+    "name": "Kalikoran Quickstrike's Offhand (Critical)",
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quickstrikes-focus-24"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Helmet",
+    "aliases": [
+      "Kalikoran Lifebinder's Helmet (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-helmet-24"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Helmet (Critical)",
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-helmet-34"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Vambraces",
+    "rating": 380,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1612, Power: 683, Mastery: 1829",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-vambraces-8"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Body Armor",
+    "aliases": [
+      "Kalikoran Lifebinder's Body Armor (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-body-armor-3"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Body Armor (Critical)",
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-body-armor-30"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Gauntlets",
+    "aliases": [
+      "Kalikoran Lifebinder's Gauntlets (Critical)"
+    ],
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-gauntlets-16"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Gauntlets (Alacrity)",
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-gauntlets-31"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Boots",
+    "aliases": [
+      "Kalikoran Lifebinder's Boots (Critical)"
+    ],
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-boots-21"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Boots (Alacrity)",
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-boots-7"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Belt",
+    "rating": 380,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1612, Power: 683, Mastery: 1829",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-belt-12"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Legplates",
+    "aliases": [
+      "Kalikoran Lifebinder's Legplates (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-legplates-7"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Legplates (Critical)",
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "kalikoran-ipp.class.bh.raid.rheal.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-legplates-37"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Mainhand",
+    "aliases": [
+      "Kalikoran Lifebinder's Mainhand (Critical)"
+    ],
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-lightsaber-6"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Mainhand (Alacrity)",
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Alacrity Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-lightsaber-23"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Offhand",
+    "aliases": [
+      "Kalikoran Lifebinder's Offhand (Alacrity)"
+    ],
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-focus-22"
+  },
+  {
+    "name": "Kalikoran Lifebinder's Offhand (Critical)",
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Mastery: 1829, Critical Rating: 918",
+    "secondarystat": 918,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-lifebinders-focus-20"
+  },
+  {
+    "name": "Kalikoran Everguard's Helmet",
+    "aliases": [
+      "Kalikoran Everguard's Helmet (Absorb)"
+    ],
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-helmet-7"
+  },
+  {
+    "name": "Kalikoran Everguard's Helmet (Shield)",
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-helmet-20"
+  },
+  {
+    "name": "Kalikoran Everguard's Vambraces",
+    "rating": 380,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1835, Defense Rating: 499, Mastery: 1749",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-vambraces-5"
+  },
+  {
+    "name": "Kalikoran Everguard's Body Armor",
+    "aliases": [
+      "Kalikoran Everguard's Body Armor (Shield)"
+    ],
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-body-armor-25"
+  },
+  {
+    "name": "Kalikoran Everguard's Body Armor (Absorb)",
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Absorption Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-body-armor-13"
+  },
+  {
+    "name": "Kalikoran Everguard's Gauntlets",
+    "aliases": [
+      "Kalikoran Everguard's Gauntlets (Shield)"
+    ],
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-gauntlets-4"
+  },
+  {
+    "name": "Kalikoran Everguard's Gauntlets (Absorb)",
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Absorption Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-gauntlets-25"
+  },
+  {
+    "name": "Kalikoran Everguard's Boots",
+    "aliases": [
+      "Kalikoran Everguard's Boots (Shield)"
+    ],
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-boots-12"
+  },
+  {
+    "name": "Kalikoran Everguard's Boots (Absorb)",
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Absorption Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-boots-40"
+  },
+  {
+    "name": "Kalikoran Everguard's Belt",
+    "rating": 380,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1835, Defense Rating: 499, Mastery: 1749",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-belt-8"
+  },
+  {
+    "name": "Kalikoran Everguard's Legplates",
+    "aliases": [
+      "Kalikoran Everguard's Legplates (Absorb)"
+    ],
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-legplates-33"
+  },
+  {
+    "name": "Kalikoran Everguard's Legplates (Shield)",
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Shield Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.bh.raid.rtank.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-legplates-31"
+  },
+  {
+    "name": "Kalikoran Everguard's Mainhand",
+    "aliases": [
+      "Kalikoran Everguard's Mainhand (Shield)"
+    ],
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-lightsaber-37"
+  },
+  {
+    "name": "Kalikoran Everguard's Mainhand (Absorb)",
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Absorption Rating: 876",
+    "secondarystat": 876,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-lightsaber-39"
+  },
+  {
+    "name": "Kalikoran Everguard's Offhand",
+    "aliases": [
+      "Kalikoran Everguard's Offhand (Absorb)"
+    ],
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-force-shield-24"
+  },
+  {
+    "name": "Kalikoran Everguard's Offhand (Shield)",
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Shield Rating: 876",
+    "secondarystat": 876,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-everguards-force-shield-17"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Headgear",
+    "aliases": [
+      "Kalikoran Guardkeeper's Headgear (Absorb)",
+      "Kalikoran Gatekeeper's Headgear",
+      "Kalikoran Gatekeeper's Headgear (Absorb)"
+    ],
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-headgear-24"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Headgear (Shield)",
+    "aliases": [
+      "Kalikoran Gatekeeper's Headgear (Shield)"
+    ],
+    "rating": 380,
+    "category": "helmet",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.head.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-headgear-33"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Armguards",
+    "aliases": [
+      "Kalikoran Gatekeeper's Armguards"
+    ],
+    "rating": 380,
+    "category": "wrist",
+    "statmodifiers": "Endurance: 1835, Defense Rating: 499, Mastery: 1749",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.wrists.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-armguards-30"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Chestguard",
+    "aliases": [
+      "Kalikoran Guardkeeper's Chestguard (Shield)",
+      "Kalikoran Gatekeeper's Chestguard",
+      "Kalikoran Gatekeeper's Chestguard (Shield)"
+    ],
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-chestguard-22"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Chestguard (Absorb)",
+    "aliases": [
+      "Kalikoran Gatekeeper's Chestguard (Absorb)"
+    ],
+    "rating": 380,
+    "category": "chest",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Absorption Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.chest.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-chestguard-24"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Gauntlets",
+    "aliases": [
+      "Kalikoran Guardkeeper's Gauntlets (Absorb)",
+      "Kalikoran Gatekeeper's Gauntlets",
+      "Kalikoran Gatekeeper's Gauntlets (Absorb)"
+    ],
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-gauntlets-29"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Gauntlets (Shield)",
+    "aliases": [
+      "Kalikoran Gatekeeper's Gauntlets (Shield)"
+    ],
+    "rating": 380,
+    "category": "gloves",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Shield Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.hands.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-gauntlets-5"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Boots",
+    "aliases": [
+      "Kalikoran Guardkeeper's Boots (Shield)",
+      "Kalikoran Gatekeeper's Boots",
+      "Kalikoran Gatekeeper's Boots (Shield)"
+    ],
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-boots-8"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Boots (Absorb)",
+    "aliases": [
+      "Kalikoran Gatekeeper's Boots (Absorb)"
+    ],
+    "rating": 380,
+    "category": "boots",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Absorption Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.feet.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-boots-5"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Belt",
+    "aliases": [
+      "Kalikoran Gatekeeper's Belt"
+    ],
+    "rating": 380,
+    "category": "waist",
+    "statmodifiers": "Endurance: 1835, Defense Rating: 499, Mastery: 1749",
+    "secondarystat": 0,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.waist.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-belt-2"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Greaves",
+    "aliases": [
+      "Kalikoran Guardkeeper's Greaves (Absorb)",
+      "Kalikoran Gatekeeper's Greaves",
+      "Kalikoran Gatekeeper's Greaves (Absorb)"
+    ],
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-greaves-36"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Greaves (Shield)",
+    "aliases": [
+      "Kalikoran Gatekeeper's Greaves (Shield)"
+    ],
+    "rating": 380,
+    "category": "legs",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Shield Rating: 876",
+    "secondarystat": 876,
+    "icon": "kalikoran-ipp.class.war.raid.mtank.t8x2.legs.png",
+    "quality": "artifact",
+    "components": [
+      "augment"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-greaves-30"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Mainhand",
+    "aliases": [
+      "Kalikoran Guardkeeper's Mainhand (Shield)",
+      "Kalikoran Gatekeeper's Mainhand",
+      "Kalikoran Gatekeeper's Mainhand (Shield)"
+    ],
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-saberstaff-31"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Mainhand (Absorb)",
+    "aliases": [
+      "Kalikoran Gatekeeper's Mainhand (Absorb)"
+    ],
+    "rating": 380,
+    "category": "mainhand",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Absorption Rating: 876",
+    "secondarystat": 876,
+    "icon": "sow_random_weapon.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-saberstaff-35"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Offhand",
+    "aliases": [
+      "Kalikoran Guardkeeper's Offhand (Absorb)",
+      "Kalikoran Gatekeeper's Offhand",
+      "Kalikoran Gatekeeper's Offhand (Absorb)"
+    ],
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "secondarystat": 876,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-shield-20"
+  },
+  {
+    "name": "Kalikoran Guardkeeper's Offhand (Shield)",
+    "aliases": [
+      "Kalikoran Gatekeeper's Offhand (Shield)"
+    ],
+    "rating": 380,
+    "category": "offhand",
+    "statmodifiers": "Endurance: 2620, Defense Rating: 1065, Mastery: 1749, Shield Rating: 876",
+    "secondarystat": 876,
+    "icon": "sow_random_offhand.png",
+    "quality": "artifact",
+    "components": [
+      "augment",
+      "crystal"
+    ],
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-guardkeepers-shield-24"
+  },
+  {
+    "name": "Kalikoran Adept Device",
+    "rating": 380,
+    "category": "ear",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_earpiece_red.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-adept-device-3"
+  },
+  {
+    "name": "Kalikoran Bastion Device",
+    "rating": 380,
+    "category": "ear",
+    "statmodifiers": "Endurance: 2620, Shield Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_earpiece_blue.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-bastion-device-3"
+  },
+  {
+    "name": "Kalikoran Bulwark Device",
+    "rating": 380,
+    "category": "ear",
+    "statmodifiers": "Endurance: 2620, Absorption Rating: 876, Defense Rating: 1065, Mastery: 1749",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_earpiece_bluevariant.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-bulwark-device-3"
+  },
+  {
+    "name": "Kalikoran Initiative Device",
+    "rating": 380,
+    "category": "ear",
+    "statmodifiers": "Endurance: 2295, Accuracy Rating: 918, Power: 1310, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_earpiece_yellow.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-initiative-device-3"
+  },
+  {
+    "name": "Kalikoran Quick Savant Device",
+    "rating": 380,
+    "category": "ear",
+    "statmodifiers": "Endurance: 2295, Power: 1310, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_earpiece_green.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-quick-savant-device-3"
+  },
+  {
+    "name": "Active Reload Package (Alacrity)",
+    "aliases": [
+      "Active Reload Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/active-reload-package-42"
+  },
+  {
+    "name": "Active Reload Package (Critical)",
+    "aliases": [
+      "Active Reload Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/active-reload-package-45"
+  },
+  {
+    "name": "Advanced Scanning Package (Alacrity)",
+    "aliases": [
+      "Advanced Scanning Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/advanced-scanning-package-36"
+  },
+  {
+    "name": "Advanced Scanning Package (Critical)",
+    "aliases": [
+      "Advanced Scanning Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141146408832203448"
+  },
+  {
+    "name": "Aggressive Treatment Package (Alacrity)",
+    "aliases": [
+      "Aggressive Treatment Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/aggressive-treatment-package-28"
+  },
+  {
+    "name": "Aggressive Treatment Package (Critical)",
+    "aliases": [
+      "Aggressive Treatment Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141112398092840363"
+  },
+  {
+    "name": "Ballast Point Package (Absorb)",
+    "aliases": [
+      "Ballast Point Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Absorption Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/ballast-point-package-31"
+  },
+  {
+    "name": "Ballast Point Package (Shield)",
+    "aliases": [
+      "Ballast Point Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Defense Rating: 831, Mastery: 1877, Shield Rating: 876",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141047017972287800"
+  },
+  {
+    "name": "Berserker's Call Package (Alacrity)",
+    "aliases": [
+      "Berserker's Call Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141141694382242427"
+  },
+  {
+    "name": "Berserker's Call Package (Critical)",
+    "aliases": [
+      "Berserker's Call Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/berserkers-call-package-29"
+  },
+  {
+    "name": "Berserker's Package (Alacrity)",
+    "aliases": [
+      "Berserker's Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141048785026615036"
+  },
+  {
+    "name": "Berserker's Package (Critical)",
+    "aliases": [
+      "Berserker's Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/berserkers-package-12"
+  },
+  {
+    "name": "Champion's Precision Package (Alacrity)",
+    "aliases": [
+      "Champion's Precision Package",
+      "Champion Precision Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141084698644700859"
+  },
+  {
+    "name": "Champion's Precision Package (Critical)",
+    "aliases": [
+      "Champion's Precision Package",
+      "Champion Precision Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/champions-precision-package-27"
+  },
+  {
+    "name": "Concentrated Fire Package (Alacrity)",
+    "aliases": [
+      "Concentrated Fire Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140931719946555860"
+  },
+  {
+    "name": "Concentrated Fire Package (Critical)",
+    "aliases": [
+      "Concentrated Fire Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/concentrated-fire-package-24"
+  },
+  {
+    "name": "Dispatcher Package (Alacrity)",
+    "aliases": [
+      "Dispatcher Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/dispatcher-package-23"
+  },
+  {
+    "name": "Dispatcher Package (Critical)",
+    "aliases": [
+      "Dispatcher Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140981966301245981"
+  },
+  {
+    "name": "Dying Precision Package (Alacrity)",
+    "aliases": [
+      "Dying Precision Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141054000251292488"
+  },
+  {
+    "name": "Dying Precision Package (Critical)",
+    "aliases": [
+      "Dying Precision Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/dying-precision-package-16"
+  },
+  {
+    "name": "Dynamic Force Package (Alacrity)",
+    "aliases": [
+      "Dynamic Force Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141100310993394365"
+  },
+  {
+    "name": "Dynamic Force Package (Critical)",
+    "aliases": [
+      "Dynamic Force Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/dynamic-force-package-24"
+  },
+  {
+    "name": "Empowered Restorer Package (Alacrity)",
+    "aliases": [
+      "Empowered Restorer Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/empowered-restorer-package-32"
+  },
+  {
+    "name": "Empowered Restorer Package (Critical)",
+    "aliases": [
+      "Empowered Restorer Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141060120930276663"
+  },
+  {
+    "name": "Energy Regulators Package (Alacrity)",
+    "aliases": [
+      "Energy Regulators Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/energy-regulators-package-11"
+  },
+  {
+    "name": "Energy Regulators Package (Critical)",
+    "aliases": [
+      "Energy Regulators Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141121792665920136"
+  },
+  {
+    "name": "Entertainer Package (Alacrity)",
+    "aliases": [
+      "Entertainer Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141123404385688541"
+  },
+  {
+    "name": "Entertainer Package (Critical)",
+    "aliases": [
+      "Entertainer Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/entertainer-package-32"
+  },
+  {
+    "name": "Fearless Victor Package (Alacrity)",
+    "aliases": [
+      "Fearless Victor Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141029166112457565"
+  },
+  {
+    "name": "Fearless Victor Package (Critical)",
+    "aliases": [
+      "Fearless Victor Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/fearless-victor-package-45"
+  },
+  {
+    "name": "Field Medic's Package (Alacrity)",
+    "aliases": [
+      "Field Medic's Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140968651176193997"
+  },
+  {
+    "name": "Field Medic's Package (Critical)",
+    "aliases": [
+      "Field Medic's Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/field-medics-package-14"
+  },
+  {
+    "name": "Final Breath Package (Absorb)",
+    "aliases": [
+      "Final Breath Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Defense Rating: 831, Mastery: 1877, Absorption Rating: 876",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141001325012829428"
+  },
+  {
+    "name": "Final Breath Package (Shield)",
+    "aliases": [
+      "Final Breath Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Shield Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/final-breath-package-15"
+  },
+  {
+    "name": "Force Resistance Package (Assassin/Shadow, Absorb)",
+    "aliases": [
+      "Force Resistance Package",
+      "Force Resistance Package (Absorb)"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Absorption Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/force-resistance-package-90"
+  },
+  {
+    "name": "Force Resistance Package (Assassin/Shadow, Shield)",
+    "aliases": [
+      "Force Resistance Package",
+      "Force Resistance Package (Shield)"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Shield Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/force-resistance-package-44"
+  },
+  {
+    "name": "Force Resistance Package (Juggernaut/Guardian, Absorb)",
+    "aliases": [
+      "Force Resistance Package",
+      "Force Resistance Package (Absorb)"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Absorption Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/force-resistance-package-37"
+  },
+  {
+    "name": "Force Resistance Package (Juggernaut/Guardian, Shield)",
+    "aliases": [
+      "Force Resistance Package",
+      "Force Resistance Package (Shield)"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Shield Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/force-resistance-package-91"
+  },
+  {
+    "name": "Force Training Package (Alacrity)",
+    "aliases": [
+      "Force Training Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/force-training-package-29"
+  },
+  {
+    "name": "Force Training Package (Critical)",
+    "aliases": [
+      "Force Training Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141163316756394323"
+  },
+  {
+    "name": "Gathering Storm Package (Alacrity)",
+    "aliases": [
+      "Gathering Storm Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/gathering-storm-package-34"
+  },
+  {
+    "name": "Gathering Storm Package (Critical)",
+    "aliases": [
+      "Gathering Storm Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141130706906013792"
+  },
+  {
+    "name": "Improved Targeting Package (Alacrity)",
+    "aliases": [
+      "Improved Targeting Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141031280100638974"
+  },
+  {
+    "name": "Improved Targeting Package (Critical)",
+    "aliases": [
+      "Improved Targeting Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/improved-targeting-package-11"
+  },
+  {
+    "name": "Locked and Loaded Package (Alacrity)",
+    "aliases": [
+      "Locked and Loaded Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/locked-and-loaded-package-42"
+  },
+  {
+    "name": "Locked and Loaded Package (Critical)",
+    "aliases": [
+      "Locked and Loaded Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141047129456375190"
+  },
+  {
+    "name": "Mandalorian Armaments Package (Alacrity)",
+    "aliases": [
+      "Mandalorian Armaments Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141111403086448585"
+  },
+  {
+    "name": "Mandalorian Armaments Package (Critical)",
+    "aliases": [
+      "Mandalorian Armaments Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/mandalorian-armaments-package-30"
+  },
+  {
+    "name": "Mini Shield Package (Alacrity)",
+    "aliases": [
+      "Mini Shield Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/mini-shield-package-25"
+  },
+  {
+    "name": "Mini Shield Package (Critical)",
+    "aliases": [
+      "Mini Shield Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140960310112284792"
+  },
+  {
+    "name": "Nimble Master Package (Alacrity)",
+    "aliases": [
+      "Nimble Master Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/nimble-master-package-30"
+  },
+  {
+    "name": "Nimble Master Package (Critical)",
+    "aliases": [
+      "Nimble Master Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141124543777834436"
+  },
+  {
+    "name": "Overcharged Cells Package (Alacrity)",
+    "aliases": [
+      "Overcharged Cells Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/overcharged-cells-package-36"
+  },
+  {
+    "name": "Overcharged Cells Package (Critical)",
+    "aliases": [
+      "Overcharged Cells Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141051626672125396"
+  },
+  {
+    "name": "Preserver's Package (Alacrity)",
+    "aliases": [
+      "Preserver's Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/preservers-package-11"
+  },
+  {
+    "name": "Preserver's Package (Critical)",
+    "aliases": [
+      "Preserver's Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141013572676393304"
+  },
+  {
+    "name": "Retaliator Package (Absorb)",
+    "aliases": [
+      "Retaliator Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Defense Rating: 831, Mastery: 1877, Absorption Rating: 876",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141074264536489142"
+  },
+  {
+    "name": "Retaliator Package (Shield)",
+    "aliases": [
+      "Retaliator Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Shield Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/retaliator-package-31"
+  },
+  {
+    "name": "Revitalize Package (Alacrity)",
+    "aliases": [
+      "Revitalize Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141097781061930970"
+  },
+  {
+    "name": "Revitalize Package (Critical)",
+    "aliases": [
+      "Revitalize Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/revitalize-package-38"
+  },
+  {
+    "name": "Second Wind Package (Alacrity)",
+    "aliases": [
+      "Second Wind Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/second-wind-package-21"
+  },
+  {
+    "name": "Second Wind Package (Critical)",
+    "aliases": [
+      "Second Wind Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141058459485251070"
+  },
+  {
+    "name": "Shadowcraft Package (Alacrity)",
+    "aliases": [
+      "Shadowcraft Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140978474354350510"
+  },
+  {
+    "name": "Shadowcraft Package (Critical)",
+    "aliases": [
+      "Shadowcraft Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/shadowcraft-package-38"
+  },
+  {
+    "name": "Shock Trooper Package (Alacrity)",
+    "aliases": [
+      "Shock Trooper Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/shock-trooper-package-32"
+  },
+  {
+    "name": "Shock Trooper Package (Critical)",
+    "aliases": [
+      "Shock Trooper Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140966494134974608"
+  },
+  {
+    "name": "Specialist Package (Alacrity)",
+    "aliases": [
+      "Specialist Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141117344753245960"
+  },
+  {
+    "name": "Specialist Package (Critical)",
+    "aliases": [
+      "Specialist Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/specialist-package-24"
+  },
+  {
+    "name": "Squad Leader Package (Absorb)",
+    "aliases": [
+      "Squad Leader Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Absorption Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/squad-leader-package-18"
+  },
+  {
+    "name": "Squad Leader Package (Shield)",
+    "aliases": [
+      "Squad Leader Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Defense Rating: 831, Mastery: 1877, Shield Rating: 876",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141179838093097421"
+  },
+  {
+    "name": "Stationary Grit Package (Absorb)",
+    "aliases": [
+      "Stationary Grit Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Absorption Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/stationary-grit-package-9"
+  },
+  {
+    "name": "Stationary Grit Package (Shield)",
+    "aliases": [
+      "Stationary Grit Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Defense Rating: 831, Mastery: 1877, Shield Rating: 876",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_bluevariant.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141156260671170166"
+  },
+  {
+    "name": "Stimulated Package (Alacrity)",
+    "aliases": [
+      "Stimulated Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/stimulated-package-35"
+  },
+  {
+    "name": "Stimulated Package (Critical)",
+    "aliases": [
+      "Stimulated Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141042438766389132"
+  },
+  {
+    "name": "Supercommando Package (Absorb)",
+    "aliases": [
+      "Supercommando Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Defense Rating: 831, Mastery: 1877, Absorption Rating: 876",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141159062765535513"
+  },
+  {
+    "name": "Supercommando Package (Shield)",
+    "aliases": [
+      "Supercommando Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Shield Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/supercommando-package-31"
+  },
+  {
+    "name": "Tactician Package (Alacrity)",
+    "aliases": [
+      "Tactician Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/tactician-package-12"
+  },
+  {
+    "name": "Tactician Package (Critical)",
+    "aliases": [
+      "Tactician Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140915641326066910"
+  },
+  {
+    "name": "Tactician's Focus Package (Alacrity)",
+    "aliases": [
+      "Tactician's Focus Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/tacticians-focus-package-33"
+  },
+  {
+    "name": "Tactician's Focus Package (Critical)",
+    "aliases": [
+      "Tactician's Focus Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140970689261103773"
+  },
+  {
+    "name": "Target Eliminator Package (Alacrity)",
+    "aliases": [
+      "Target Eliminator Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141146361403543405"
+  },
+  {
+    "name": "Target Eliminator Package (Critical)",
+    "aliases": [
+      "Target Eliminator Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/target-eliminator-package-43"
+  },
+  {
+    "name": "Trapper Package (Alacrity)",
+    "aliases": [
+      "Trapper Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141130989979709439"
+  },
+  {
+    "name": "Trapper Package (Critical)",
+    "aliases": [
+      "Trapper Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/trapper-package-40"
+  },
+  {
+    "name": "Trishin's Retort Package (Absorb)",
+    "aliases": [
+      "Trishin's Retort Package",
+      "Treshin's Retort Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Defense Rating: 831, Mastery: 1877, Absorption Rating: 876",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141088130998301847"
+  },
+  {
+    "name": "Trishin's Retort Package (Shield)",
+    "aliases": [
+      "Trishin's Retort Package",
+      "Treshin's Retort Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2613, Shield Rating: 876, Defense Rating: 831, Mastery: 1877",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 876,
+    "icon": "6_0_implant_blue.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/trishins-retort-package-38"
+  },
+  {
+    "name": "Unmatched Haste Package (Alacrity)",
+    "aliases": [
+      "Unmatched Haste Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Alacrity Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16140938180572084045"
+  },
+  {
+    "name": "Unmatched Haste Package (Critical)",
+    "aliases": [
+      "Unmatched Haste Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Critical Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_red.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/unmatched-haste-package-25"
+  },
+  {
+    "name": "Veteran Ranger Package (Alacrity)",
+    "aliases": [
+      "Veteran Ranger Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/veteran-ranger-package-41"
+  },
+  {
+    "name": "Veteran Ranger Package (Critical)",
+    "aliases": [
+      "Veteran Ranger Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141019266515563361"
+  },
+  {
+    "name": "Vicious Thirst Package (Alacrity)",
+    "aliases": [
+      "Vicious Thirst Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Alacrity Rating: 918, Mastery: 1829",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/vicious-thirst-package-20"
+  },
+  {
+    "name": "Vicious Thirst Package (Critical)",
+    "aliases": [
+      "Vicious Thirst Package"
+    ],
+    "rating": 380,
+    "category": "implant",
+    "statmodifiers": "Endurance: 2186, Power: 1419, Mastery: 1829, Critical Rating: 918",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 918,
+    "icon": "6_0_implant_green.png",
+    "quality": "legendary",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/16141134881636450402"
+  },
+  {
+    "name": "Kalikoran Relic of Avoidance",
+    "rating": 380,
+    "category": "relic",
+    "statmodifiers": "Absorption Rating: 1497, Defense Rating: 423, Mastery: 1107",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 1497,
+    "icon": "6_0_relics_proc_blue.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-relic-of-avoidance-3"
+  },
+  {
+    "name": "Kalikoran Relic of Devastating Vengeance",
+    "rating": 380,
+    "category": "relic",
+    "statmodifiers": "Endurance: 1107, Power: 423",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_red.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-relic-of-devastating-vengeance-3"
+  },
+  {
+    "name": "Kalikoran Relic of Ephemeral Mending",
+    "rating": 380,
+    "category": "relic",
+    "statmodifiers": "Endurance: 1107, Power: 423",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_green.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-relic-of-ephemeral-mending-3"
+  },
+  {
+    "name": "Kalikoran Relic of Focused Retribution",
+    "rating": 380,
+    "category": "relic",
+    "statmodifiers": "Endurance: 1107, Power: 423",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_red.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-relic-of-focused-retribution-3"
+  },
+  {
+    "name": "Kalikoran Relic of Reactive Warding",
+    "rating": 380,
+    "category": "relic",
+    "statmodifiers": "Defense Rating: 423, Mastery: 1107",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_blue.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-relic-of-reactive-warding-3"
+  },
+  {
+    "name": "Kalikoran Relic of Serendipitous Assault",
+    "rating": 380,
+    "category": "relic",
+    "statmodifiers": "Endurance: 1107, Power: 423",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 0,
+    "icon": "6_0_relics_proc_red.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-relic-of-serendipitous-assault-3"
+  },
+  {
+    "name": "Kalikoran Relic of the Shield Matrix",
+    "rating": 380,
+    "category": "relic",
+    "statmodifiers": "Shield Rating: 1497, Defense Rating: 423, Mastery: 1107",
+    "components": [
+      "augment"
+    ],
+    "secondarystat": 1497,
+    "icon": "6_0_relics_proc_blue.png",
+    "quality": "artifact",
+    "price": 21,
+    "source": "https://swtor.jedipedia.net/en/itm/kalikoran-relic-of-the-shield-matrix-3"
   }
 ]

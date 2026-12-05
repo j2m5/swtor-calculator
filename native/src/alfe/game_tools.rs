@@ -17,6 +17,9 @@ pub(super) fn grounded_build(conversation: &[ChatMessage]) -> Option<alfe::Build
     let constraints = constraints::parse(&text).ok()?;
     let ratings = super::ratings::parse(&constraints.residual).ok()?;
     let (profile, build_terms) = alfe::resolve_build_terms(&ratings.residual)?;
+    if ratings.family_note(&profile, scope.russian).is_some() {
+        return None;
+    }
     let filler = words("я хочу собери собрать соберите создай дай билд комплект шмот снаряжение для ситх ситха в на дисциплине дисциплина спек спека спеке спеком пожалуйста мне полный готовый и i d would like want to build assemble please a an the for in discipline spec sith gear full and");
     let mut request = alfe::BuildRequest::for_discipline(&profile.name);
     request.gcd = constraints.gcd;
@@ -193,7 +196,10 @@ impl Scope {
         if any(&["извлеки", "извлечь", "вытащи", "extract", "remove"]) {
             scope.allowed.insert("extract".into());
         }
-        if any(&[
+        let set_command = words.iter().enumerate().any(|(i, word)| {
+            *word == "set" && !super::ratings::kalikoran_set_noun(&words[..i])
+        });
+        if set_command || any(&[
             "включи",
             "выключи",
             "активируй",
@@ -201,7 +207,6 @@ impl Scope {
             "enable",
             "disable",
             "activate",
-            "set",
             "apply",
             "выставь",
         ]) {

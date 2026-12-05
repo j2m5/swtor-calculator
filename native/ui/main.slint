@@ -76,6 +76,7 @@ export component CalculatorWindow inherits Window {
     in property <[SlotRow]> bag-rows;
     in property <[SlotRow]> gear-rows;
     in property <[StatRow]> stat-rows;
+    in property <int> stat-level;
     in property <[BuffRow]> buff-rows;
     in property <[FilterOption]> type-filters;
     in property <[FilterOption]> quality-filters;
@@ -182,9 +183,9 @@ export component CalculatorWindow inherits Window {
                     Rectangle { x: 1px; y: (parent.height - 1px - self.height) / 2; width: 37px; height: 37px; border-radius: 3px; border-width: 1px; border-color: row.quality; background: #050e15; ArtworkImage { x: 1px; y: 1px; width: 35px; height: 35px; original: row.icon; } }
                     item-name := ReadingText {
                         x: 47px; y: (parent.height - 1px - self.height - price.height) / 2;
-                        width: 207px; height: self.preferred-height;
+                        width: 207px; height: min(self.preferred-height, parent.height - price.height - 1px);
                         text: row.name; color: row.name-color; font-size: root.reading-font-size;
-                        wrap: word-wrap;
+                        wrap: word-wrap; overflow: elide;
                     }
                     price := CreditAmount { x: item-name.x; y: item-name.y + item-name.height; width: item-name.width; height: 19px; amount: row.price; }
                     Rectangle { x: 0px; y: parent.height - self.height; width: parent.width; height: 1px; background: #85827d; }
@@ -223,7 +224,7 @@ export component CalculatorWindow inherits Window {
         }
 
         // These are computed values from Rust, in the same four groups as the Vue screen.
-        BrowserBoldText { x: 350px; y: 265px; width: 208px; height: 25px; text: "Ratings"; color: #d4d1cb; font-size: root.reading-font-size; }
+        BrowserBoldText { x: 350px; y: 265px; width: 208px; height: 25px; text: "Ratings · ур. " + root.stat-level; color: #d4d1cb; font-size: root.reading-font-size; }
         BrowserBoldText { x: 350px; y: 554px; width: 208px; height: 25px; text: "Defense"; color: #d4d1cb; font-size: root.reading-font-size; }
         BrowserBoldText { x: 597px; y: 265px; width: 222px; height: 25px; text: "Ranged/Melee"; color: #d4d1cb; font-size: root.reading-font-size; }
         BrowserBoldText { x: 597px; y: 414px; width: 222px; height: 25px; text: "Force/Tech"; color: #d4d1cb; font-size: root.reading-font-size; }

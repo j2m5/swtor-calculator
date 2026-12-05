@@ -227,6 +227,118 @@ fn grounded_build_accepts_only_the_actual_typed_player_inputs() {
 }
 
 #[test]
+fn named_kalikoran_orders_keep_the_gear_tier_and_requested_family() {
+    let catalog = Catalog::load();
+    for (prompt, name) in [
+        ("Build Arsenal with Kalikoran gear", "Arsenal/Gunnery"),
+        ("Собери билд для Arsenal в каликоране", "Arsenal/Gunnery"),
+        (
+            "Build Arsenal in the Kalikoran Quickstrike set",
+            "Arsenal/Gunnery",
+        ),
+    ] {
+        let history = [ChatMessage {
+            role: "user".into(),
+            content: prompt.into(),
+        }];
+        let request = game_tools::grounded_build(&history).expect(prompt);
+        assert_eq!(request.discipline, name);
+        assert_eq!(request.rating, Some(380));
+        assert!(validation::OrderValidation::new(&history)
+            .build(&request, &catalog)
+            .is_ok());
+    }
+    let mut request = BuildRequest::for_discipline("Arsenal/Gunnery");
+    request.rating = Some(380);
+    for title in ["Kalikoran Adept Device", "Kalikoran Decimator's Headgear"] {
+        let order = format!("keep {title}");
+        let parsed = ratings::parse(&order).unwrap();
+        assert_eq!(parsed.gear, None);
+        assert_eq!(parsed.kalikoran_family, None);
+        assert_eq!(parsed.residual, order.to_lowercase());
+    }
+    let history = [ChatMessage {
+        role: "user".into(),
+        content: "Build Arsenal in the Kalikoran Quickstrike set and set Zeal".into(),
+    }];
+    assert!(game_tools::Scope::from_conversation(&history)
+        .allowed
+        .contains("set_buff"));
+    for prompt in [
+        "Build Arsenal in the Kalikoran Decimator set",
+        "Build Arsenal with Kalikoran gear at item rating 344",
+        "Build Arsenal without Kalikoran gear",
+    ] {
+        let history = [ChatMessage {
+            role: "user".into(),
+            content: prompt.into(),
+        }];
+        assert!(game_tools::grounded_build(&history).is_none(), "{prompt}");
+        assert!(validation::OrderValidation::new(&history)
+            .build(&request, &catalog)
+            .is_err(), "{prompt}");
+    }
+    let config = ProviderConfig::from_settings(
+        Some("http://127.0.0.1:1/v1".into()),
+        Some("fixture".into()),
+        100,
+    )
+    .unwrap();
+    for prompt in [
+        "Build Arsenal in the Kalikoran Decimator set",
+        "Собери билд для Arsenal в Kalikoran Decimator",
+    ] {
+        let history = [ChatMessage {
+            role: "user".into(),
+            content: prompt.into(),
+        }];
+        let reply = run(
+            &config, &catalog, &Character::default(), &history,
+            &AtomicBool::new(false), |_| {},
+        )
+        .unwrap();
+        assert!(reply.character.is_none());
+        assert!(
+            reply.text.contains("Quickstrike") && reply.text.contains("Decimator"),
+            "{}", reply.text
+        );
+    }
+}
+
+#[test]
+fn the_players_380_request_equips_the_correct_set_and_identifies_the_stat_level() {
+    let catalog = Catalog::load();
+    for (prompt, level) in [
+        ("Собери билд для Arsenal с рейтингом экипировки 380", "уровня 80"),
+        ("Build Arsenal with item rating 380", "level 80"),
+    ] {
+        let history = [ChatMessage {
+            role: "user".into(),
+            content: prompt.into(),
+        }];
+        let request = game_tools::grounded_build(&history).expect(prompt);
+        assert_eq!(request.rating, Some(380));
+        let mut model = Script {
+            arguments: compact_build_inputs(&request),
+            tool: Value::Null,
+        };
+        let result = run_grounded_build(
+            &mut model, &catalog, &Character::default(), &history,
+            request, false, &AtomicBool::new(false), |_| {},
+        )
+        .unwrap();
+        let player = result.character.expect("explicit order equips the build");
+        let equipped: Vec<_> = player.equipment.iter()
+            .map(|slot| &catalog.items[slot.expect("all slots filled").item])
+            .collect();
+        assert!(equipped.iter().all(|item| item.rating == 380));
+        assert!(equipped[..9].iter()
+            .all(|item| item.name.starts_with("Kalikoran Quickstrike's ")));
+        assert!(result.text.contains(level), "{}", result.text);
+    }
+}
+
+#[test]
 fn grounded_build_does_not_attribute_empty_wrong_or_extra_inputs_to_the_model() {
     let expected = BuildRequest::for_discipline("Shield Tech/Shield Specialist");
     for arguments in [

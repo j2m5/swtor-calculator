@@ -320,6 +320,9 @@ impl OrderValidation {
         }
         let tokens = tokens(&self.text);
         let ratings = super::ratings::parse(&self.text)?;
+        if let Some(reason) = ratings.family_note(&profile, false) {
+            return Err(reason);
+        }
         if let Some(expected) = ratings.augment_policy() {
             let mut selected = request.augments;
             if let Augments::Split(pair) = &mut selected {

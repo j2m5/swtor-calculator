@@ -398,7 +398,16 @@ fn run_inner(
             cancelled(cancel)?;
             return Ok(TurnResult::answer(game_tools::split_question(scope.russian).into()));
         }
-        let options = swtor_core::alfe::search_disciplines(&query);
+        let named_set = ratings::parse(&query)
+            .ok()
+            .filter(|r| r.kalikoran_family.is_some());
+        let terms = named_set.as_ref().map_or(query.as_str(), |r| r.residual.as_str());
+        let options = swtor_core::alfe::search_disciplines(terms);
+        if let (Some(ratings), [profile]) = (&named_set, options.as_slice()) {
+            if let Some(note) = ratings.family_note(profile, scope.russian) {
+                return Ok(TurnResult::answer(note));
+            }
+        }
         let revision_without_profile =
             options.is_empty() && ratings::BuildUpdate::from_prompt(&query).is_some();
         if options.is_empty()
@@ -1881,6 +1890,16 @@ fn build_summary(
             "Augments"
         }
     );
+    if character.equipment.iter().flatten()
+        .any(|owned| catalog.items[owned.item].rating == 380)
+    {
+        let level = swtor_core::Stats::LEVEL;
+        text.push_str(&if russian {
+            format!("Проценты характеристик и цели ГКД рассчитаны для уровня {level}.\n")
+        } else {
+            format!("Stat percentages and GCD targets use level {level}.\n")
+        });
+    }
     if mixed {
         let distribution = augment_counts
             .iter()

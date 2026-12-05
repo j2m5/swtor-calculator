@@ -65,9 +65,60 @@ struct State {
 fn role_item(item: &Item, role: Role) -> bool {
     let s = item.stats;
     match role {
-        Role::Tank => s.accuracy == 0 && s.alacrity == 0 && s.critical == 0,
+        // Shield Tech's configured Mandalorian Armaments effect has a Critical
+        // variant. Named implant eligibility is checked separately below.
+        Role::Tank => {
+            s.accuracy == 0
+                && s.alacrity == 0
+                && (s.critical == 0 || (item.category == "implant" && item.rating == 380))
+        }
         Role::Healer => s.defense == 0 && s.shield == 0 && s.absorb == 0 && s.accuracy == 0,
         Role::Damage => s.defense == 0 && s.shield == 0 && s.absorb == 0,
+    }
+}
+/// Kalikoran uses class/role families and named legendary effects. Older tiers
+/// retain their original keyword and generic implant-stat selection rules.
+pub(super) fn kalikoran_compatible(item: &Item, slot: usize, profile: &Discipline) -> bool {
+    if item.rating != 380 {
+        return true;
+    }
+    match slot {
+        0..=8 => {
+            let family = profile.kalikoran_family();
+            item.name.starts_with(&format!("Kalikoran {family}'s "))
+        }
+        10 | 11 => {
+            fn effect(name: &str) -> &str {
+                [" (Critical)", " (Alacrity)", " (Shield)", " (Absorb)"]
+                    .iter()
+                    .find_map(|suffix| name.strip_suffix(suffix))
+                    .unwrap_or(name)
+            }
+            let expected = effect(&profile.implants[slot - 10]);
+            let matches_effect = |base: &str| {
+                base == expected || item.aliases.iter().any(|alias| effect(alias) == expected)
+            };
+            if let Some((base, qualifier)) = item
+                .name
+                .strip_suffix(')')
+                .and_then(|name| name.rsplit_once(" ("))
+            {
+                if let Some((class, stat)) = qualifier.split_once(", ") {
+                    // Force Resistance grants different source abilities for
+                    // the two tank classes, despite sharing its effect alias.
+                    return class == profile.bound_to_class
+                        && matches_effect(base)
+                        && ["Critical", "Alacrity", "Shield", "Absorb"].contains(&stat);
+                }
+            }
+            matches_effect(effect(&item.name))
+        }
+        12 | 13 if profile.role == Role::Tank => item.name.ends_with(if slot == 12 {
+            "Shield Matrix"
+        } else {
+            "Avoidance"
+        }),
+        _ => true,
     }
 }
 // Accuracy is limited to these gear/enhancement destinations. Augments may
@@ -144,6 +195,7 @@ fn steps(
             if item.category != category
                 || !item.components.iter().any(|c| c != "augment")
                 || !slot_item(item, slot, profile.role)
+                || !kalikoran_compatible(item, slot, profile)
             {
                 return Err("Requested shell is incompatible with slot".into());
             }
@@ -155,8 +207,12 @@ fn steps(
                 .enumerate()
                 .filter(|(_, item)| item.category == category && item.rating > 0)
                 .filter(|(_, item)| slot_item(item, slot, profile.role))
+                .filter(|(_, item)| kalikoran_compatible(item, slot, profile))
                 .filter(|(_, item)| {
                     if category == "implant" {
+                        if item.rating == 380 {
+                            return role_item(item, profile.role);
+                        }
                         let name = &profile.implants[slot - 10];
                         let stat = implant_map
                             .iter()
@@ -181,7 +237,8 @@ fn steps(
                         }
                     } else {
                         role_item(item, profile.role)
-                            && (category == "ear"
+                            && (item.rating == 380
+                                || category == "ear"
                                 // DPS armor can come from any compatible line. Weapons are class-specific.
                                 || (profile.role == Role::Damage && slot <= 6)
                                 || profile.keywords.iter().any(|k| item.name.contains(k)))
@@ -236,6 +293,7 @@ fn steps(
                             .min()
                             .ok_or("No augments in catalog")?,
                     ),
+                    ("crystal", _) if request.rating == Some(380) => None,
                     _ => request.rating,
                 };
                 ranked(catalog, options, strict, defaults.target_rating)

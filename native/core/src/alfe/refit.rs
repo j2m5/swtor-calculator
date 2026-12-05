@@ -80,7 +80,11 @@ fn valid_item(item: &Item, role: Role, slot: usize) -> bool {
     let role_ok = match role {
         Role::Damage => s.defense == 0 && s.shield == 0 && s.absorb == 0,
         Role::Healer => s.defense == 0 && s.shield == 0 && s.absorb == 0 && s.accuracy == 0,
-        Role::Tank => s.accuracy == 0 && s.alacrity == 0 && s.critical == 0,
+        Role::Tank => {
+            s.accuracy == 0
+                && s.alacrity == 0
+                && (s.critical == 0 || (item.category == "implant" && item.rating == 380))
+        }
     };
     role_ok
         && (role != Role::Damage
@@ -89,8 +93,14 @@ fn valid_item(item: &Item, role: Role, slot: usize) -> bool {
 }
 
 fn gear_compatible(item: &Item, slot: usize, profile: &Discipline) -> bool {
-    if item.category != EQUIPMENT_SLOTS[slot] || !valid_item(item, profile.role, slot) {
+    if item.category != EQUIPMENT_SLOTS[slot]
+        || !valid_item(item, profile.role, slot)
+        || !super::build::kalikoran_compatible(item, slot, profile)
+    {
         return false;
+    }
+    if item.rating == 380 && slot <= 11 {
+        return true;
     }
     match slot {
         7 | 8 => profile.keywords.iter().any(|k| item.name.contains(k)),
@@ -229,6 +239,9 @@ impl Search<'_> {
                 if !valid_item(item, self.profile.role, slot) {
                     violations += 1;
                 }
+                if !super::build::kalikoran_compatible(item, slot, &self.profile) {
+                    violations += 1;
+                }
                 // Preserve role-neutral existing items. Enforce the original DPS
                 // accuracy placement restriction on the complete real assembly.
                 if self.profile.role == Role::Damage
@@ -310,6 +323,7 @@ impl Search<'_> {
                 } else {
                     gear_compatible(item, slot, &self.profile)
                         || (self.request.modular.get(&slot) == Some(&owned.item)
+                            && super::build::kalikoran_compatible(item, slot, &self.profile)
                             && valid_item(item, self.profile.role, slot))
                 }
             {
@@ -743,6 +757,7 @@ pub fn refit(
         if *slot >= 14
             || item.category != EQUIPMENT_SLOTS[*slot]
             || !item.components.iter().any(|c| c != "augment")
+            || !super::build::kalikoran_compatible(item, *slot, &profile)
         {
             return Err("Requested shell is incompatible with slot".into());
         }
@@ -861,7 +876,7 @@ pub fn refit(
     let reached = best.reached();
     let mut diagnostics = Vec::new();
     if best.violations > 0 {
-        diagnostics.push(format!("{} equipment constraints remain unsatisfied (role/accuracy placement, explicit ratings, requested shell or augment removal); locked slots were preserved", best.violations));
+        diagnostics.push(format!("{} equipment constraints remain unsatisfied (role/family/legendary effect/accuracy placement, explicit ratings, requested shell or augment removal); locked slots were preserved", best.violations));
     }
     if !reached && !editable.iter().any(|e| *e) {
         diagnostics.push("All equipment slots are locked or excluded from editing".into());

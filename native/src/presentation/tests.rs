@@ -53,6 +53,40 @@ fn selected_options_and_shop_share_original_ids_after_multiple_selections() {
 }
 
 #[test]
+fn rating_filter_exposes_380_and_selects_only_the_new_shop_items() {
+    let catalog = Catalog::load();
+    let mut filters = Filters::default();
+    filters.toggle("rating", "380");
+    assert!(filters.options("rating").iter().any(|row| row.value == "380" && row.selected));
+    filters.toggle("category", "ear");
+    let entries = filters.visible(&catalog);
+    assert!(entries.iter().any(|&id| catalog.items[id].name == "Kalikoran Adept Device"));
+    assert!(entries.iter().all(|&id| catalog.items[id].category == "ear" && catalog.items[id].rating == 380));
+}
+
+#[test]
+fn shop_labels_identify_the_tertiary_on_every_decimator_helmet() {
+    let catalog = Catalog::load();
+    let mut icons = Icons::default();
+    let mut names = Vec::new();
+    for (index, item) in catalog.items.iter().enumerate() {
+        if item.category == "helmet" && item.name.starts_with("Kalikoran Decimator's ") {
+            icons.0.insert(item.icon.clone(), Image::default());
+            names.push(item_row(index, item, &mut icons).name.to_string());
+        }
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "Kalikoran Decimator's Headgear (Accuracy)",
+            "Kalikoran Decimator's Headgear (Alacrity)",
+            "Kalikoran Decimator's Headgear (Critical)",
+        ]
+    );
+}
+
+#[test]
 fn displayed_stats_preserve_group_order_rounding_and_units() {
     let catalog = Catalog::load();
     let stats = stat_rows(&Character::default().stats(&catalog));

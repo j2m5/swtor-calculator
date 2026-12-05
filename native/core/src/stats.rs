@@ -220,10 +220,13 @@ fn flat(flag: bool, value: i64) -> i64 {
     }
 }
 fn percent(rating: i64, cap: f64, divisor: f64) -> f64 {
-    cap * (1.0 - (1.0 - 0.01 / cap).powf((rating as f64 / 80.0) / divisor)) * 100.0
+    cap * (1.0 - (1.0 - 0.01 / cap).powf((rating as f64 / f64::from(Stats::LEVEL)) / divisor)) * 100.0
 }
 
 impl Stats {
+    /// Character level used by the calculator's rating curves.
+    pub const LEVEL: i32 = 80;
+
     pub(crate) fn calculate(raw: RawStats, b: &Buffs) -> Self {
         let mastery = ((raw.mastery + flat(b.datacron_mastery, 224) + flat(b.stim_mastery, 264))
             as f64

@@ -675,6 +675,12 @@ pub(super) fn parse(
             );
         }
     };
+    if let Some(note) = ratings.family_note(&profile, russian) {
+        return Intent::Clarify {
+            question: note,
+            options: vec![],
+        };
+    }
     let mut request = BuildRequest::for_discipline(&profile.name);
     request.gcd = constraints.gcd;
     request.guild = constraints.guild;

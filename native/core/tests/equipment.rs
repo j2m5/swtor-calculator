@@ -95,9 +95,75 @@ fn stim_discipline_and_guild_groups_reject_a_second_bonus_without_mutating() {
 #[test]
 fn catalog_can_be_loaded_without_external_files() {
     let catalog = Catalog::load();
-    assert_eq!(catalog.items.len(), 178);
+    assert_eq!(catalog.items.len(), 376);
     assert_eq!(catalog.items[0].name, "Intelligence Agent's Helmet");
     assert_eq!(catalog.items[175].name, "Advanced Red War Heros's Crystal");
+    assert_eq!(catalog.items[177].name, "Crest of the Dread Master");
+    assert!(catalog.items[178..].iter().all(|item| item.rating == 380));
+}
+
+#[test]
+fn kalikoran_earpiece_can_be_bought_equipped_and_saved_alongside_legacy_equipment() {
+    let catalog = Catalog::load();
+    let ear = catalog
+        .filter(&["ear"], &[380], &["artifact"])
+        .into_iter()
+        .find(|&index| catalog.items[index].name == "Kalikoran Adept Device")
+        .expect("level-85 earpiece in the shop");
+    let mut player = Character::default();
+    let old = player.buy(&catalog, 9).unwrap();
+    assert_eq!(player.equip(&catalog, old).unwrap(), 0);
+    let baseline = player.stats(&catalog);
+    let bag = player.buy(&catalog, ear).unwrap();
+    assert_eq!(player.equip(&catalog, bag).unwrap(), 9);
+    let stats = player.stats(&catalog);
+    assert_eq!(stats.critical - baseline.critical, 918);
+    assert_eq!(stats.power - baseline.power, 1310);
+    assert_eq!(stats.mastery - baseline.mastery, 1829);
+    assert_eq!(stats.endurance - baseline.endurance, 2295);
+    let store = swtor_core::saves::BuildStore::open(":memory:").unwrap();
+    let key = store.save("Kalikoran and Rakata", &player, &catalog).unwrap();
+    let loaded = store.load(&key, &catalog).unwrap();
+    assert_eq!(loaded, player);
+    assert_eq!(catalog.items[loaded.equipment[0].unwrap().item].name, "Rakata Force Lord's Helmet");
+    assert_eq!(catalog.items[loaded.equipment[9].unwrap().item].name, "Kalikoran Adept Device");
+}
+
+#[test]
+fn each_kalikoran_set_offers_the_legal_stat_choices_for_all_nine_slots() {
+    let catalog = Catalog::load();
+    for (family, expected) in [
+        ("Decimator", &["Accuracy", "Alacrity", "Critical"][..]),
+        ("Quickstrike", &["Accuracy", "Alacrity", "Critical"][..]),
+        ("Lifebinder", &["Alacrity", "Critical"][..]),
+        ("Everguard", &["Absorb", "Shield"][..]),
+        ("Guardkeeper", &["Absorb", "Shield"][..]),
+    ] {
+        let prefix = format!("Kalikoran {family}'s ");
+        for &slot in &EQUIPMENT_SLOTS[..9] {
+            let rows: Vec<_> = catalog.items.iter().filter(|item| {
+                item.rating == 380 && item.category == slot && item.name.starts_with(&prefix)
+            }).collect();
+            let options = if matches!(slot, "wrist" | "waist") { &[][..] } else { expected };
+            assert_eq!(rows.len(), options.len().max(1), "{family} {slot}");
+            let mut stats = Vec::new();
+            for item in rows {
+                assert!(item.components.iter().any(|c| c == "augment"), "{}", item.name);
+                let raw = item.stats;
+                let found: Vec<_> = [
+                    ("Absorb", raw.absorb), ("Accuracy", raw.accuracy), ("Alacrity", raw.alacrity),
+                    ("Critical", raw.critical), ("Shield", raw.shield),
+                ].into_iter().filter(|(_, rating)| *rating > 0).collect();
+                assert_eq!(found.len(), usize::from(!options.is_empty()), "{}", item.name);
+                if let Some((stat, rating)) = found.first() {
+                    assert_eq!(*rating, i64::from(item.secondarystat), "{}", item.name);
+                    stats.push(*stat);
+                }
+            }
+            stats.sort_unstable();
+            assert_eq!(&stats[..], options, "{family} {slot}");
+        }
+    }
 }
 
 #[test]

@@ -7,12 +7,27 @@ mod split;
 
 pub(super) struct Ratings {
     pub gear: Option<u32>,
+    pub kalikoran_family: Option<&'static str>,
     pub augment: Option<u32>,
     split: Option<[u32; 2]>,
     pub residual: String,
 }
 
 impl Ratings {
+    pub(super) fn family_note(
+        &self,
+        profile: &swtor_core::alfe::Discipline,
+        russian: bool,
+    ) -> Option<String> {
+        let expected = profile.kalikoran_family();
+        let requested = self.kalikoran_family.filter(|&name| name != expected)?;
+        Some(if russian {
+            format!("Для {} подходит комплект {expected}. В запросе указан {requested}. Уточни дисциплину или комплект.", profile.name)
+        } else {
+            format!("{} uses the {expected} set. You requested {requested}. Please clarify the discipline or set.", profile.name)
+        })
+    }
+
     pub(super) fn augment_policy(&self) -> Option<swtor_core::alfe::Augments> {
         self.split
             .map(swtor_core::alfe::Augments::Split)
@@ -166,6 +181,11 @@ fn merge_ratings(original: &str, update: &Ratings) -> Option<String> {
     }
     if let Some(gear) = update.gear.or(previous.gear) {
         residual.push_str(&format!(", item rating {gear}"));
+        if gear == 380 {
+            if let Some(family) = update.kalikoran_family.or(previous.kalikoran_family) {
+                residual.push_str(&format!(", Kalikoran {family}"));
+            }
+        }
     }
     match policy {
         Some(swtor_core::alfe::Augments::Rating(augment)) => {
@@ -195,6 +215,45 @@ fn rating_update(residual: &str) -> bool {
     matches!(rest, [] | ["на" | "под" | "to" | "using"])
 }
 
+fn kalikoran(word: &str) -> bool {
+    matches!(word, "kalikoran" | "каликоран" | "каликоране" | "каликорана" | "каликораном")
+}
+
+fn family_name(word: &str) -> Option<&'static str> {
+    match word {
+        "decimator" => Some("Decimator"),
+        "quickstrike" => Some("Quickstrike"),
+        "lifebinder" => Some("Lifebinder"),
+        "everguard" => Some("Everguard"),
+        "guardkeeper" | "gatekeeper" => Some("Guardkeeper"),
+        _ => None,
+    }
+}
+
+/// In "Kalikoran Quickstrike set", the final word names the suit of gear.
+pub(super) fn kalikoran_set_noun(before: &[&str]) -> bool {
+    matches!(before, [.., brand] if kalikoran(brand))
+        || matches!(before, [.., brand, family] if kalikoran(brand) && family_name(family).is_some())
+}
+
+fn kalikoran_phrase(tokens: &[&str]) -> Option<(usize, Option<&'static str>)> {
+    let (brand, tail) = tokens.split_first()?;
+    if !kalikoran(brand) {
+        return None;
+    }
+    let family = tail.first().and_then(|word| family_name(word));
+    let used = 1 + usize::from(family.is_some());
+    match tokens.get(used).copied() {
+        Some("gear" | "set" | "сет" | "комплект") => Some((used + 1, family)),
+        None | Some(
+            "," | "." | "!" | "?" | "и" | "или" | "с" | "без" | "для" | "на" | "рейтинг"
+            | "рейтинга" | "and" | "or" | "with" | "without" | "for" | "at" | "rating",
+        ) => Some((used, family)),
+        // Full item titles must remain available for catalog name resolution.
+        _ => None,
+    }
+}
+
 pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     let normalized = text.to_lowercase().replace('ё', "е");
     let mut tokens = super::game_tools::constraints::tokenize(&normalized);
@@ -205,6 +264,7 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     }
     let mut result = Ratings {
         gear: None,
+        kalikoran_family: None,
         augment: None,
         split: None,
         residual: String::new(),
@@ -214,6 +274,24 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
     let mut series = None;
     let mut i = 0;
     while i < tokens.len() {
+        if let Some((length, family)) = kalikoran_phrase(&tokens[i..]) {
+            let end = i + length;
+            let start = match &tokens[..i] {
+                [.., "in", "the"] => i - 2,
+                [.., "in" | "the" | "в"] => i - 1,
+                _ => i,
+            };
+            consume(&tokens, &mut removed, start, end)?;
+            set_rating(&mut result.gear, 380)?;
+            if let Some(family) = family {
+                if result.kalikoran_family.is_some_and(|prior| prior != family) {
+                    return Err("Conflicting Kalikoran sets".into());
+                }
+                result.kalikoran_family = Some(family);
+            }
+            i = end;
+            continue;
+        }
         if let Some((pair, length)) = split::phrase(&tokens[i..])? {
             if result.split.is_some_and(|previous| previous != pair) {
                 return Err("Conflicting equal-half augment ratings".into());

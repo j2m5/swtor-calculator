@@ -149,6 +149,21 @@ pub struct Discipline {
     pub aliases: Vec<String>,
     pub passive: Passive,
 }
+impl Discipline {
+    /// The level-85 armor and weapon family assigned to this combat style and role.
+    pub fn kalikoran_family(&self) -> &'static str {
+        match (self.role, self.bound_to_class.as_str()) {
+            (Role::Healer, _) => "Lifebinder",
+            (Role::Tank, "Assassin/Shadow") => "Guardkeeper",
+            (Role::Tank, _) => "Everguard",
+            (
+                Role::Damage,
+                "Juggernaut/Guardian" | "Marauder/Sentinel" | "Assassin/Shadow" | "Sorcerer/Sage",
+            ) => "Decimator",
+            (Role::Damage, _) => "Quickstrike",
+        }
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Implant {
     pub name: String,
@@ -196,7 +211,10 @@ static ALFE_GLOSSARY: LazyLock<AlfeGlossary> = LazyLock::new(|| {
 });
 
 pub fn equipment_alias(word: &str) -> Option<&'static str> {
-    ALFE_GLOSSARY.equipment_aliases.get(word).map(String::as_str)
+    ALFE_GLOSSARY
+        .equipment_aliases
+        .get(word)
+        .map(String::as_str)
 }
 
 /// Canonical names and player aliases that can appear in either chat language.

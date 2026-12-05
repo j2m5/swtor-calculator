@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn future_rating_lists_every_affected_category_without_claiming_other_pieces_match() {
-        let offer = proposed(&Catalog::load(), &request(380), false).expect("bounded preview");
+        let offer = proposed(&Catalog::load(), &request(384), false).expect("bounded preview");
         for name in [
             "helmet", "wrist", "chest", "gloves", "boots", "waist", "legs", "mainhand", "offhand",
             "ear", "implants", "relics",
