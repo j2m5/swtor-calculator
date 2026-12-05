@@ -395,13 +395,19 @@ fn run_inner(
         let query = game_tools::request_text(conversation);
         let query = game_tools::without_preview_modifiers(&query);
         let options = swtor_core::alfe::search_disciplines(&query);
-        if options.is_empty() && swtor_core::alfe::needs_discipline_class(&query) {
+        let revision_without_profile = ratings::BuildUpdate::from_prompt(&query)
+            .is_some_and(|update| update.changes_guild_or_gcd());
+        if options.is_empty()
+            && (revision_without_profile || swtor_core::alfe::needs_discipline_class(&query))
+        {
             cancelled(cancel)?;
-            return Ok(TurnResult::answer(if scope.russian {
-                "Для какого класса собрать билд?".into()
-            } else {
-                "Which class should I build for?".into()
-            }));
+            let question = match (revision_without_profile, scope.russian) {
+                (true, true) => "Для какой дисциплины пересобрать билд?",
+                (true, false) => "Which discipline should I rebuild for?",
+                (false, true) => "Для какого класса собрать билд?",
+                (false, false) => "Which class should I build for?",
+            };
+            return Ok(TurnResult::answer(question.into()));
         }
         if options.len() > 1 {
             cancelled(cancel)?;
@@ -1440,7 +1446,7 @@ fn run_with_backend_inner(
                     });
                 }
             }
-            messages.push(json!({"role":"tool","tool_call_id":id,"content":result.to_string()}));
+            messages.push(json!({"role":"tool","tool_call_id":id,"content":game_tools::model_tool_content(&name, &result)}));
         }
     }
     Err("Model exceeded the 20-step limit; no changes were applied.".into())

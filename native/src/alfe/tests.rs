@@ -649,6 +649,11 @@ fn advice_simulates_real_build_without_changing_character() {
     assert_eq!(result.reports[0].result["simulation"], true);
     assert!(!result.text.contains("I have applied"), "{}", result.text);
     assert!(result.text.contains("Vengeance"), "{}", result.text);
+    let wire = model.seen[1].iter().find(|m| m["role"] == "tool").unwrap()["content"].as_str().unwrap();
+    let simulation: Value = serde_json::from_str(wire).unwrap();
+    assert!(wire.len() < 5000, "A single build preview sent {} bytes back to the model", wire.len());
+    assert_eq!(simulation["character"]["stats"], result.reports[0].result["character"]["stats"]);
+    assert_eq!(simulation["facts"], result.reports[0].result["facts"]);
     assert_eq!(
         result.reports[0].result["character"]["equipment"]
             .as_array()

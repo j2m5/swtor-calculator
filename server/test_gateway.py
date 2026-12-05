@@ -122,7 +122,7 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.devices.pending(), [])
         self.assertEqual(self.quota(None)[0], 400)
         self.approve()
-        self.assertEqual(self.quota()[2], {"limit": 60000, "remaining": 60000, "resets_in": 0})
+        self.assertEqual(self.quota()[2], {"limit": 200000, "remaining": 200000, "resets_in": 0})
         self.assertEqual(self.devices.usage_report(int(time.time())), [])
         self.devices.revoke(CODE)
         self.assertEqual(self.quota()[0], 403)
@@ -162,10 +162,10 @@ class GatewayTests(unittest.TestCase):
         with contextlib.closing(self.devices.connect()) as db, db:
             db.execute("INSERT INTO usage_windows(device, starts_at) VALUES (?,?)", (CODE, now - 60))
         self.devices.record_usage(CODE, now - 60, now - 55, "old", (11000, 6400, False))
-        self.assertEqual(self.quota()[2], {"limit": 60000, "remaining": 60000, "resets_in": 0})
+        self.assertEqual(self.quota()[2], {"limit": self.settings.quota_units, "remaining": self.settings.quota_units, "resets_in": 0})
         self.completion({"prompt_tokens": 10, "completion_tokens": 5})
         self.assertEqual(self.request()[0], 200)
-        self.assertEqual(self.quota()[2]["remaining"], 59985)
+        self.assertEqual(self.quota()[2]["remaining"], self.settings.quota_units - 15)
         with contextlib.closing(self.devices.connect()) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM usage_calls").fetchone()[0], 2)
 
@@ -201,6 +201,90 @@ class GatewayTests(unittest.TestCase):
             env.pop(key, None)
         return subprocess.run([sys.executable, str(Path(__file__).with_name("gateway.py")), *args],
                               env=env, capture_output=True, text=True)
+
+    def test_reset_quota_requires_explicit_valid_target_without_changing_balances(self):
+        self.approve()
+        now = int(time.time())
+        with patch("gateway.time.time", return_value=now):
+            hold = self.devices.reserve(CODE, 200000, 10, 100, 90)
+        self.devices.record_usage(CODE, hold.window_start, now, "model", (10, 20, False), hold_id=hold.id)
+        before = self.devices.quota(CODE, 200000, now)
+        for args in ((), ("--device",), ("--device", ""), ("--device", "bad"),
+                     ("--device", "A" * 24), ("--device", "f" * 24),
+                     ("--device", CODE, "--all"), (CODE,)):
+            with self.subTest(args=args):
+                result = self.cli("reset-quota", *args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(self.devices.quota(CODE, 200000, now), before)
+
+    def test_reset_one_device_restores_budget_preserves_history_and_other_devices(self):
+        self.approve()
+        _, other = self.devices.authorize("b" * 64)
+        self.devices.approve(other)
+        now = int(time.time())
+        with patch("gateway.time.time", return_value=now):
+            for device in (CODE, other):
+                hold = self.devices.reserve(device, 200000, 10, 100, 90)
+                self.devices.record_usage(device, hold.window_start, now, "model", (150000, 50000, False), hold_id=hold.id)
+        self.devices.add_sample(CODE, "normal", now + 1)
+        usage = self.devices.usage_report(now)
+        calibration = self.devices.calibration(now + 2000)
+        with contextlib.closing(self.devices.connect()) as db:
+            approvals = db.execute("SELECT * FROM devices ORDER BY code").fetchall()
+        for _ in range(2):
+            result = self.cli("reset-quota", "--device", CODE)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(gateway.DeviceStore(self.path).quota(CODE, 200000, now + 50),
+                             {"limit": 200000, "remaining": 200000, "resets_in": 0})
+            self.assertEqual(self.devices.quota(other, 200000, now)["remaining"], 0)
+            self.assertEqual(self.devices.usage_report(now), usage)
+            self.assertEqual(self.devices.calibration(now + 2000), calibration)
+        with contextlib.closing(self.devices.connect()) as db:
+            self.assertEqual(db.execute("SELECT * FROM devices ORDER BY code").fetchall(), approvals)
+        with patch("gateway.time.time", return_value=now + 100):
+            hold = self.devices.reserve(CODE, 200000, 1, 199999, 90)
+        self.assertEqual((hold.window_start, hold.output_cap), (now + 100, 199999))
+        self.assertEqual(self.devices.quota(CODE, 200000, now + 100)["resets_in"], 10800)
+        self.devices.record_usage(CODE, hold.window_start, now + 100, "model", (1, 4, False), hold_id=hold.id)
+        measured = {row["device"]: row for row in self.devices.usage_report(now + 100)}
+        self.assertEqual((measured[CODE]["calls"], measured[CODE]["units"], measured[CODE]["starts_at"]),
+                         (2, 200005, now))
+        self.assertEqual(self.devices.quota(CODE, 200000, now + 100)["remaining"], 199995)
+        # Reporting rolls over independently while the shifted quota window is active.
+        with patch("gateway.time.time", return_value=now + 10800):
+            hold = self.devices.reserve(CODE, 200000, 1, 4, 90)
+        self.devices.record_usage(CODE, hold.window_start, now + 10800, "model", (1, 4, False), hold_id=hold.id)
+        report = self.devices.usage_report(now + 10800)
+        self.assertEqual(len(report), 1)
+        [measured] = report
+        self.assertEqual((measured["calls"], measured["units"], measured["starts_at"]), (1, 5, now + 10800))
+        self.assertEqual(self.devices.quota(CODE, 200000, now + 10800)["remaining"], 199990)
+
+    def test_reset_all_forgives_old_holds_and_late_receipts_even_in_same_second(self):
+        self.approve()
+        _, other = self.devices.authorize("b" * 64)
+        self.devices.revoke(other)
+        _, pending = self.devices.authorize("c" * 64)
+        now = int(time.time())
+        with patch("gateway.time.time", return_value=now):
+            old = [self.devices.reserve(device, 200000, 1, 199999, 90) for device in (CODE, other)]
+        self.assertEqual(self.cli("reset-quota", "--all").returncode, 0)
+        for device, receipt in zip((CODE, other), old):
+            with patch("gateway.time.time", return_value=now):
+                fresh = self.devices.reserve(device, 200000, 1, 199999, 90)
+            # Old pending holds must neither block admission nor become estimated spend.
+            self.assertEqual(fresh.output_cap, 199999)
+            self.assertEqual(self.devices.quota(device, 200000, now + 151)["remaining"], 0)
+            self.devices.release(fresh.id)
+            self.assertEqual(self.devices.quota(device, 200000, now + 151)["remaining"], 200000)
+            for _ in range(2):
+                self.devices.record_usage(device, receipt.window_start, now, "model", (10, 20, False), hold_id=receipt.id)
+            self.assertEqual(self.devices.quota(device, 200000, now + 151)["remaining"], 200000)
+        measured = {row["device"]: row for row in self.devices.usage_report(now + 151)}
+        self.assertEqual([(measured[d]["calls"], measured[d]["units"]) for d in (CODE, other)], [(1, 30), (1, 30)])
+        self.assertEqual(self.devices.authorize("b" * 64)[0], "revoked")
+        self.assertEqual(self.devices.authorize("c" * 64)[0], "pending")
+        self.assertEqual(self.devices.quota(pending, 200000, now)["remaining"], 200000)
 
     def test_first_request_pending_then_cli_approval_and_revocation(self):
         status, _, reply = self.request()
@@ -577,7 +661,7 @@ class GatewayTests(unittest.TestCase):
             return settle(*args, **kwargs)
         with patch.object(self.devices, "record_usage", side_effect=lock_once):
             self.assertEqual(self.request()[0], 200)
-        self.assertEqual(self.quota()[2]["remaining"], 59896)
+        self.assertEqual(self.quota()[2]["remaining"], self.settings.quota_units - 104)
         self.assertEqual(len(self.connection.requests), 1)
 
     def test_pending_calls_cannot_claim_the_same_balance_and_late_receipts_settle_once(self):

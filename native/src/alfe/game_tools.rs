@@ -283,15 +283,30 @@ pub(super) fn request_text(conversation: &[ChatMessage]) -> String {
         .get(last)
         .map(|m| normalize_request(&m.content))
         .unwrap_or_default();
+    let update = super::ratings::BuildUpdate::from_prompt(&current);
+    let standalone = || {
+        update
+            .as_ref()
+            .filter(|change| change.changes_guild_or_gcd())
+            .and_then(|change| {
+                let order = if super::language::russian(conversation) {
+                    "собери билд"
+                } else {
+                    "build"
+                };
+                change.apply_to(order)
+            })
+            .unwrap_or_else(|| current.clone())
+    };
     let Some(answer) = last
         .checked_sub(1)
         .and_then(|i| conversation.get(i))
         .filter(|m| m.role == "assistant")
     else {
-        return current;
+        return standalone();
     };
     let Some(previous) = conversation[..last].iter().rposition(|m| m.role == "user") else {
-        return current;
+        return standalone();
     };
     let offered_original = super::clarification::offered_reply(&answer.content, &current)
         .then(|| request_text(&conversation[..=previous]));
@@ -350,29 +365,61 @@ pub(super) fn request_text(conversation: &[ChatMessage]) -> String {
         }
         return format!("{original} {current}");
     }
-    let last_was_build = answer
-        .content
-        .split_once("\n[Calculator results] ")
-        .and_then(|(_, data)| serde_json::from_str::<Vec<Value>>(data).ok())
-        .is_some_and(|facts| {
-            facts.iter().any(|entry| match entry["tool"].as_str() {
-                Some("prepare_requested_build") => entry["result"].get("error").is_none(),
-                Some("prepare_actions") => entry["result"].as_array().is_some_and(|actions| {
-                    matches!(actions.as_slice(), [fact] if fact["action"] == "assemble")
-                }),
-                _ => false,
-            })
-        });
-    if last_was_build {
-        let original = original_build_text(conversation, previous, &answer.content);
-        if let Some(merged) = super::ratings::merge_followup(&original, &current) {
-            let scope = scope_for_text(&original);
-            if !scope.save && scope.allowed.len() == 1 && scope.allowed.contains("assemble") {
-                return merged;
-            }
+    update
+        .as_ref()
+        .and_then(|change| revise_applied_build(&conversation[..last], change))
+        .unwrap_or_else(standalone)
+}
+
+fn revise_applied_build(
+    mut history: &[ChatMessage],
+    update: &super::ratings::BuildUpdate,
+) -> Option<String> {
+    while let [earlier @ .., order, receipt] = history {
+        if order.role != "user" || receipt.role != "assistant" {
+            return None;
         }
+        let (_, data) = receipt.content.rsplit_once("\n[Calculator results] ")?;
+        let facts: Vec<Value> = serde_json::from_str(data).ok()?;
+        let applied = facts.iter().any(|entry| match entry["tool"].as_str() {
+            Some("prepare_requested_build") => entry["result"].get("error").is_none(),
+            Some("prepare_actions") => entry["result"].as_array().is_some_and(
+                |actions| matches!(actions.as_slice(), [fact] if fact["action"] == "assemble"),
+            ),
+            _ => false,
+        });
+        if applied {
+            let original = original_build_text(history, earlier.len(), &receipt.content);
+            let scope = scope_for_text(&original);
+            if scope.save || scope.allowed.len() != 1 || !scope.allowed.contains("assemble") {
+                return None;
+            }
+            let merged = update.apply_to(&original)?;
+            let revised_scope = scope_for_text(&merged);
+            return (!revised_scope.save && revised_scope.allowed == scope.allowed)
+                .then_some(merged);
+        }
+        // A preview can sit between an applied build and its next explicit revision.
+        // A preview cannot supply the source build, and a different mutation ends the search.
+        if !update.changes_guild_or_gcd()
+            || facts.is_empty()
+            || !facts.iter().all(|fact| {
+                matches!(
+                    fact["tool"].as_str(),
+                    Some(
+                        "simulate"
+                            | "simulate_requested_build"
+                            | "read_character"
+                            | "search_catalog"
+                    )
+                )
+            })
+        {
+            return None;
+        }
+        history = earlier;
     }
-    current
+    None
 }
 
 fn scope_for_text(text: &str) -> Scope {
@@ -796,7 +843,7 @@ pub(super) fn normalize_request(input: &str) -> String {
         "weapons",
         "without",
     ];
-    let text = input.trim().to_lowercase().replace('ё', "е");
+    let text = input.trim().to_lowercase().replace('ё', "е").replace(['’', '‘'], "'");
     let mut result = String::with_capacity(text.len());
     let mut pieces = text.split_inclusive(|c: char| !c.is_alphanumeric());
     while let Some(piece) = pieces.next() {
@@ -1004,6 +1051,31 @@ pub(super) fn snapshot(catalog: &Catalog, character: &Character) -> Value {
         "equipment":character.equipment.iter().enumerate().map(|(slot,owned)|json!({"slot":slot,"category":swtor_core::EQUIPMENT_SLOTS[slot],"item":owned.map(describe)})).collect::<Vec<_>>(),
         "inventory":character.inventory.iter().enumerate().filter_map(|(slot,owned)|owned.map(|owned|json!({"bag_slot":slot,"item":describe(owned)}))).collect::<Vec<_>>()})
 }
+
+/// Keep full simulation evidence locally. The model needs the loadout and computed stats
+/// to compare previews, without receiving every catalog item and buff definition on every step.
+pub(super) fn model_tool_content(name: &str, result: &Value) -> String {
+    let full_build = result["facts"]
+        .as_array()
+        .is_some_and(|facts| matches!(facts.as_slice(), [fact] if fact["action"] == "assemble"));
+    if name != "simulate" || result["simulation"] != true || !full_build {
+        return result.to_string();
+    }
+    let character = &result["character"];
+    let equipment: Vec<_> = character["equipment"].as_array().into_iter().flatten()
+        .filter(|slot| !slot["item"].is_null())
+        .map(|slot| {
+            let item = &slot["item"];
+            let installed: Vec<_> = item["installed"].as_array().into_iter().flatten()
+                .filter(|socket| !socket.is_null())
+                .map(|socket| json!({"socket":socket["socket"],"item":socket["item"]["item"],"name":socket["item"]["name"]}))
+                .collect();
+            json!({"slot":slot["slot"],"item":item["item"],"name":item["name"],"rating":item["rating"],"installed":installed})
+        }).collect();
+    json!({"simulation":true,"facts":result["facts"],"cost":result["cost"],
+           "character":{"stats":character["stats"],"buffs":character["buffs"],"balance":character["balance"],"equipment":equipment}}).to_string()
+}
+
 fn item(catalog: &Catalog, index: usize) -> Value {
     catalog.items.get(index).map(|i|json!({"item":index,"name":i.name,"category":i.category,"rating":i.rating,"quality":i.quality,"price":i.price,"stats":i.stats,"components":i.components})).unwrap_or(Value::Null)
 }

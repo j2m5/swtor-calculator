@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 MAX_BODY = 2 * 1024 * 1024
 WINDOW_SECONDS = 3 * 3600
-DEFAULT_QUOTA = 60_000
+DEFAULT_QUOTA = 200_000
 USAGE_HISTORY = 30 * 86400
 SAMPLE_SECONDS = {"normal": 30 * 60, "refit": 20 * 60}
 ACTIVITY_BLOCK = 5 * 60
@@ -84,6 +84,8 @@ class DeviceStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, window_start INTEGER NOT NULL,
                     units INTEGER NOT NULL, expires_at INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS holds_by_window ON quota_holds(device, window_start);
+                CREATE TABLE IF NOT EXISTS quota_resets (
+                    device TEXT PRIMARY KEY, hold_id INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS usage_calls (
                     device TEXT NOT NULL, window_start INTEGER NOT NULL, started_at INTEGER NOT NULL,
                     model TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, estimated INTEGER NOT NULL,
@@ -147,6 +149,29 @@ class DeviceStore:
     def revoke(self, code):
         self.set_status(code, "revoked")
 
+    def reset_quota(self, *, device=None, all_devices=False):
+        if (device is not None) == bool(all_devices):
+            raise ValueError("Specify exactly one device or all devices")
+        if device is not None and (not isinstance(device, str) or not CODE_PATTERN.fullmatch(device)):
+            raise ValueError("Expected a 24-character lowercase hexadecimal approval code")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if device is not None and not db.execute("SELECT 1 FROM devices WHERE code=?", (device,)).fetchone():
+                raise ValueError("Unknown approval code; ask the device to connect first")
+            # AUTOINCREMENT is never reused. Keep receipts so late successes still
+            # enter measurements once, but never charge a restored budget, even
+            # when the next window starts in the same second as the old one.
+            cutoff, = db.execute("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='quota_holds'), 0)").fetchone()
+            target = " WHERE code=?" if device is not None else ""
+            params = (device,) if device is not None else ()
+            changed = db.execute("INSERT OR REPLACE INTO quota_resets SELECT code, ? FROM devices" + target,
+                                 (cutoff, *params)).rowcount
+            if device is None:
+                db.execute("DELETE FROM quota_windows")
+            else:
+                db.execute("DELETE FROM quota_windows WHERE device=?", (device,))
+            return changed
+
     @staticmethod
     def window_balance(db, device, now):
         # If a receipt is lost in a process/storage failure, keep its reservation as an estimate
@@ -156,6 +181,7 @@ class DeviceStore:
                    w.spent + COALESCE(SUM(CASE WHEN h.expires_at <= ? THEN h.units END), 0),
                    COALESCE(SUM(CASE WHEN h.expires_at > ? THEN h.units END), 0)
               FROM quota_windows w LEFT JOIN quota_holds h ON h.device=w.device AND h.window_start=w.starts_at
+                   AND h.id > COALESCE((SELECT hold_id FROM quota_resets WHERE device=w.device), 0)
              WHERE w.device=? AND w.starts_at > ? GROUP BY w.device
             """, (now, now, device, now - WINDOW_SECONDS)).fetchone()
 
@@ -178,7 +204,6 @@ class DeviceStore:
             else:
                 start, spent, held = now, 0, 0
                 db.execute("INSERT OR REPLACE INTO quota_windows VALUES (?, ?, 0)", (device, start))
-                db.execute("INSERT OR REPLACE INTO usage_windows VALUES (?, ?)", (device, start))
                 db.execute("DELETE FROM quota_holds WHERE expires_at < ?", (now - USAGE_HISTORY,))
                 db.execute("DELETE FROM usage_calls WHERE started_at < ?", (now - USAGE_HISTORY,))
                 db.execute("DELETE FROM usage_samples WHERE starts_at < ?", (now - USAGE_HISTORY,))
@@ -190,6 +215,11 @@ class DeviceStore:
             output_cap = min(max_output, remaining - held - input_estimate)
             if output_cap <= 0:
                 raise QuotaDenied(42903, None)
+            # Operator measurements keep their own fixed interval across
+            # administrative budget resets and the next admitted request.
+            db.execute("""INSERT INTO usage_windows VALUES (?, ?)
+                          ON CONFLICT(device) DO UPDATE SET starts_at=excluded.starts_at
+                          WHERE usage_windows.starts_at <= ?""", (device, now, now - WINDOW_SECONDS))
             hold = db.execute("INSERT INTO quota_holds(device,window_start,units,expires_at) VALUES (?,?,?,?)",
                               (device, start, input_estimate + output_cap, now + math.ceil(timeout) + 60))
             return Reservation(hold.lastrowid, now, start, output_cap)
@@ -205,8 +235,9 @@ class DeviceStore:
                                      (hold_id, device, window_start))
                 if not deleted.rowcount:
                     return
-                db.execute("UPDATE quota_windows SET spent=spent+? WHERE device=? AND starts_at=?",
-                           (usage[0] + usage[1], device, window_start))
+                db.execute("""UPDATE quota_windows SET spent=spent+? WHERE device=? AND starts_at=?
+                              AND ? > COALESCE((SELECT hold_id FROM quota_resets WHERE device=?), 0)""",
+                           (usage[0] + usage[1], device, window_start, hold_id, device))
             db.execute("""INSERT INTO usage_calls (device, window_start, started_at, model, input, output, estimated, build_call)
                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", (device, window_start, started_at, model, *usage, build_call))
 
@@ -218,9 +249,9 @@ class DeviceStore:
                        COALESCE(SUM(c.input), 0) AS input, COALESCE(SUM(c.output), 0) AS output,
                        COALESCE(SUM(c.input + c.output), 0) AS units, COALESCE(SUM(c.estimated), 0) AS estimated_calls
                 FROM usage_windows w LEFT JOIN usage_calls c ON c.device=w.device
-                    AND c.started_at >= w.starts_at AND c.window_start=w.starts_at
+                    AND c.started_at >= w.starts_at AND c.started_at < w.starts_at + ?
                 WHERE w.starts_at > ? AND w.starts_at <= ? GROUP BY w.device ORDER BY w.device
-                """, (WINDOW_SECONDS, now - WINDOW_SECONDS, now))
+                """, (WINDOW_SECONDS, WINDOW_SECONDS, now - WINDOW_SECONDS, now))
             return [dict(row) for row in rows]
 
     def add_sample(self, device, kind, start):
@@ -727,6 +758,10 @@ def main(argv=None):
     commands.add_parser("serve")
     commands.add_parser("pending")
     commands.add_parser("usage", help="show measured input and output in current three-hour windows")
+    reset = commands.add_parser("reset-quota", help="restore device budgets without changing access or usage history")
+    targets = reset.add_mutually_exclusive_group(required=True)
+    targets.add_argument("--device", metavar="CODE", help="reset one registered device")
+    targets.add_argument("--all", action="store_true", help="reset every registered device")
     sample = commands.add_parser("sample", help="mark a timed activity sample for an approved device")
     sample.add_argument("code")
     sample.add_argument("kind", choices=SAMPLE_SECONDS)
@@ -738,7 +773,10 @@ def main(argv=None):
     try:
         os.umask(0o077)
         devices = DeviceStore(os.environ.get("ALFE_DEVICE_DB", DEFAULT_DB))
-        if args.command == "usage":
+        if args.command == "reset-quota":
+            count = devices.reset_quota(device=args.device, all_devices=args.all)
+            print(f"Quota reset for {count} device(s)")
+        elif args.command == "usage":
             print(json.dumps(devices.usage_report(int(time.time())), indent=2))
         elif args.command == "sample":
             start = int(time.time())

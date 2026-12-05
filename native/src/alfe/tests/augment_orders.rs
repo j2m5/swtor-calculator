@@ -20,6 +20,129 @@ fn assert_equipped_grade(catalog: &Catalog, player: &Character, series: u32, rat
     }
 }
 
+const GUILD_REBUILD: &str =
+    "давай еще пересоберем под гильдейский бафф алакрити чтобы было 1.4с гкд";
+
+fn last_augmented_build() -> Vec<ChatMessage> {
+    let mut history = chat("Собери билд для Annihilation");
+    let receipt = ChatMessage {
+        role: "assistant".into(),
+        content: "Билд собран.\n[Calculator results] [{\"tool\":\"prepare_requested_build\",\"result\":[{\"action\":\"assemble\"}]}]".into(),
+    };
+    history.push(receipt.clone());
+    history.extend(chat("пересобери с 318 аугментами"));
+    history.push(receipt);
+    history
+}
+
+fn check_guild_rebuild(config: &ProviderConfig, after_simulation: bool) {
+    let mut history = last_augmented_build();
+    if after_simulation {
+        history.extend(chat(GUILD_REBUILD));
+        history.push(ChatMessage {
+            role: "assistant".into(),
+            content: "По правилам калькулятора нужно 560 рейтинга.\n[Calculator results] [{\"tool\":\"simulate\",\"result\":[{\"action\":\"assemble\"}]},{\"tool\":\"simulate\",\"result\":[{\"action\":\"assemble\"}]}]".into(),
+        });
+    }
+    history.extend(chat(GUILD_REBUILD));
+    let catalog = Catalog::load();
+    let mut previous = swtor_core::alfe::BuildRequest::for_discipline("Annihilation");
+    previous.augments = swtor_core::alfe::Augments::Rating(318);
+    let current = swtor_core::alfe::prepare(
+        &catalog,
+        &Character::default(),
+        &[swtor_core::alfe::GameAction::Assemble { request: previous }],
+    )
+    .unwrap()
+    .character;
+    let resolved = crate::alfe::game_tools::grounded_build(&history)
+        .expect("A guild/GCD rebuild must reach the single-call build path");
+    assert_eq!(resolved.guild, Some(swtor_core::alfe::GuildBonus::Alacrity));
+    let result = run(
+        config,
+        &catalog,
+        &current,
+        &history,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let [report] = result.reports.as_slice() else {
+        panic!("Expected one build receipt")
+    };
+    assert_eq!(report.tool, "prepare_requested_build");
+    assert_eq!(report.result["source"], "model_tool_call");
+    assert_eq!(report.arguments["tool_arguments"], guild_rebuild_inputs());
+    let player = result.character.expect("the equipment must be applied");
+    assert!(player.buffs.guild_alacrity && !player.buffs.guild_critical);
+    assert_equipped_grade(&catalog, &player, 86, 318);
+    assert!(
+        result.text.contains("560") && result.text.contains("Zeal"),
+        "{}",
+        result.text
+    );
+}
+
+fn guild_rebuild_inputs() -> serde_json::Value {
+    json!({"discipline":"Annihilation/Watchman","augments":{"rating":318},"guild":"alacrity","gcd":"1.4"})
+}
+
+#[test]
+fn guild_rebuild_applies_one_compact_order_even_after_a_read_only_answer() {
+    for after_simulation in [false, true] {
+        let body = json!({"choices":[{"finish_reason":"tool_calls","message":
+            call("build", "prepare_requested_build", guild_rebuild_inputs())}]})
+        .to_string();
+        let base = server(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        let config =
+            ProviderConfig::from_settings(Some(base), Some("fixture".into()), 3000).unwrap();
+        check_guild_rebuild(&config, after_simulation);
+    }
+}
+
+#[test]
+fn guild_rebuild_in_a_new_chat_clarifies_the_discipline_without_a_model_call() {
+    let mut history = chat(GUILD_REBUILD);
+    let unreachable = ProviderConfig::from_settings(
+        Some("http://127.0.0.1:1/v1".into()),
+        Some("fixture".into()),
+        100,
+    )
+    .unwrap();
+    let answer = run(
+        &unreachable,
+        &Catalog::load(),
+        &Character::default(),
+        &history,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(
+        answer.text.contains("дисциплин") && answer.character.is_none(),
+        "{}",
+        answer.text
+    );
+    history.push(ChatMessage {
+        role: "assistant".into(),
+        content: answer.text,
+    });
+    history.extend(chat("Annihilation"));
+    let request = crate::alfe::game_tools::grounded_build(&history)
+        .expect("the discipline reply retains Zeal and GCD");
+    assert_eq!(request.guild, Some(swtor_core::alfe::GuildBonus::Alacrity));
+    assert_eq!(request.gcd, Some(swtor_core::alfe::GcdTarget::Standard));
+}
+
+#[test]
+#[ignore = "one compact synthetic guild rebuild on the approved device"]
+fn live_gateway_guild_rebuild() {
+    check_guild_rebuild(&ProviderConfig::default(), true);
+}
+
 fn check_engineering_augment_orders(config_for: impl Fn(Option<u32>) -> ProviderConfig) {
     let catalog = Catalog::load();
     let empty = Character::default();

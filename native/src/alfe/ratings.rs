@@ -1,4 +1,5 @@
 //! Explicit build ratings and the remaining text for conservative grounding.
+use super::game_tools::constraints::{self, Constraints};
 use std::sync::LazyLock;
 use swtor_core::Catalog;
 
@@ -8,14 +9,126 @@ pub(super) struct Ratings {
     pub residual: String,
 }
 
-/// A completed build supplies context only when this entire turn changes ratings.
-/// Reconstruct both explicit fields so an older value cannot compete with its
-/// replacement; every other constraint remains in the parser's residual text.
-pub(super) fn merge_followup(original: &str, followup: &str) -> Option<String> {
-    let update = parse(followup).ok()?;
-    if (update.gear.is_none() && update.augment.is_none()) || !rating_update(&update.residual) {
-        return None;
+pub(super) struct BuildUpdate {
+    ratings: Ratings,
+    guild_or_gcd: Option<Constraints>,
+}
+
+impl BuildUpdate {
+    pub fn from_prompt(followup: &str) -> Option<Self> {
+        let modifiers = constraints::parse_partial(followup).ok()?;
+        let ratings = parse(&modifiers.residual).ok()?;
+        let guild_or_gcd = if modifiers.gcd.is_some() || modifiers.guild.is_some() {
+            if !rebuild_command(&ratings.residual) {
+                return None;
+            }
+            Some(modifiers)
+        } else {
+            if (ratings.gear.is_none() && ratings.augment.is_none())
+                || !rating_update(&ratings.residual)
+            {
+                return None;
+            }
+            None
+        };
+        Some(Self {
+            ratings,
+            guild_or_gcd,
+        })
     }
+
+    pub fn changes_guild_or_gcd(&self) -> bool {
+        self.guild_or_gcd.is_some()
+    }
+
+    pub fn apply_to(&self, original: &str) -> Option<String> {
+        let order;
+        let original = if let Some(modifiers) = &self.guild_or_gcd {
+            order = modifiers.replace_on(original)?;
+            order.as_str()
+        } else {
+            original
+        };
+        merge_ratings(original, &self.ratings)
+    }
+}
+
+/// Modifiers have already been consumed. Only an explicit rebuild and its connecting words may remain.
+fn rebuild_command(residual: &str) -> bool {
+    let tokens: Vec<_> = residual
+        .split_whitespace()
+        .filter(|w| !matches!(*w, "," | "." | "!"))
+        .collect();
+    let rest = match tokens.as_slice() {
+        ["давай" | "давайте" | "please" | "пожалуйста", rest @ ..] => rest,
+        ["let's" | "let’s", rest @ ..] | ["let", "us", rest @ ..] => rest,
+        rest => rest,
+    };
+    let rest = match rest {
+        ["еще", "раз", rest @ ..] | ["еще" | "снова" | "теперь", rest @ ..] => {
+            rest
+        }
+        rest => rest,
+    };
+    let [verb, tail @ ..] = rest else {
+        return false;
+    };
+    matches!(
+        *verb,
+        "пересобери"
+            | "пересоберите"
+            | "пересобрать"
+            | "пересоберем"
+            | "собери"
+            | "rebuild"
+            | "build"
+            | "assemble"
+    ) && tail.iter().all(|w| {
+        matches!(
+            *w,
+            "билд"
+                | "шмот"
+                | "комплект"
+                | "его"
+                | "текущий"
+                | "этот"
+                | "под"
+                | "на"
+                | "с"
+                | "со"
+                | "и"
+                | "чтобы"
+                | "был"
+                | "было"
+                | "получить"
+                | "it"
+                | "my"
+                | "this"
+                | "the"
+                | "build"
+                | "gear"
+                | "with"
+                | "for"
+                | "to"
+                | "a"
+                | "an"
+                | "using"
+                | "and"
+                | "at"
+                | "target"
+                | "targeting"
+                | "get"
+                | "please"
+        )
+    })
+}
+
+#[cfg(test)]
+fn merge_followup(original: &str, followup: &str) -> Option<String> {
+    BuildUpdate::from_prompt(followup)?.apply_to(original)
+}
+
+fn merge_ratings(original: &str, update: &Ratings) -> Option<String> {
     let previous = parse(original).ok()?;
     let mut residual = previous.residual;
     if update.augment.is_some() {
@@ -479,6 +592,52 @@ mod tests {
             "пересобери с 86-ми аугментами только шлем",
         ] {
             assert!(merge_followup(original, reply).is_none(), "{reply}");
+        }
+    }
+
+    #[test]
+    fn guild_revisions_replace_only_the_requested_fields_in_either_language() {
+        use crate::alfe::{game_tools, ChatMessage};
+        use swtor_core::alfe::{Augments, GcdTarget, GuildBonus};
+        let original = "Build Arsenal only weapons with Zeal, GCD 1.4 and 318 augments";
+        for (text, guild, gcd, augment) in [
+            ("Rebuild it for the alacrity guild buff and a 1.4s GCD", GuildBonus::Alacrity, GcdTarget::Standard, 318),
+            ("Rebuild it for a 1.3s GCD", GuildBonus::Alacrity, GcdTarget::Fast, 318),
+            ("Пересобери под гильдбаф на крит", GuildBonus::Fortune, GcdTarget::Standard, 318),
+            ("Пересобери без гильдбафа с 300 аугментами", GuildBonus::None, GcdTarget::Standard, 300),
+        ] {
+            let merged = merge_followup(original, text).expect(text);
+            let history = [ChatMessage { role: "user".into(), content: merged }];
+            let request = game_tools::grounded_build(&history).expect(text);
+            assert_eq!(request.guild, Some(guild), "{text}");
+            assert_eq!(request.gcd, Some(gcd), "{text}");
+            assert_eq!(request.augments, Augments::Rating(augment), "{text}");
+            assert_eq!(request.slots, Some(vec![7, 8]), "{text}");
+        }
+        for text in [
+            "Сколько алакрити нужно для ГКД 1,4 с Zeal?",
+            "Что будет, если пересоберем под гильдбаф на алакрити?",
+            "Не пересобирай с Zeal", "Rebuild with Zeal, preview only",
+            "Rebuild with Zeal if it improves my damage", "Rebuild with Zeal but keep my helmet",
+        ] {
+            assert!(merge_followup(original, text).is_none(), "{text}");
+        }
+    }
+
+    #[test]
+    fn rebuild_preserves_english_negations_and_their_permissions() {
+        use crate::alfe::{game_tools, ChatMessage};
+        for (restriction, denied) in [("don't buy anything", "buy"), ("don't save it", "save"), ("don’t buy anything", "buy")] {
+            let original = format!("Build Arsenal, {restriction}");
+            let history = vec![
+                ChatMessage { role: "user".into(), content: original },
+                ChatMessage { role: "assistant".into(), content: "Built.\n[Calculator results] [{\"tool\":\"prepare_requested_build\",\"result\":[{\"action\":\"assemble\"}]}]".into() },
+                ChatMessage { role: "user".into(), content: "Rebuild with Zeal".into() },
+            ];
+            let text = game_tools::request_text(&history);
+            assert!(text.contains(&restriction.replace('’', "'")), "{text}");
+            let scope = game_tools::Scope::from_conversation(&history);
+            assert!(!scope.save && !scope.allowed.contains(denied), "{text}");
         }
     }
 

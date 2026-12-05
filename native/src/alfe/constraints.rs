@@ -9,9 +9,39 @@ pub(crate) struct Constraints {
 }
 
 pub(crate) fn parse(text: &str) -> Result<Constraints, String> {
+    let result = parse_partial(text)?;
+    if result.gcd == Some(GcdTarget::Fast) && result.guild != Some(GuildBonus::Alacrity) {
+        return Err("GCD 1.3 requires Zeal (the alacrity guild bonus); clarify the guild bonus or choose GCD 1.4".into());
+    }
+    Ok(result)
+}
+
+/// A follow-up can inherit Zeal from the previous order. Validate the pair after merging.
+pub(in crate::alfe) fn parse_partial(text: &str) -> Result<Constraints, String> {
     let normalized = text.to_lowercase().replace('ё', "е");
     let tokens = tokenize(&normalized);
-    parse_tokens(&tokens, true)
+    parse_tokens(&tokens)
+}
+
+impl Constraints {
+    pub(in crate::alfe) fn replace_on(&self, original: &str) -> Option<String> {
+        let previous = parse_partial(original).ok()?;
+        let mut order = previous.residual;
+        if let Some(guild) = self.guild.or(previous.guild) {
+            order.push_str(match guild {
+                GuildBonus::Alacrity => " with Zeal",
+                GuildBonus::Fortune => " with Fortune",
+                GuildBonus::None => " without guild bonus",
+            });
+        }
+        if let Some(gcd) = self.gcd.or(previous.gcd) {
+            order.push_str(match gcd {
+                GcdTarget::Fast => " GCD 1.3",
+                GcdTarget::Standard => " GCD 1.4",
+            });
+        }
+        Some(order)
+    }
 }
 
 pub(in crate::alfe) fn tokenize(normalized: &str) -> Vec<&str> {
@@ -27,7 +57,10 @@ pub(in crate::alfe) fn tokenize(normalized: &str) -> Vec<&str> {
                 .chars()
                 .next()
                 .is_some_and(|c| c.is_ascii_digit());
-        if ch.is_alphanumeric() || decimal {
+        let apostrophe = matches!(ch, '\'' | '’' | '‘')
+            && start.is_some()
+            && normalized[offset + ch.len_utf8()..].starts_with(char::is_alphanumeric);
+        if ch.is_alphanumeric() || decimal || apostrophe {
             start.get_or_insert(offset);
         } else {
             if let Some(begin) = start.take() {
@@ -44,7 +77,7 @@ pub(in crate::alfe) fn tokenize(normalized: &str) -> Vec<&str> {
     tokens
 }
 
-fn parse_tokens(tokens: &[&str], require_zeal: bool) -> Result<Constraints, String> {
+fn parse_tokens(tokens: &[&str]) -> Result<Constraints, String> {
     let mut result = Constraints {
         gcd: None,
         guild: None,
@@ -137,6 +170,9 @@ fn parse_tokens(tokens: &[&str], require_zeal: bool) -> Result<Constraints, Stri
             if let Some(value) = tokens.get(end).and_then(|v| named_bonus(v)) {
                 bonus = Some(value);
                 end += 1;
+            } else if tokens.get(end).is_some_and(|v| matches!(*v, "крит" | "криту" | "крита" | "crit" | "critical")) {
+                end += 1;
+                bonus = Some(GuildBonus::Fortune);
             } else if let Some(detail_end) = alacrity_detail(tokens, end) {
                 bonus = Some(GuildBonus::Alacrity);
                 end = detail_end;
@@ -180,12 +216,6 @@ fn parse_tokens(tokens: &[&str], require_zeal: bool) -> Result<Constraints, Stri
             default
         });
     }
-    if require_zeal
-        && result.gcd == Some(GcdTarget::Fast)
-        && result.guild != Some(GuildBonus::Alacrity)
-    {
-        return Err("GCD 1.3 requires Zeal (the alacrity guild bonus); clarify the guild bonus or choose GCD 1.4".into());
-    }
     result.residual = tokens
         .iter()
         .zip(removed)
@@ -221,7 +251,7 @@ pub(crate) fn gcd_reply(original: &str, reply: &str) -> Option<String> {
             let value = if gcd == GcdTarget::Fast { "1.3" } else { "1.4" };
             let updated = gcd_reply(original, value)?;
             let normalized = updated.to_lowercase();
-            let previous = parse_tokens(&tokenize(&normalized), false).ok()?;
+            let previous = parse_partial(&normalized).ok()?;
             let guild = choice.guild.or(previous.guild);
             return Some(format!("{} GCD {value}{}", previous.residual, match guild {
                 Some(GuildBonus::Alacrity) => " with Zeal",
@@ -231,7 +261,7 @@ pub(crate) fn gcd_reply(original: &str, reply: &str) -> Option<String> {
             }));
         }
         if let Some(guild) = choice.guild.filter(|_| choice.residual.trim().is_empty()) {
-            let previous = parse_tokens(&tokenize(original), false).ok()?;
+            let previous = parse_partial(original).ok()?;
             let gcd = previous.gcd?;
             return Some(format!(
                 "{} GCD {} with {}",
