@@ -75,6 +75,7 @@ export component CalculatorWindow inherits Window {
     callback edit-item(bool, int);
     callback request-item-deletion(int);
     in property <[ItemRow]> shop-rows;
+    in-out property <string> shop-search;
     in property <[SlotRow]> bag-rows;
     in property <[SlotRow]> gear-rows;
     in property <[StatRow]> stat-rows;
@@ -102,6 +103,7 @@ export component CalculatorWindow inherits Window {
     callback move-item(int, int);
     callback toggle-buff(int);
     callback filter-toggled(string, string);
+    callback shop-search-edited(string);
     callback reset-filters();
     private property <string> open-filter;
     private property <length> reading-font-size: 15px;
@@ -172,7 +174,37 @@ export component CalculatorWindow inherits Window {
             GameButton { x: 172px; y: 152px; width: 75px; height: 31px; label: "Рейтинг"; selected: root.open-filter == "rating"; activated => { root.open-filter = root.open-filter == "rating" ? "" : "rating"; root.tooltip-visible = false; } }
             ArtworkImage { x: 249px; y: 156px; width: 23px; height: 23px; original: @image-url("../assets/clear.png"); }
             GameTouchArea { x: 248px; y: 152px; width: 24px; height: 31px; clicked => { root.reset-filters(); root.shop-offset = 0px; root.open-filter = ""; } }
-            ReadingText { x: 0px; y: 188px; height: 20px; width: 270px; text: "Предметы: " + root.shop-rows.length; color: #85827d; font-size: root.reading-font-size; }
+            Rectangle {
+                x: 0px; y: 186px; width: 146px; height: 24px;
+                background: #04121c; border-radius: 3px; border-width: 1px;
+                border-color: name-input.has-focus ? #64b9d5 : #326276;
+                if root.shop-search == "": ReadingText {
+                    x: 7px; width: parent.width - 14px; height: parent.height;
+                    text: "Имя предмета"; color: #8fa9b7; font-size: root.reading-font-size; vertical-alignment: center;
+                }
+                Rectangle {
+                    x: 7px; width: parent.width - 14px; height: parent.height; clip: true;
+                    name-input := TextInput {
+                        private property <length> scroll-x;
+                        x: -clamp(self.scroll-x, 0px, max(0px, self.width + self.text-cursor-width - parent.width));
+                        width: max(parent.width - self.text-cursor-width, self.preferred-width); height: parent.height;
+                        accessible-label: "Имя предмета"; text <=> root.shop-search;
+                        single-line: true; vertical-alignment: center; font-size: root.reading-font-size;
+                        color: #e5edf0; selection-background-color: #326074;
+                        enabled: root.open-filter == "" && Dialogs.kind == DialogKind.none && !AlfeController.opened && !ItemEditorController.opened && !root.update-expanded;
+                        cursor-position-changed(pos) => { self.scroll-x = clamp(self.scroll-x, pos.x - parent.width + self.text-cursor-width, pos.x); }
+                        edited => { root.shop-offset = 0px; root.tooltip-visible = false; root.shop-search-edited(self.text); }
+                        key-pressed(event) => {
+                            if event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt && !event.modifiers.shift {
+                                if event.text == "м" || event.text == "М" { self.paste(); return accept; }
+                                if event.text == "ф" || event.text == "Ф" { self.select-all(); return accept; }
+                            }
+                            return reject;
+                        }
+                    }
+                }
+            }
+            ReadingText { x: 150px; y: 186px; width: 114px; height: 24px; text: "Предметы: " + root.shop-rows.length; color: #a3a09b; font-size: root.reading-font-size; horizontal-alignment: right; vertical-alignment: center; }
             Rectangle { x: 0px; y: 211px; width: 263px; height: 1px; background: #85827d; }
             shop := ListView {
                 x: 0px; y: 214px; width: 262px; height: 430px;
@@ -204,6 +236,10 @@ export component CalculatorWindow inherits Window {
                 }
             }
             BlueScrollBar { x: 264px; y: shop.y; height: shop.height; content-height: root.shop-rows.length * root.shop-row-height; offset <=> root.shop-offset; }
+            if root.shop-rows.length == 0: ReadingText {
+                x: shop.x; y: shop.y + 8px; width: shop.width; height: 24px;
+                text: "Ничего не найдено"; color: #a3a09b; font-size: root.reading-font-size; horizontal-alignment: center;
+            }
         }
 
         BrowserBoldText { x: 317px; y: 102px; width: 176px; height: 24px; text: "Классовые бонусы"; horizontal-alignment: center; color: #d4d1cb; }

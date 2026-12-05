@@ -59,6 +59,7 @@ fn capitalized(s: &str) -> String {
 
 #[derive(Default)]
 struct Filters {
+    name: slint::SharedString,
     categories: Vec<&'static str>,
     qualities: Vec<&'static str>,
     ratings: Vec<u32>,
@@ -105,7 +106,16 @@ impl Filters {
     }
 
     fn visible(&self, catalog: &Catalog) -> Vec<usize> {
-        catalog.filter(&self.categories, &self.ratings, &self.qualities)
+        let mut ids = catalog.filter(&self.categories, &self.ratings, &self.qualities);
+        let query = self.name.trim().to_lowercase();
+        if !query.is_empty() {
+            ids.retain(|&id| {
+                catalog.items[id]
+                    .names()
+                    .any(|name| name.to_lowercase().contains(&query))
+            });
+        }
+        ids
     }
 }
 
@@ -379,9 +389,14 @@ impl Screen {
     }
 
     fn show_shop(&self, window: &CalculatorWindow) {
+        window.set_shop_search(self.filters.name.clone());
         window.set_type_filters(model(self.filters.options("category")));
         window.set_quality_filters(model(self.filters.options("quality")));
         window.set_rating_filters(model(self.filters.options("rating")));
+        self.show_shop_rows(window);
+    }
+
+    fn show_shop_rows(&self, window: &CalculatorWindow) {
         let rows = self
             .filters
             .visible(&self.catalog)
@@ -538,6 +553,15 @@ pub fn attach(window: &CalculatorWindow) {
     window.on_edit_item(move |equipped, i| edit(Action::Edit(equipped, i)));
     window.on_move_item(move |from, to| dispatch(Action::Move(from, to)));
 
+    let app = window.as_weak();
+    let filtering = screen.clone();
+    window.on_shop_search_edited(move |name| {
+        if let Some(window) = app.upgrade() {
+            let mut screen = filtering.borrow_mut();
+            screen.filters.name = name;
+            screen.show_shop_rows(&window);
+        }
+    });
     let app = window.as_weak();
     let filtering = screen.clone();
     window.on_filter_toggled(move |group, value| {

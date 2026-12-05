@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 if (-not $Executable) { $Executable = Join-Path $PSScriptRoot '../target/release/swtor-calculator.exe' }
 if (-not $OutputPath) { $OutputPath = Join-Path $PSScriptRoot '../target/windows-screens-smoke.json' }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
-. "$PSScriptRoot/measure-windows.ps1" -Executable $Executable -OutputPath $OutputPath -TimeoutSeconds $TimeoutSeconds -HelpersOnly
+. "$PSScriptRoot/builds-smoke-windows.ps1" -Executable $Executable -OutputPath $OutputPath -TimeoutSeconds $TimeoutSeconds -HelpersOnly
 
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
@@ -94,6 +94,17 @@ try {
 
     Invoke-PointerClick $window 485 53
     Assert-SameInventory $initial (Read-Inspection $process $directory) 'details -> home'
+    Invoke-PointerClick $window 282 610
+    Invoke-PointerClick $window 90 237
+    Invoke-UnicodeText $window ' dReAdFuL MaSk '
+    $byName = Read-Inspection $process $directory
+    if ($byName.visible_catalog_ids.Count -ne 1 -or $byName.shop_scroll_y -ne 0) { throw 'Typing a partial or alternate item name must filter immediately and return to the top.' }
+    Invoke-PointerClick $window 225 207
+    Invoke-PointerClick $window 214 244
+    Invoke-PointerClick $window 700 210
+    if ((Read-Inspection $process $directory).visible_catalog_ids.Count -ne 0) { throw 'Name search must combine with the selected item rating.' }
+    Invoke-PointerClick $window 275 207
+    if (((Read-Inspection $process $directory).visible_catalog_ids -join ',') -cne ($initial.visible_catalog_ids -join ',')) { throw 'Reset must clear the search and restore the active catalog.' }
     # Same stable shop filter coordinates as measure-windows.ps1: helmet + 380.
     Invoke-PointerClick $window 52 207
     Invoke-PointerClick $window 84 244
@@ -103,7 +114,16 @@ try {
     Invoke-PointerClick $window 700 210
     $filtered = Read-Inspection $process $directory
     if ($filtered.visible_catalog_ids.Count -ge $initial.visible_catalog_ids.Count -or $filtered.visible_catalog_ids.Count -eq 0) { throw 'Shop filters did not narrow the catalog.' }
-    $helmet = $filtered.visible_catalog_ids[0]
+    Invoke-PointerClick $window 90 237
+    Invoke-UnicodeText $window "e'S HeLmEt (aCcUrAcY)"
+    $namedHelmet = Read-Inspection $process $directory
+    if ($namedHelmet.visible_catalog_ids.Count -ne 1 -or $namedHelmet.visible_catalog_ids[0] -eq $filtered.visible_catalog_ids[0]) { throw 'Expected the Quickstrike accuracy variant when searching its displayed name.' }
+    $helmet = $namedHelmet.visible_catalog_ids[0]
+    $queryEnd = Save-ScreenCase 'shop-name-filter'
+    Invoke-WindowKey $window 0x24
+    Invoke-WindowKey $window 0x24 -Up
+    $queryStart = Save-ScreenCase 'shop-name-start'
+    if ([SwtorScreensPixels]::Digest($queryStart,42,229,85,18) -eq [SwtorScreensPixels]::Digest($queryEnd,42,229,85,18)) { throw 'A long shop query must scroll horizontally to keep the caret visible.' }
     Invoke-PointerClick $window 140 280 -Right
     $bought = Read-Inspection $process $directory
     if ($bought.bag_catalog_ids[0] -ne $helmet) { throw 'Pointer purchase did not reach bag0.' }

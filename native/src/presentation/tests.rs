@@ -67,6 +67,31 @@ fn rating_filter_exposes_380_and_selects_only_the_new_shop_items() {
 }
 
 #[test]
+fn name_filter_matches_item_labels_and_aliases_with_other_filters() {
+    let catalog = Catalog::load();
+    let mut filters = Filters::default();
+    let names = |filters: &Filters| {
+        filters
+            .visible(&catalog)
+            .into_iter()
+            .map(|id| catalog.items[id].name.as_str())
+            .collect::<Vec<_>>()
+    };
+    filters.name = "  DfUl MaS  ".into();
+    assert_eq!(names(&filters), ["Dread Guard's Corrupted Mask"]);
+    filters.toggle("rating", "380");
+    assert!(names(&filters).is_empty());
+    filters.toggle("category", "helmet");
+    filters.name = "r's hEAdgEaR (ACCu".into();
+    assert_eq!(names(&filters), ["Kalikoran Decimator's Headgear"]);
+    filters.name = "  ".into();
+    assert_eq!(names(&filters).len(), 12);
+    filters = Filters::default();
+    filters.name = "Rakata".into();
+    assert!(names(&filters).is_empty());
+}
+
+#[test]
 fn shop_labels_identify_the_tertiary_on_every_decimator_helmet() {
     let catalog = Catalog::load();
     let mut icons = Icons::default();
