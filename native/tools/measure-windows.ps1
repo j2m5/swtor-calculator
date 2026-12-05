@@ -154,7 +154,7 @@ function Set-Command([string]$Directory, [string]$Command) {
     Move-Item -LiteralPath $pending -Destination (Join-Path $Directory 'command.txt')
 }
 
-function Wait-Acknowledgement($Process, [string]$Directory, [string]$Phase, [int]$Occupied) {
+function Wait-Acknowledgement($Process, [string]$Directory, [string]$Phase, [int]$Occupied, [switch]$UseInstalledCatalog) {
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     $path = Join-Path $Directory "$Phase.json"
     while (-not (Test-Path -LiteralPath $path)) {
@@ -165,7 +165,12 @@ function Wait-Acknowledgement($Process, [string]$Directory, [string]$Phase, [int
         Start-Sleep -Milliseconds 5
     }
     $ack = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-    if ($ack.phase -ne $Phase -or $ack.catalog_count -ne $shopIds.Count -or $ack.bag_slots -ne 108 -or $ack.occupied -ne $Occupied) {
+    $expectedItemCount = if ($UseInstalledCatalog) {
+        @((Read-Inspection $Process $Directory).visible_catalog_ids).Count
+    } else {
+        $shopIds.Count
+    }
+    if ($expectedItemCount -lt 1 -or $ack.phase -ne $Phase -or $ack.catalog_count -ne $expectedItemCount -or $ack.bag_slots -ne 108 -or $ack.occupied -ne $Occupied) {
         throw "Unexpected displayed GUI model: $(ConvertTo-Json -Compress $ack)"
     }
     if ($ack.unix_micros -le 0) { throw 'Acknowledgement lacks its GUI update timestamp.' }

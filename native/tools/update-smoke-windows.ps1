@@ -124,7 +124,7 @@ function Start-UpdateSession {
     $start.EnvironmentVariables['SLINT_SCALE_FACTOR'] = '1'
     $script:process = [Diagnostics.Process]::Start($start)
     $ownedProcesses.Add($process)
-    $null = Wait-Acknowledgement $process $directory 'ready' 0
+    $null = Wait-Acknowledgement $process $directory 'ready' 0 -UseInstalledCatalog
     Activate-UpdateWindow
 }
 function Activate-UpdateWindow {

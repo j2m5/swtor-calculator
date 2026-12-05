@@ -4637,7 +4637,7 @@ dependencies = [
 
 [[package]]
 name = "swtor-calculator"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "chrono",
  "fastrand",
@@ -4661,7 +4661,7 @@ dependencies = [
 
 [[package]]
 name = "swtor-core"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "serde",
  "serde_json",
