@@ -104,7 +104,10 @@ fn build_choices_runtime_watchman_restart_comparison_and_final_click_are_local()
     // Reopen the real SQLite database while waiting for the stim answer.
     d.db = BuildStore::open(&d.path).unwrap();
     d.choose("Красный", &catalog);
-    let compare = d.choose("+150", &catalog);
+    let mask = d.choose("+150", &catalog);
+    assert!(mask.text.contains("Dreadful Entity"));
+    d.db = BuildStore::open(&d.path).unwrap();
+    let compare = d.choose("Под рейдовую маску", &catalog);
     assert_eq!(d.current, original);
     assert_eq!(compare.text.matches("2916").count(), 2, "{}", compare.text);
     assert_eq!(compare.text.matches("+194").count(), 2, "{}", compare.text);
@@ -117,6 +120,7 @@ fn build_choices_runtime_watchman_restart_comparison_and_final_click_are_local()
         Some(&14)
     );
     let stats = d.current.stats(&catalog);
+    assert_eq!(d.current.item_stats(&catalog, d.current.equipment[0].unwrap()).accuracy, 0);
     assert_eq!(
         (stats.buffed_accuracy, stats.alacrity, stats.critical),
         (2916, 2376, 6238)
@@ -137,6 +141,7 @@ fn build_choices_runtime_preview_rebuild_and_changed_character_are_safe() {
     d.choose("Fortune", &catalog);
     d.choose("Red", &catalog);
     d.choose("+150", &catalog);
+    d.text("no", &catalog);
     let preview = d.choose("Balance", &catalog);
     assert!(preview.character.is_none());
     assert!(preview.text.contains("preview"));
@@ -166,6 +171,7 @@ fn build_choices_runtime_preview_rebuild_and_changed_character_are_safe() {
     d.choose("Fortune", &catalog);
     d.choose("Красный", &catalog);
     d.choose("+150", &catalog);
+    d.choose("Обычный шлем", &catalog);
     d.current.buffs.stim_accuracy = true;
     let updated = d.choose("Баланс", &catalog);
     assert!(updated.character.is_none());
@@ -212,7 +218,7 @@ fn build_choices_runtime_complete_priority_order_uses_model_once_and_retains_cho
     let catalog = Catalog::load();
     for priority in ["accuracy to 110%", "balance"] {
         let prompt =
-            format!("Build Watchman, 318 augments, Fortune, red stim, reserve 150–200, {priority}");
+            format!("Build Watchman, 318 augments, Fortune, red stim, reserve 150–200, {priority}, for Hateful Entity");
         let mut d = Dialogue::new();
         let draft =
             super::super::build_choices::BuildDraft::start(&prompt, &catalog, false).unwrap();
@@ -262,7 +268,7 @@ fn build_choices_runtime_yellow_comparison_displays_actual_buffed_critical() {
     let catalog = Catalog::load();
     let mut d = Dialogue::new();
     let compare = d.text(
-        "Build Watchman, 318 augments, Fortune, yellow stim, reserve 150–200",
+        "Build Watchman, 318 augments, Fortune, yellow stim, reserve 150–200, standard helmet",
         &catalog,
     );
     let draft: super::super::build_choices::BuildDraft = serde_json::from_value(
@@ -376,6 +382,7 @@ fn automatic_stim_compares_damage_builds_and_equips_the_winning_stim() {
         d.choose("Choose for me", &catalog);
         d.db = BuildStore::open(&d.path).unwrap();
         d.choose("No reserve", &catalog);
+        d.choose("Standard helmet", &catalog);
         assert_eq!(d.current, Character::default());
         let built = d.choose("Accuracy to 110%", &catalog);
         let character = built.character.as_ref().unwrap();
@@ -431,7 +438,7 @@ fn build_choices_runtime_above_220_reports_diagnostic_without_equipping() {
     let catalog = watchman_with_fixed_ratings(2862, 2403);
     let mut d = Dialogue::new();
     let question = d.text(
-        "Build Watchman, no augments, no guild bonus, no stim, reserve 150–200",
+        "Build Watchman, no augments, no guild bonus, no stim, reserve 150–200, standard helmet",
         &catalog,
     );
     assert!(question.text.contains("+221"), "{}", question.text);
@@ -446,7 +453,7 @@ fn build_choices_runtime_above_220_reports_diagnostic_without_equipping() {
 fn build_choices_production_full_preview_handles_balance_as_priority_not_discipline() {
     let catalog = Catalog::load();
     let prompt =
-        "Recommend a Vengeance build\nwith\u{a0}Zeal, 286 augments, red stim, no reserve, balance";
+        "Recommend a Vengeance build\nwith\u{a0}Zeal, 286 augments, red stim, no reserve, balance, standard helmet";
     let request = super::super::build_choices::BuildDraft::start(prompt, &catalog, false)
         .unwrap()
         .to_request()
@@ -492,6 +499,7 @@ fn build_choices_runtime_switches_language_only_for_language_bearing_answers() {
     let en = d.text("318 augments, Fortune, red stim", &catalog);
     assert!(en.text.contains("reserve"), "{}", en.text);
     d.choose("+150", &catalog);
+    d.choose("Standard helmet", &catalog);
     let result = d.choose("Balance", &catalog);
     assert!(result.text.contains("Build assembled"));
     let ru = d.text("пересобери под 300 ауги", &catalog);
@@ -503,7 +511,7 @@ fn build_choices_runtime_switches_language_only_for_language_bearing_answers() {
 #[test]
 fn build_choices_model_tools_cannot_guess_missing_choices_or_ignore_unknown_locks() {
     let catalog = Catalog::load();
-    let complete = "Build Watchman, 318 augments, Fortune, red stim, no reserve, balance";
+    let complete = "Build Watchman, 318 augments, Fortune, red stim, no reserve, balance, standard helmet";
     let request = super::super::build_choices::BuildDraft::start(complete, &catalog, false)
         .unwrap()
         .to_request()
@@ -552,7 +560,7 @@ fn build_choices_model_tools_cannot_guess_missing_choices_or_ignore_unknown_lock
 fn build_choices_runtime_unknown_lock_can_be_withdrawn_before_comparison() {
     let catalog = Catalog::load();
     let mut d = Dialogue::new();
-    d.text("Build Watchman, keep my helmet unchanged", &catalog);
+    d.text("Build Watchman, for Hateful Entity, keep my helmet unchanged", &catalog);
     d.choose("318", &catalog);
     d.choose("Fortune", &catalog);
     d.choose("Red", &catalog);
@@ -572,7 +580,7 @@ fn build_choices_runtime_unknown_lock_can_be_withdrawn_before_comparison() {
 #[test]
 fn build_choices_model_rechecks_caps_after_a_later_mutation_batch() {
     let catalog = Catalog::load();
-    let prompt = "Build Watchman, 318 augments, Zeal, red stim, no reserve, balance";
+    let prompt = "Build Watchman, 318 augments, Zeal, red stim, no reserve, balance, standard helmet";
     let request = super::super::build_choices::BuildDraft::start(prompt, &catalog, false)
         .unwrap()
         .to_request()
@@ -612,7 +620,7 @@ fn build_choices_model_rechecks_caps_after_a_later_mutation_batch() {
 #[test]
 fn build_choices_model_mutations_cannot_override_selected_stim_or_guild() {
     let catalog = Catalog::load();
-    let prompt = "Build Watchman, 318 augments, Fortune, no stim, no reserve, balance";
+    let prompt = "Build Watchman, 318 augments, Fortune, no stim, no reserve, balance, standard helmet";
     let request = super::super::build_choices::BuildDraft::start(prompt, &catalog, false)
         .unwrap()
         .to_request()
@@ -660,11 +668,11 @@ fn build_choices_rejected_model_build_does_not_replace_successful_rebuild_choice
     let catalog = Catalog::load();
     let mut d = Dialogue::new();
     d.text(
-        "Build Watchman, 318 augments, Fortune, red stim, no reserve",
+        "Build Watchman, 318 augments, Fortune, red stim, no reserve, standard helmet",
         &catalog,
     );
     d.choose("Balance", &catalog);
-    let candidate = "Build Watchman, 318 augments, Zeal, no stim, no reserve, balance";
+    let candidate = "Build Watchman, 318 augments, Zeal, no stim, no reserve, balance, standard helmet";
     let request = super::super::build_choices::BuildDraft::start(candidate, &catalog, false)
         .unwrap()
         .to_request()

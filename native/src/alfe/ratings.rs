@@ -31,13 +31,7 @@ impl Ratings {
         profile: &swtor_core::alfe::Discipline,
         russian: bool,
     ) -> Option<String> {
-        let expected = profile.kalikoran_family();
-        let requested = self.kalikoran_family.filter(|&name| name != expected)?;
-        Some(if russian {
-            format!("Для {} подходит комплект {expected}. В запросе указан {requested}. Уточни дисциплину или комплект.", profile.name)
-        } else {
-            format!("{} uses the {expected} set. You requested {requested}. Please clarify the discipline or set.", profile.name)
-        })
+        incompatible_family(self.kalikoran_family, profile, russian)
     }
 
     pub(super) fn augment_policy(&self) -> Option<swtor_core::alfe::Augments> {
@@ -45,6 +39,17 @@ impl Ratings {
             .map(swtor_core::alfe::Augments::Split)
             .or_else(|| self.augment.map(swtor_core::alfe::Augments::Rating))
     }
+}
+
+pub(super) fn incompatible_family(named: Option<&str>, profile: &swtor_core::alfe::Discipline, russian: bool) -> Option<String> {
+    let allowed = profile.kalikoran_armor_families();
+    let requested = named.filter(|name| !allowed.contains(name))?;
+    let choices = allowed.join(", ");
+    Some(if russian {
+        format!("Для {} доступны {choices}. В запросе указан {requested}. Какой комплект использовать?", profile.name)
+    } else {
+        format!("{} can use {choices}. You requested {requested}. Which set should I use?", profile.name)
+    })
 }
 
 pub(super) struct BuildUpdate {

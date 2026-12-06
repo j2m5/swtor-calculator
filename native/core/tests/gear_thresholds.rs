@@ -4,6 +4,7 @@ use swtor_core::{alfe::*, Catalog, Character, EQUIPMENT_SLOTS};
 fn watchman_build_choices() {
     let catalog = Catalog::load();
     let mut request = BuildRequest::for_discipline("Watchman");
+    request.entity_helmet = Some(true);
     request.rating = Some(380);
     request.guild = Some(GuildBonus::Fortune);
     request.stim = Some(Stim::Versatile);
@@ -27,9 +28,12 @@ fn watchman_build_choices() {
     request.alacrity_reserve = Some(AlacrityReserve::None);
     let character = assemble(&catalog, &request).unwrap();
     let stats = character.stats(&catalog);
+    // Balanced, with no extra reserve requested: the all-stock loadout meets
+    // both floors. A paid conversion could trade some overcap for more crit.
+    assert!(character.equipment.iter().flatten().all(|o| catalog.items[o.item].kalikoran_stat_change().is_none()));
     assert_eq!(
         (stats.buffed_accuracy, stats.alacrity, stats.buffed_critical),
-        (2916, 2214, 6400)
+        (2970, 2322, 6238)
     );
 }
 
@@ -64,9 +68,11 @@ fn assert_damage_sources(catalog: &Catalog, character: &Character) {
 }
 
 #[test]
-fn default_real_catalog_vengeance_respects_both_rating_floors_and_sources() {
+fn entity_ready_vengeance_respects_both_rating_floors_and_sources() {
     let catalog = Catalog::load();
-    let character = assemble(&catalog, &BuildRequest::for_discipline("Vengeance")).unwrap();
+    let mut request = BuildRequest::for_discipline("Vengeance");
+    request.entity_helmet = Some(true);
+    let character = assemble(&catalog, &request).unwrap();
     let stats = character.stats(&catalog);
     assert!(character
         .equipment
@@ -100,6 +106,7 @@ fn default_real_catalog_vengeance_respects_both_rating_floors_and_sources() {
 fn accuracy_in_boots_can_meet_a_higher_target_without_augments() {
     let catalog = Catalog::load();
     let mut request = BuildRequest::for_discipline("Vengeance");
+    request.entity_helmet = Some(true);
     request.augments = Augments::None;
     request.guild = Some(GuildBonus::Alacrity);
     request.accuracy_goal = Some(AccuracyGoal::Rating(3100));
@@ -133,6 +140,7 @@ fn complete_slot_lists_keep_both_dps_minimums_for_explicit_low_targets() {
 fn explicit_versatile_stim_reaches_the_closest_unstimulated_accuracy_floor() {
     let catalog = Catalog::load();
     let mut request = BuildRequest::for_discipline("Vengeance");
+    request.entity_helmet = Some(true);
     request.stim = Some(Stim::Versatile);
     let character = assemble(&catalog, &request).unwrap();
     let stats = character.stats(&catalog);
@@ -199,7 +207,9 @@ fn assert_no_improving_augment_swap(catalog: &Catalog, character: &Character) {
 fn every_real_profile_obeys_role_sources_and_augment_placement() {
     let catalog = Catalog::load();
     for profile in profiles() {
-        let character = assemble(&catalog, &BuildRequest::for_discipline(&profile.name)).unwrap();
+        let mut request = BuildRequest::for_discipline(&profile.name);
+        request.entity_helmet = Some(true);
+        let character = assemble(&catalog, &request).unwrap();
         let stats = character.stats(&catalog);
         assert_eq!(
             character.equipment.iter().flatten().count(),
@@ -249,6 +259,7 @@ fn modular_helmet_and_real_equipment_swap_preserve_rating_floors() {
         .unwrap();
     let mut request = BuildRequest::for_discipline("Vengeance");
     request.modular.insert(0, shell);
+    request.entity_helmet = Some(true);
     let modular = assemble(&catalog, &request).unwrap();
     assert_eq!(modular.equipment[0].unwrap().item, shell);
     assert_damage_sources(&catalog, &modular);
@@ -310,6 +321,7 @@ fn gcd_targets_and_real_builds_include_guild_and_discipline_alacrity() {
     ] {
         let profile = resolve_discipline(discipline).unwrap();
         let mut request = BuildRequest::for_discipline(discipline);
+        request.entity_helmet = Some(true);
         request.guild = Some(guild);
         request.gcd = Some(gcd);
         assert_eq!(request.alacrity_target(&profile, guild).unwrap(), expected);

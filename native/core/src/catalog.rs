@@ -22,6 +22,28 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn kalikoran_family(&self) -> Option<&str> {
+        if self.rating != 380 {
+            return None;
+        }
+        self.name
+            .strip_prefix("Kalikoran ")?
+            .split_once("'s ")
+            .map(|(family, _)| family)
+    }
+
+    /// Only converted Kalikoran pieces carry a stat suffix on their primary
+    /// catalog name. Stock pieces may have a stat-qualified search alias.
+    pub fn kalikoran_stat_change(&self) -> Option<&str> {
+        self.kalikoran_family()?;
+        let (_, stat) = self.name.strip_suffix(')')?.rsplit_once(" (")?;
+        matches!(
+            stat,
+            "Accuracy" | "Critical" | "Alacrity" | "Shield" | "Absorb"
+        )
+        .then_some(stat)
+    }
+
     /// Retired purchase family; keep raw rows and indexes for existing builds.
     pub fn is_archived(&self) -> bool {
         self.name.starts_with("Rakata ")

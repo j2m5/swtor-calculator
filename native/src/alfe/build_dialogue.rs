@@ -88,7 +88,7 @@ impl BuildContext {
                     .iter()
                     .find(|r| r.tool == COMPLETE)
                     .and_then(|r| serde_json::from_value::<BuildDraft>(r.result.clone()).ok())
-                    .filter(|draft| draft.to_request().is_ok())
+                    .filter(|draft| matches!(draft.next_field(), None | Some(BuildField::EntityHelmet)))
                 {
                     return Some(draft);
                 }
@@ -135,6 +135,11 @@ impl BuildContext {
     /// Breaking away from a pending question must not inherit its equip permission.
     pub(super) fn has_pending(&self) -> bool {
         self.pending.is_some()
+    }
+    pub(super) fn refit_helmet(&self, discipline: &str) -> Option<bool> {
+        let prior = self.completed.as_ref()?;
+        (prior.mode == BuildMode::Apply && prior.request.discipline == discipline)
+            .then_some(prior.request.entity_helmet).flatten()
     }
     pub(super) fn restores_rebuild(&self, text: &str) -> bool {
         self.completed.is_some() && rebuild(text)
@@ -215,7 +220,10 @@ pub(super) fn route(
         return None;
     }
     let pending = context.pending.as_ref()?;
-    if game_tools::declines_request(&game_tools::normalize_request(text)) {
+    let normalized = game_tools::normalize_request(text);
+    let helmet_answer = super::entity_helmet::short_answer(&normalized).is_some()
+        && pending.draft.next_field() == Some(BuildField::EntityHelmet);
+    if !helmet_answer && game_tools::declines_request(&normalized) {
         return Some(Ok(TurnResult::answer(
             if pending.draft.russian {
                 "Хорошо, оставляю текущую экипировку."
@@ -480,6 +488,8 @@ fn gcd_floor(request: &BuildRequest, character: &Character) -> i64 {
 pub(super) fn fit_message(fit: DpsFit, russian: bool) -> Option<String> {
     match (fit, russian) {
         (DpsFit::Ready, _) => None,
+        (DpsFit::AccuracyInEntityHelmet { rating }, true) => Some(format!("В шлеме осталось {rating} ед. точности. Для замены на рейдовую маску их нужно перенести в другие слоты.")),
+        (DpsFit::AccuracyInEntityHelmet { rating }, false) => Some(format!("The helmet still supplies {rating} Accuracy. A raid mask swap requires that rating in other slots.")),
         (DpsFit::BelowFloor { accuracy_missing, alacrity_missing }, true) => Some(format!("Билд не применён. Недобор точности: {accuracy_missing}; недобор алакрити: {alacrity_missing}. Измени условия сборки.")),
         (DpsFit::BelowFloor { accuracy_missing, alacrity_missing }, false) => Some(format!("Build not applied. Accuracy shortfall: {accuracy_missing}; alacrity shortfall: {alacrity_missing}. Change the build conditions.")),
         (DpsFit::AboveReserve { actual }, true) => Some(format!("Билд не применён. Минимальный достижимый запас +{actual} превышает +220. Измени условия сборки.")),
@@ -628,6 +638,8 @@ pub(super) fn validate_model(
         || expected.guild != request.guild
         || expected.stim != request.stim
         || expected.dps_priority != request.dps_priority
+        || expected.entity_helmet != request.entity_helmet
+        || expected.armor_family != request.armor_family
         || expected.alacrity_reserve != request.alacrity_reserve
     {
         return Err("Build choices differ from the player's explicit choices".into());

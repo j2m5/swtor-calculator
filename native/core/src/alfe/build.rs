@@ -1,6 +1,7 @@
 use super::*;
 use crate::{Catalog, Character, Item, RawStats, Stats, EQUIPMENT_SLOTS};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -14,6 +15,12 @@ pub struct BuildRequest {
     /// Explicit item rating is strict; None uses category maxima up to the data default.
     #[serde(default)]
     pub rating: Option<u32>,
+    /// A named set is an explicit armor order. Unspecified armor may mix role-compatible sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armor_family: Option<String>,
+    /// True keeps the entire DPS helmet swappable for an Entity mask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_helmet: Option<bool>,
     #[serde(default)]
     pub guild: Option<GuildBonus>,
     #[serde(default)]
@@ -35,12 +42,41 @@ pub struct BuildRequest {
     pub modular: BTreeMap<usize, usize>,
 }
 impl BuildRequest {
+    pub(super) fn validate_armor_family(&self, profile: &Discipline) -> Result<(), String> {
+        if let Some(named) = self.armor_family.as_deref() {
+            if !profile.kalikoran_armor_families().contains(&named) {
+                return Err(format!(
+                    "Incompatible Kalikoran armor set {named} for {}",
+                    profile.name
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// (Needs a new stat conversion, comes from outside the base set).
+    pub(super) fn purchase_rank(&self, item: &Item, profile: &Discipline) -> (bool, bool) {
+        let Some(family) = item.kalikoran_family() else {
+            return (false, false);
+        };
+        let base = if matches!(item.category.as_str(), "mainhand" | "offhand") {
+            profile.kalikoran_family()
+        } else {
+            self.armor_family
+                .as_deref()
+                .unwrap_or_else(|| profile.kalikoran_family())
+        };
+        (item.kalikoran_stat_change().is_some(), family != base)
+    }
+
     pub fn for_discipline(discipline: &str) -> Self {
         Self {
             discipline: discipline.into(),
             slots: None,
             augments: Augments::Lowest,
             rating: None,
+            armor_family: None,
+            entity_helmet: None,
             guild: None,
             stim: None,
             dps_priority: None,
@@ -64,11 +100,13 @@ struct State {
     raw: RawStats,
     cost: u64,
     preference: usize,
+    stat_changes: usize,
+    borrowed: usize,
     choices: Vec<usize>,
     helmet_augment_available: bool,
 }
 
-fn role_item(item: &Item, role: Role) -> bool {
+pub(super) fn role_item(item: &Item, role: Role) -> bool {
     let s = item.stats;
     match role {
         // Shield Tech's configured Mandalorian Armaments effect has a Critical
@@ -84,15 +122,24 @@ fn role_item(item: &Item, role: Role) -> bool {
 }
 /// Kalikoran uses class/role families and named legendary effects. Older tiers
 /// retain their original keyword and generic implant-stat selection rules.
-pub(super) fn kalikoran_compatible(item: &Item, slot: usize, profile: &Discipline) -> bool {
+pub(super) fn kalikoran_compatible(
+    item: &Item,
+    slot: usize,
+    profile: &Discipline,
+    request: &BuildRequest,
+) -> bool {
     if item.rating != 380 {
         return true;
     }
     match slot {
-        0..=8 => {
-            let family = profile.kalikoran_family();
-            item.name.starts_with(&format!("Kalikoran {family}'s "))
-        }
+        0..=6 => item.kalikoran_family().is_some_and(|family| {
+            profile.kalikoran_armor_families().contains(&family)
+                && request
+                    .armor_family
+                    .as_deref()
+                    .is_none_or(|named| named == family)
+        }),
+        7 | 8 => item.kalikoran_family() == Some(profile.kalikoran_family()),
         10 | 11 => {
             fn effect(name: &str) -> &str {
                 [" (Critical)", " (Alacrity)", " (Shield)", " (Absorb)"]
@@ -127,12 +174,40 @@ pub(super) fn kalikoran_compatible(item: &Item, slot: usize, profile: &Disciplin
         _ => true,
     }
 }
-// Accuracy is limited to these gear/enhancement destinations. Augments may
-// supply it everywhere except the helmet, whose entire assembly stays at zero.
-fn slot_item(item: &Item, slot: usize, role: Role) -> bool {
-    role != Role::Damage
-        || item.stats.accuracy == 0
-        || (slot != 0 && (item.category == "augment" || [2, 3, 4, 6, 9].contains(&slot)))
+/// Collapse equivalent purchases per slot. Cheaper variants remain available
+/// when the preferred piece would exceed the credit budget.
+pub(super) fn distinct_purchases(
+    catalog: &Catalog,
+    mut options: Vec<usize>,
+    request: &BuildRequest,
+    profile: &Discipline,
+) -> Vec<usize> {
+    options.sort_by_key(|i| {
+        let item = &catalog.items[*i];
+        (request.purchase_rank(item, profile), item.price, *i)
+    });
+    let mut unique: Vec<usize> = Vec::new();
+    for index in options {
+        let item = &catalog.items[index];
+        if !unique.iter().any(|i| {
+            let previous = &catalog.items[*i];
+            previous.stats == item.stats
+                && previous.components == item.components
+                && previous.price <= item.price
+        }) {
+            unique.push(index);
+        }
+    }
+    unique
+}
+pub(super) fn slot_item(item: &Item, slot: usize, role: Role, request: &BuildRequest) -> bool {
+    if role != Role::Damage || item.stats.accuracy == 0 {
+        return true;
+    }
+    if slot == 0 {
+        return request.entity_helmet != Some(true);
+    }
+    item.category == "augment" || [2, 3, 4, 6, 9].contains(&slot)
 }
 fn ranked(
     catalog: &Catalog,
@@ -163,6 +238,7 @@ fn steps(
     profile: &Discipline,
     defaults: &BuildDefaults,
 ) -> Result<Vec<Step>, String> {
+    request.validate_armor_family(profile)?;
     let split = if let Augments::Split(mut ratings) = request.augments {
         ratings.sort_unstable();
         if ratings[0] == 0 || ratings[0] == ratings[1] {
@@ -204,8 +280,9 @@ fn steps(
             if item.is_archived()
                 || item.category != category
                 || !item.components.iter().any(|c| c != "augment")
-                || !slot_item(item, slot, profile.role)
-                || !kalikoran_compatible(item, slot, profile)
+                || !slot_item(item, slot, profile.role, request)
+                || !role_item(item, profile.role)
+                || !kalikoran_compatible(item, slot, profile, request)
             {
                 return Err("Requested shell is incompatible with slot".into());
             }
@@ -218,8 +295,9 @@ fn steps(
                 .filter(|(_, item)| {
                     !item.is_archived() && item.category == category && item.rating > 0
                 })
-                .filter(|(_, item)| slot_item(item, slot, profile.role))
-                .filter(|(_, item)| kalikoran_compatible(item, slot, profile))
+                .filter(|(_, item)| slot_item(item, slot, profile.role, request))
+                .filter(|(_, item)| kalikoran_compatible(item, slot, profile, request))
+                .filter(|(_, item)| request.purchase_rank(item, profile) != (true, true))
                 .filter(|(_, item)| {
                     if category == "implant" {
                         if item.rating == 380 {
@@ -260,6 +338,9 @@ fn steps(
                 .collect();
             candidates = ranked(catalog, candidates, request.rating, defaults.target_rating)
                 .map_err(|e| format!("{category}: {e}"))?;
+            if slot <= 8 && catalog.items[candidates[0]].rating == 380 {
+                candidates = distinct_purchases(catalog, candidates, request, profile);
+            }
         }
         let components = &catalog.items[candidates[0]].components;
         if candidates
@@ -288,7 +369,7 @@ fn steps(
                     !item.is_archived()
                         && item.category == *component
                         && role_item(item, profile.role)
-                        && (split_socket || slot_item(item, slot, profile.role))
+                        && (split_socket || slot_item(item, slot, profile.role, request))
                 })
                 .map(|(i, _)| i)
                 .collect();
@@ -335,37 +416,22 @@ fn steps(
     }
     Ok(result)
 }
-// Secondary objective is lexicographic: remaining role stats, then general stats,
-// class keyword preference and price. All primary target contributions are in the DP key.
+// For equivalent target contributions keep the fewest conversions, then the
+// best residual stats, base-set preference and price.
 fn secondary(
     state: &State,
     role: Role,
-) -> (
-    i64,
-    i64,
-    i64,
-    i64,
-    i64,
-    std::cmp::Reverse<usize>,
-    std::cmp::Reverse<u64>,
-) {
+) -> (Reverse<usize>, [i64; 5], Reverse<(usize, usize, u64)>) {
     let s = state.raw;
+    let (main, next) = if role == Role::Tank {
+        (s.absorb, s.defense)
+    } else {
+        (s.critical, s.power)
+    };
     (
-        if role == Role::Tank {
-            s.absorb
-        } else {
-            s.critical
-        },
-        if role == Role::Tank {
-            s.defense
-        } else {
-            s.power
-        },
-        s.mastery,
-        s.endurance,
-        s.ft_power,
-        std::cmp::Reverse(state.preference),
-        std::cmp::Reverse(state.cost),
+        Reverse(state.stat_changes),
+        [main, next, s.mastery, s.endurance, s.ft_power],
+        Reverse((state.borrowed, state.preference, state.cost)),
     )
 }
 /// Every component is minimized lexicographically. Reachable intervals use the
@@ -378,6 +444,33 @@ impl PartialEq for Score {
     }
 }
 impl Eq for Score {}
+impl Score {
+    /// Once the requested floors and reserve band are satisfied, avoid a
+    /// conversion even if it could trim a little overcap or add Critical.
+    fn compare_purchases(
+        self,
+        changes: usize,
+        other: Self,
+        other_changes: usize,
+        goal_fields: usize,
+        prioritize_accuracy: bool,
+    ) -> std::cmp::Ordering {
+        let goals_met =
+            |score: Score| goal_fields > 0 && score.0[..goal_fields].iter().all(|v| *v == 0.0);
+        if goals_met(self) && goals_met(other) {
+            let accuracy = if prioritize_accuracy {
+                self.0[5].total_cmp(&other.0[5])
+            } else {
+                std::cmp::Ordering::Equal
+            };
+            accuracy
+                .then_with(|| changes.cmp(&other_changes))
+                .then_with(|| self.cmp(&other))
+        } else {
+            self.cmp(&other).then_with(|| changes.cmp(&other_changes))
+        }
+    }
+}
 impl PartialOrd for Score {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
@@ -603,6 +696,7 @@ fn arrange_augments(
     steps: &[Step],
     choices: &mut [usize],
     role: Role,
+    request: &BuildRequest,
 ) -> Result<(), String> {
     let mut positions = steps
         .iter()
@@ -648,7 +742,7 @@ fn arrange_augments(
     for mask in (0..full).rev() {
         let (slot, _) = positions[mask.count_ones() as usize];
         for (n, index) in augments.iter().enumerate() {
-            if mask & (1 << n) != 0 || !slot_item(&catalog.items[*index], slot, role) {
+            if mask & (1 << n) != 0 || !slot_item(&catalog.items[*index], slot, role, request) {
                 continue;
             }
             let Some((rest, _)) = assignments[mask | (1 << n)] else {
@@ -693,6 +787,21 @@ pub fn assemble_with_defaults(
     }
     let goal = request.accuracy_target(&profile);
     goal.validate()?;
+    // In a DPS score, the first five fields describe floors and the reserve
+    // band. For a healer the first field records whether the GCD floor was met.
+    let goal_fields = match profile.role {
+        Role::Damage if request.uses_dps_choices(profile.role) => 5,
+        Role::Healer
+            if request.is_full_build()
+                && request.accuracy_goal.is_none()
+                && request.shield_goal.is_none() =>
+        {
+            1
+        }
+        _ => 0,
+    };
+    let prioritize_accuracy = profile.role == Role::Damage
+        && request.dps_priority.unwrap_or(DpsPriority::Accuracy) == DpsPriority::Accuracy;
     let mut fresh = Character::default();
     apply_profile(
         &mut fresh,
@@ -704,6 +813,7 @@ pub fn assemble_with_defaults(
     )?;
     let steps = steps(catalog, request, &profile, defaults)?;
     let needs_helmet_augment = matches!(request.augments, Augments::Split(_))
+        && request.entity_helmet == Some(true)
         && profile.role == Role::Damage
         && steps.iter().any(|step| {
             step.slot == 0 && !step.parent && catalog.items[step.options[0]].category == "augment"
@@ -712,6 +822,8 @@ pub fn assemble_with_defaults(
         raw: fresh.base,
         cost: 0,
         preference: 0,
+        stat_changes: 0,
+        borrowed: 0,
         choices: vec![],
         helmet_augment_available: !needs_helmet_augment,
     };
@@ -729,10 +841,11 @@ pub fn assemble_with_defaults(
         };
         seed.raw = add_stats(seed.raw, item.stats)?;
         seed.cost = cost;
+        seed.stat_changes += usize::from(item.kalikoran_stat_change().is_some());
         seed.helmet_augment_available |= item.category == "augment" && item.stats.accuracy == 0;
     }
     let upper = if seed_affordable && seed.helmet_augment_available {
-        Some(
+        Some((
             evaluate(
                 seed.raw,
                 &fresh.buffs,
@@ -742,7 +855,8 @@ pub fn assemble_with_defaults(
                 &profile.stats_requirement,
             )
             .0,
-        )
+            seed.stat_changes,
+        ))
     } else {
         None
     };
@@ -764,6 +878,19 @@ pub fn assemble_with_defaults(
         }
         remaining[n] = (lo, hi);
     }
+    let item_preferences: Vec<_> = catalog
+        .items
+        .iter()
+        .map(|item| {
+            let keyword = profile
+                .keywords
+                .iter()
+                .position(|k| item.name.contains(k))
+                .unwrap_or(profile.keywords.len());
+            let (changed, borrowed) = request.purchase_rank(item, &profile);
+            (keyword, usize::from(changed), usize::from(borrowed))
+        })
+        .collect();
     let mut states = vec![initial];
     for (n, step) in steps.iter().enumerate() {
         let mut next: HashMap<(i64, i64, i64, u64, bool), State> = HashMap::new();
@@ -778,7 +905,9 @@ pub fn assemble_with_defaults(
                     continue;
                 };
                 let raw = add_stats(previous.raw, item.stats)?;
-                if upper.is_some_and(|upper| {
+                let (keyword, stat_change, borrowed) = item_preferences[*index];
+                let stat_changes = previous.stat_changes + stat_change;
+                if upper.is_some_and(|(upper, seed_changes)| {
                     lower_bound(
                         raw,
                         remaining[n + 1],
@@ -787,20 +916,24 @@ pub fn assemble_with_defaults(
                         goal,
                         request,
                         &profile.stats_requirement,
-                    ) > upper
+                    )
+                    .compare_purchases(
+                        stat_changes,
+                        upper,
+                        seed_changes,
+                        goal_fields,
+                        prioritize_accuracy,
+                    )
+                    .is_gt()
                 }) {
                     continue;
                 }
-                let preference = previous.preference
-                    + profile
-                        .keywords
-                        .iter()
-                        .position(|k| item.name.contains(k))
-                        .unwrap_or(profile.keywords.len());
                 let mut candidate = State {
                     raw,
                     cost,
-                    preference,
+                    preference: previous.preference + keyword,
+                    stat_changes,
+                    borrowed: previous.borrowed + borrowed,
                     choices: vec![],
                     helmet_augment_available: previous.helmet_augment_available
                         || (item.category == "augment" && item.stats.accuracy == 0),
@@ -849,18 +982,24 @@ pub fn assemble_with_defaults(
                 request,
                 &profile.stats_requirement,
             );
-            sa.0.cmp(&sb.0)
-                .then_with(|| {
-                    if request.uses_dps_choices(profile.role) {
-                        let a = Stats::calculate(a.raw, &stim_buffs(&fresh.buffs, sa.1));
-                        let b = Stats::calculate(b.raw, &stim_buffs(&fresh.buffs, sb.1));
-                        b.buffed_critical.cmp(&a.buffed_critical)
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                })
-                .then_with(|| secondary(b, profile.role).cmp(&secondary(a, profile.role)))
-                .then_with(|| a.choices.cmp(&b.choices))
+            sa.0.compare_purchases(
+                a.stat_changes,
+                sb.0,
+                b.stat_changes,
+                goal_fields,
+                prioritize_accuracy,
+            )
+            .then_with(|| {
+                if request.uses_dps_choices(profile.role) {
+                    let a = Stats::calculate(a.raw, &stim_buffs(&fresh.buffs, sa.1));
+                    let b = Stats::calculate(b.raw, &stim_buffs(&fresh.buffs, sb.1));
+                    b.buffed_critical.cmp(&a.buffed_critical)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| secondary(b, profile.role).cmp(&secondary(a, profile.role)))
+            .then_with(|| a.choices.cmp(&b.choices))
         })
         .ok_or("No compatible build")?;
     let chosen_stim = evaluate(
@@ -893,7 +1032,7 @@ pub fn assemble_with_defaults(
             ));
         }
     }
-    arrange_augments(catalog, &steps, &mut best.choices, profile.role)?;
+    arrange_augments(catalog, &steps, &mut best.choices, profile.role, request)?;
     for (step, index) in steps.iter().zip(best.choices) {
         let bag = fresh.buy(catalog, index).map_err(|e| e.to_string())?;
         if step.parent {

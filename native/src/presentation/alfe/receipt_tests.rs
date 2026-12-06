@@ -12,7 +12,7 @@ use swtor_core::{
 fn build_choices_receipt_commits_the_real_local_character_once_and_keeps_state_private() {
     let mut f = Fixture::new();
     let config = runtime::ProviderConfig { base_url: "http://127.0.0.1:1/v1".into(), model: Some("unused".into()), timeout_ms: 100, ..Default::default() };
-    let first = f.screen.store().unwrap().begin_turn(None, "Собери Watchman, 318 ауги, Fortune, красный стим, запас +150–200").unwrap();
+    let first = f.screen.store().unwrap().begin_turn(None, "Собери Watchman, 318 ауги, Fortune, красный стим, запас +150–200, под рейдовую маску").unwrap();
     let initial = f.screen.character.clone();
     let mut turn = first.clone();
     for selected in [None, Some("Баланс")] {

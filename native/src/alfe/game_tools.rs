@@ -14,6 +14,7 @@ pub(super) fn grounded_build(conversation: &[ChatMessage]) -> Option<alfe::Build
         return None;
     }
     let text = request_text(conversation);
+    let (helmet, text) = super::entity_helmet::parse(&text).ok()?;
     let constraints = constraints::parse(&text).ok()?;
     let ratings = super::ratings::parse(&constraints.residual).ok()?;
     let (profile, build_terms) = alfe::resolve_build_terms(&ratings.residual)?;
@@ -25,6 +26,8 @@ pub(super) fn grounded_build(conversation: &[ChatMessage]) -> Option<alfe::Build
     request.gcd = constraints.gcd;
     request.guild = constraints.guild;
     request.rating = ratings.gear;
+    request.armor_family = ratings.kalikoran_family.map(str::to_owned);
+    request.entity_helmet = helmet.filter(|_| profile.role == alfe::Role::Damage);
     if let Some(augments) = ratings.augment_policy() {
         request.augments = augments;
     }
@@ -1119,7 +1122,13 @@ pub(super) fn model_tool_content(name: &str, result: &Value) -> String {
 }
 
 fn item(catalog: &Catalog, index: usize) -> Value {
-    catalog.items.get(index).map(|i|json!({"item":index,"name":i.name,"category":i.category,"rating":i.rating,"quality":i.quality,"archived":i.is_archived(),"price":i.price,"stats":i.stats,"components":i.components})).unwrap_or(Value::Null)
+    let Some(i) = catalog.items.get(index) else { return Value::Null };
+    let mut entry = json!({"item":index,"name":i.name,"category":i.category,"rating":i.rating,"quality":i.quality,"archived":i.is_archived(),"price":i.price,"stats":i.stats,"components":i.components});
+    if let Some(family) = i.kalikoran_family() {
+        entry["kalikoran_family"] = json!(family);
+        entry["stat_change"] = json!(i.kalikoran_stat_change());
+    }
+    entry
 }
 pub(super) fn search(catalog: &Catalog, args: &Value) -> Result<Value, String> {
     let query = args["query"].as_str().unwrap_or_default().to_lowercase();
@@ -1152,6 +1161,8 @@ pub(super) fn schemas(scope: &Scope) -> Vec<Value> {
             object(json!({"split":{"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2,"uniqueItems":true,
                 "description":"Two augment ratings requested in equal numbers. With an odd number of sockets the higher rating gets the extra socket."}}), &["split"])]},
         "rating":int,"guild":{"type":"string","enum":["fortune","alacrity","none"]},
+        "armor_family":{"type":"string","enum":["Decimator","Quickstrike","Lifebinder","Everguard","Guardkeeper"],"description":"Only for an explicitly ordered armor set. Otherwise omit to mix stock pieces."},
+        "entity_helmet":{"type":"boolean","description":"DPS helmet choice. True keeps all Accuracy outside the helmet and its sockets for an Entity mask swap. False allows Accuracy in the helmet."},
         "gcd":{"type":"string","enum":["1.4","1.3"],"description":"Explicit requested GCD in seconds. Default 1.4; explicit 1.3 is supported with or without Zeal."},
         "stim":{"type":"string","enum":["versatile","proficient","fortitude","none"]},"accuracy_goal":goal,"alacrity_goal":int,"shield_goal":int,
         "dps_priority":{"type":"string","enum":["accuracy","balanced"]},
@@ -1220,6 +1231,10 @@ pub(super) fn disciplines(args: &Value) -> Value {
     let mut result = json!({"profiles":profiles,"defaults":alfe::build_defaults(),
         "buff_indices":["class_mastery","class_power","class_critical","class_endurance","companion_health","companion_multiplier","companion_healing","companion_critical","companion_accuracy","stim_accuracy","stim_mastery","stim_endurance","datacron_mastery","datacron_endurance","discipline_alacrity","discipline_accuracy","guild_alacrity","guild_critical"]});
     result["stat_level"] = json!(swtor_core::Stats::LEVEL);
+    for (index, profile) in profiles.iter().enumerate() {
+        result["profiles"][index]["base_set"] = json!(profile.kalikoran_family());
+        result["profiles"][index]["compatible_armor_sets"] = json!(profile.kalikoran_armor_families());
+    }
     let mut buffs = swtor_core::Buffs::default();
     buffs.companion_accuracy = true;
     let with_companion = swtor_core::Stats::accuracy_rating_floor(110.0, &buffs);

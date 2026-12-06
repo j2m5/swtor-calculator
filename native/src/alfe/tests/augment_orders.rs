@@ -57,6 +57,7 @@ pub(super) fn finish_choices(d: &mut Dialogue, mut result: crate::alfe::TurnResu
             BuildField::Guild => 0,
             BuildField::Stim => question.options.len() - 1,
             BuildField::Reserve => 0,
+            BuildField::EntityHelmet => 1,
             BuildField::Priority => 1,
             other => panic!("unexpected field {other:?}: {}", result.text),
         };
@@ -134,7 +135,7 @@ fn guild_rebuild_in_a_new_chat_clarifies_the_discipline_without_a_model_call() {
 #[test]
 #[ignore = "one compact synthetic guild rebuild on the approved device"]
 fn live_gateway_guild_rebuild() {
-    check_live_augment(&ProviderConfig::default(), "Build Annihilation with 318 augments, Zeal, GCD 1.4, no stim, no reserve, balance");
+    check_live_augment(&ProviderConfig::default(), "Build Annihilation with 318 augments, Zeal, GCD 1.4, no stim, no reserve, balance, raid mask swap");
 }
 
 fn fury_augment_history() -> Vec<ChatMessage> {
@@ -282,7 +283,7 @@ fn augment_shorthand_never_inherits_a_conflicting_or_superseded_build() {
 #[test]
 #[ignore = "one compact synthetic Fury augment rebuild on the approved device"]
 fn live_gateway_fury_augment_shorthand() {
-    check_live_augment(&ProviderConfig::default(), "Build Fury with 318 augs, Fortune, no stim, no reserve, balance");
+    check_live_augment(&ProviderConfig::default(), "Build Fury with 318 augs, Fortune, no stim, no reserve, balance, raid mask swap");
 }
 
 fn check_engineering_augment_orders() {
@@ -317,7 +318,7 @@ fn engineering_fixture(rating: Option<u32>) -> ProviderConfig {
 }
 
 fn augment_fixture(discipline: &str, rating: Option<u32>) -> ProviderConfig {
-    let prompt = format!("Build {discipline}, {} augments, Fortune, no stim, no reserve, balance", rating.map_or("lowest".into(), |r| r.to_string()));
+    let prompt = format!("Build {discipline}, {} augments, Fortune, no stim, no reserve, balance, raid mask swap", rating.map_or("lowest".into(), |r| r.to_string()));
     let draft = crate::alfe::build_choices::BuildDraft::start(&prompt, &Catalog::load(), false).unwrap();
     let arguments = crate::alfe::compact_build_inputs(&draft.to_request().unwrap());
     let message = call("build", "prepare_requested_build", arguments);
@@ -394,7 +395,7 @@ fn every_catalog_augment_grade_equips_by_rating_and_series() {
                 modifiers.push(format!("с {series}-ми аугментами"));
             }
             for modifier in modifiers {
-                let prompt = format!("собери билд на снайпера инженера {modifier}, Fortune, no stim, no reserve, balance");
+                let prompt = format!("собери билд на снайпера инженера {modifier}, Fortune, no stim, no reserve, balance, raid mask swap");
                 let result = run(
                     &engineering_fixture(Some(rating)),
                     &catalog,
@@ -428,7 +429,7 @@ fn every_catalog_augment_grade_equips_by_rating_and_series() {
 fn live_hosted_engineering_augment_orders() {
     let config = ProviderConfig::from_env().unwrap();
     assert!(config.is_hosted(), "Set AI_BASE_URL and AI_MODEL for this live check");
-    check_live_augment(&config, "Build Engineering with 318 augments, Fortune, no stim, no reserve, balance");
+    check_live_augment(&config, "Build Engineering with 318 augments, Fortune, no stim, no reserve, balance, raid mask swap");
 }
 
 

@@ -22,6 +22,7 @@ fn item(category: &str, accuracy: i64, alacrity: i64, price: u64) -> Item {
 }
 fn request() -> BuildRequest {
     let mut r = BuildRequest::for_discipline("Vengeance");
+    r.entity_helmet = Some(true);
     r.stim = Some(Stim::Versatile);
     r
 }

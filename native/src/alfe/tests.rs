@@ -152,13 +152,13 @@ fn calculator_dispatches_the_tank_order_and_vengeance_preview_to_their_distinct_
             false,
         ),
         (
-            "Посоветуй билд на джагу в венге с Zeal и ГКД 1,3, с самыми простыми аугментами, жёлтый стим, без запаса, точность к 110%. Хочу только посмотреть результат, ничего не надевай и не сохраняй.",
+            "Посоветуй билд на джагу в венге с Zeal и ГКД 1,3, с самыми простыми аугментами, жёлтый стим, без запаса, точность к 110%, под рейдовую маску. Хочу только посмотреть результат, ничего не надевай и не сохраняй.",
             "simulate_requested_build",
             true,
         ),
     ] {
         let inputs = if preview {
-            json!({"discipline":"Vengeance/Vigilance","augments":"lowest","guild":"alacrity","gcd":"1.3","stim":"proficient","alacrity_reserve":"none","dps_priority":"accuracy"})
+            json!({"discipline":"Vengeance/Vigilance","augments":"lowest","guild":"alacrity","gcd":"1.3","stim":"proficient","entity_helmet":true,"alacrity_reserve":"none","dps_priority":"accuracy"})
         } else {
             json!({"discipline":"Shield Tech/Shield Specialist","augments":"lowest","guild":"fortune","stim":"fortitude"})
         };
@@ -649,7 +649,7 @@ fn advice_simulates_real_build_without_changing_character() {
             call(
                 "s",
                 "simulate",
-                json!({"actions":[{"type":"assemble","request":{"discipline":"Vengeance","augments":"none","guild":"alacrity","stim":"none","alacrity_reserve":"none","dps_priority":"balanced"}}]}),
+                json!({"actions":[{"type":"assemble","request":{"discipline":"Vengeance","augments":"none","guild":"alacrity","stim":"none","entity_helmet":true,"alacrity_reserve":"none","dps_priority":"balanced"}}]}),
             ),
             json!({"role":"assistant","content":"I have applied this build to your character."}),
         ],
@@ -659,7 +659,7 @@ fn advice_simulates_real_build_without_changing_character() {
         &mut model,
         &Catalog::load(),
         &Character::default(),
-        &chat("Recommend a Vengeance build without augments with Zeal, no stim, no reserve, balance"),
+        &chat("Recommend a Vengeance build without augments with Zeal, no stim, no reserve, balance, raid mask swap"),
         &AtomicBool::new(false),
         |_| {},
     )
@@ -724,7 +724,7 @@ fn build_advice_rejects_a_model_substituting_a_slower_gcd_in_its_preview() {
                 "preview",
                 "simulate",
                 json!({"actions":[{"type":"assemble","request":{
-                    "discipline":"Vengeance","guild":"alacrity","gcd":"1.4","augments":"none","stim":"none","alacrity_reserve":"none","dps_priority":"balanced"
+                    "discipline":"Vengeance","guild":"alacrity","gcd":"1.4","augments":"none","stim":"none","entity_helmet":true,"alacrity_reserve":"none","dps_priority":"balanced"
                 }}]}),
             ),
             json!({"role":"assistant","content":"Which GCD should I use?"}),
@@ -735,7 +735,7 @@ fn build_advice_rejects_a_model_substituting_a_slower_gcd_in_its_preview() {
         &mut model,
         &Catalog::load(),
         &Character::default(),
-        &chat("Recommend a Vengeance build with Zeal and GCD 1.3, no augments, no stim, no reserve, balance"),
+        &chat("Recommend a Vengeance build with Zeal and GCD 1.3, no augments, no stim, no reserve, balance, raid mask swap"),
         &AtomicBool::new(false),
         |_| {},
     )

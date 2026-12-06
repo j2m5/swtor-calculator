@@ -3,7 +3,7 @@ use swtor_core::{alfe::*, Catalog, Character, Item, RawStats};
 
 fn mixed(pair: [u32; 2]) -> BuildRequest {
     serde_json::from_value(serde_json::json!({
-        "discipline": "Arsenal", "augments": {"split": pair}
+        "discipline": "Arsenal", "augments": {"split": pair}, "entity_helmet": true
     }))
     .expect("split augment requests must deserialize")
 }

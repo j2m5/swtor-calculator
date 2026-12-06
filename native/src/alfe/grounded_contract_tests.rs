@@ -236,6 +236,7 @@ fn named_kalikoran_orders_keep_the_gear_tier_and_requested_family() {
             "Build Arsenal in the Kalikoran Quickstrike set",
             "Arsenal/Gunnery",
         ),
+        ("Build Arsenal in the Kalikoran Decimator set", "Arsenal/Gunnery"),
     ] {
         let history = [ChatMessage {
             role: "user".into(),
@@ -244,6 +245,14 @@ fn named_kalikoran_orders_keep_the_gear_tier_and_requested_family() {
         let request = game_tools::grounded_build(&history).expect(prompt);
         assert_eq!(request.discipline, name);
         assert_eq!(request.rating, Some(380));
+        if prompt.contains("Decimator") {
+            assert_eq!(request.armor_family.as_deref(), Some("Decimator"));
+            let built = swtor_core::alfe::assemble(&catalog, &request).unwrap();
+            for slot in 0..=8 {
+                let expected = if slot <= 6 { "Decimator" } else { "Quickstrike" };
+                assert_eq!(catalog.items[built.equipment[slot].unwrap().item].kalikoran_family(), Some(expected));
+            }
+        }
         assert!(validation::OrderValidation::new(&history)
             .build(&request, &catalog)
             .is_ok());
@@ -265,7 +274,7 @@ fn named_kalikoran_orders_keep_the_gear_tier_and_requested_family() {
         .allowed
         .contains("set_buff"));
     for prompt in [
-        "Build Arsenal in the Kalikoran Decimator set",
+        "Build Arsenal in the Kalikoran Everguard set",
         "Build Arsenal with Kalikoran gear at item rating 344",
         "Build Arsenal without Kalikoran gear",
     ] {
@@ -285,8 +294,8 @@ fn named_kalikoran_orders_keep_the_gear_tier_and_requested_family() {
     )
     .unwrap();
     for prompt in [
-        "Build Arsenal in the Kalikoran Decimator set",
-        "Собери билд для Arsenal в Kalikoran Decimator",
+        "Build Arsenal in the Kalikoran Everguard set",
+        "Собери билд для Arsenal в Kalikoran Everguard",
     ] {
         let history = [ChatMessage {
             role: "user".into(),
@@ -299,7 +308,7 @@ fn named_kalikoran_orders_keep_the_gear_tier_and_requested_family() {
         .unwrap();
         assert!(reply.character.is_none());
         assert!(
-            reply.text.contains("Quickstrike") && reply.text.contains("Decimator"),
+            reply.text.contains("Quickstrike") && reply.text.contains("Everguard"),
             "{}", reply.text
         );
     }
@@ -332,9 +341,47 @@ fn the_players_380_request_equips_the_correct_set_and_identifies_the_stat_level(
             .map(|slot| &catalog.items[slot.expect("all slots filled").item])
             .collect();
         assert!(equipped.iter().all(|item| item.rating == 380));
-        assert!(equipped[..9].iter()
-            .all(|item| item.name.starts_with("Kalikoran Quickstrike's ")));
+        assert!(equipped[..7].iter().all(|item| matches!(item.kalikoran_family(), Some("Decimator" | "Quickstrike" | "Lifebinder"))));
+        assert!(equipped[7..=8].iter().all(|item| item.kalikoran_family() == Some("Quickstrike")));
         assert!(result.text.contains(level), "{}", result.text);
+    }
+}
+
+#[test]
+fn watchman_helmet_choice_is_reflected_in_the_equipped_gear_and_conversion_receipt() {
+    let catalog = Catalog::load();
+    for (russian, protected, label, paid) in [
+        (true, false, "обычный шлем", "нужна платная смена стата"),
+        (true, true, "с учетом Dreadful Entity/Hateful Entity", "нужна платная смена стата"),
+        (false, false, "not for Dreadful Entity", "requires a paid stat change"),
+        (false, true, "for Hateful Entity", "requires a paid stat change"),
+    ] {
+        let prompt = if russian {
+            format!("Собери Watchman, 318 ауги, Fortune, красный стим, запас 150–200, баланс, {label}")
+        } else {
+            format!("Build Watchman, 318 augments, Fortune, red stim, reserve 150–200, balance, {label}")
+        };
+        let draft = build_choices::BuildDraft::start(&prompt, &catalog, russian).unwrap();
+        let request = draft.to_request().unwrap();
+        assert_eq!(request.entity_helmet, Some(protected));
+        let built = swtor_core::alfe::assemble(&catalog, &request).unwrap();
+        assert_eq!(swtor_core::alfe::dps_fit(&request, &built, &catalog).unwrap(), swtor_core::alfe::DpsFit::Ready);
+        let head = built.equipment[0].unwrap();
+        assert_eq!(built.item_stats(&catalog, head).accuracy == 0, protected);
+        let summary = build_summary(&catalog, &built, &request, false, russian, &prompt);
+        let conversions = built.equipment.iter().flatten().filter(|o| catalog.items[o.item].kalikoran_stat_change().is_some()).count();
+        // With the mask, the only stock Accuracy pieces are legs and ear.
+        // The +194 reserve needs one 918 Alacrity piece plus nine augments.
+        // Head and offhand cannot both keep stock Alacrity, and the five
+        // remaining augments need a third Accuracy piece to reach the floor.
+        assert_eq!(conversions, if protected { 2 } else { 0 }, "{summary}");
+        assert_eq!(summary.matches(paid).count(), conversions);
+        if !protected {
+            let mut raid_request = request.clone();
+            raid_request.entity_helmet = Some(true);
+            assert!(matches!(swtor_core::alfe::dps_fit(&raid_request, &built, &catalog).unwrap(),
+                swtor_core::alfe::DpsFit::AccuracyInEntityHelmet { .. }));
+        }
     }
 }
 

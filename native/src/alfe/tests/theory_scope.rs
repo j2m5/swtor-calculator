@@ -203,10 +203,10 @@ fn mixed_build_and_combat_question_keeps_the_requested_action_or_preview() {
         assert!(model.seen.is_empty());
         model.replies.push(call("gear", tool, json!({
             "discipline":"Vengeance/Vigilance","guild":"alacrity","gcd":"1.4",
-            "augments":{"rating":318},"stim":"versatile","dps_priority":"balanced","alacrity_reserve":"none"
+            "augments":{"rating":318},"stim":"versatile","entity_helmet":true,"dps_priority":"balanced","alacrity_reserve":"none"
         })));
         let prompt = format!(
-            "{order}, 318 augments, red stim, no reserve, balance and how much DPS will it do?"
+            "{order}, 318 augments, red stim, no reserve, balance, raid mask swap and how much DPS will it do?"
         );
         let answer = run_with_backend(
             &mut model,

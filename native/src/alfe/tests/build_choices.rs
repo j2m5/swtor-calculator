@@ -5,6 +5,30 @@ use swtor_core::{
 };
 
 #[test]
+fn damage_build_asks_about_entity_masks_and_keeps_the_answer_on_rebuild() {
+    let catalog = Catalog::load();
+    for (prompt, ru) in [
+        ("Build Watchman, no augments, Fortune, red stim, no reserve, balance", false),
+        ("Собери венгу, без аугов, Fortune, красный стим, без запаса, баланс", true),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, ru).unwrap();
+        let question = draft.next_question(&catalog).expect("missing Entity choice");
+        assert!(question.text.contains("Dreadful Entity") && question.text.contains("Hateful Entity"));
+        assert_eq!(question.options.len(), 2);
+        for (i, option) in question.options.iter().enumerate() {
+            let answered = draft.answer(option, &catalog).unwrap();
+            let request = answered.to_request().unwrap();
+            assert_eq!(request.entity_helmet, Some(i == 1), "{option}");
+            let restored: BuildDraft = serde_json::from_str(&serde_json::to_string(&answered).unwrap()).unwrap();
+            let rebuilt = restored.answer("rebuild with 318 augments", &catalog).unwrap().to_request().unwrap();
+            assert_eq!(rebuilt.entity_helmet, request.entity_helmet);
+            let switched = restored.answer("пересобери без учета обоих боссов Dreadful Entity/Hateful Entity", &catalog).unwrap();
+            assert_eq!(switched.to_request().unwrap().entity_helmet, Some(false));
+        }
+    }
+}
+
+#[test]
 fn build_choices_catalog_tiers_are_supplied_not_hardcoded() {
     let catalog = Catalog::load();
     let tiers = crate::alfe::ratings::augment_tiers(&catalog);
@@ -56,7 +80,7 @@ fn build_choices_ambiguous_series_and_multifield_slang_preserve_zeal() {
 fn build_choices_complete_prompt_and_serialization() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Собери Watchman, 318 ауги, Fortune, красный стим, запас 150–200, баланс",
+        "Собери Watchman, 318 ауги, Fortune, красный стим, запас 150–200, баланс, для Hateful Entity",
         &catalog,
         true,
     )
@@ -121,7 +145,7 @@ fn build_choices_discipline_and_role_specific_sequence() {
 fn automatic_stim_is_explicit_and_can_be_replaced_by_a_fixed_choice() {
     let catalog = Catalog::load();
     let pending = BuildDraft::start(
-        "Build Watchman, 318 augments, Fortune, no reserve, balance",
+        "Build Watchman, 318 augments, Fortune, no reserve, balance, standard helmet",
         &catalog,
         false,
     )
@@ -180,7 +204,7 @@ fn build_choices_preview_revisions_and_unknown_constraints_are_retained() {
 fn unknown_equipment_condition_is_resolved_before_comparing_builds() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Build Watchman with 318 augments, Fortune, red stim, keep my helmet",
+        "Build Watchman with 318 augments, Fortune, red stim, standard helmet, keep my helmet",
         &catalog,
         false,
     )
@@ -212,6 +236,7 @@ fn build_choices_every_offered_label_round_trips_in_order() {
             BuildField::Guild,
             BuildField::Stim,
             BuildField::Reserve,
+            BuildField::EntityHelmet,
             BuildField::Priority,
         ] {
             let question = draft.next_question(&catalog).unwrap();
@@ -261,7 +286,7 @@ fn build_choices_series_qualifiers_numeric_binding_and_conflicts() {
 fn build_choices_revision_retains_request_constraints_and_changes_role_safely() {
     let catalog = Catalog::load();
     let complete = BuildDraft::start(
-        "Build Watchman 318 augments, Zeal, yellow stim, no reserve, balance",
+        "Build Watchman 318 augments, Zeal, yellow stim, no reserve, balance, for Dreadful Entity",
         &catalog,
         false,
     )
@@ -312,7 +337,7 @@ fn build_choices_absent_tier_and_gcd_keep_role_defaults() {
 fn build_choices_incomplete_and_unknown_requirements_allow_explicit_correction() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Build Watchman with augment rating, Zeal, red stim, no reserve, balance",
+        "Build Watchman with augment rating, Zeal, red stim, no reserve, balance, standard helmet",
         &catalog,
         false,
     )
@@ -339,7 +364,7 @@ fn build_choices_incomplete_and_unknown_requirements_allow_explicit_correction()
 fn build_choices_ambiguous_discipline_keeps_preselected_damage_fields() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Собери джагу, 318 ауги, Fortune, красный стим, запас 150–200, баланс",
+        "Собери джагу, 318 ауги, Fortune, красный стим, запас 150–200, баланс, под рейдовую маску",
         &catalog,
         true,
     )
@@ -361,8 +386,8 @@ fn build_choices_ambiguous_discipline_keeps_preselected_damage_fields() {
 fn build_choices_explicit_preview_can_omit_build_verb() {
     let catalog = Catalog::load();
     for text in [
-        "Только посмотреть Watchman, 318 ауги, Fortune, красный стим, без запаса, баланс",
-        "Only preview Watchman, 318 augments, Fortune, red stim, no reserve, balance",
+        "Только посмотреть Watchman, 318 ауги, Fortune, красный стим, без запаса, баланс, обычный шлем",
+        "Only preview Watchman, 318 augments, Fortune, red stim, no reserve, balance, standard helmet",
     ] {
         let draft = BuildDraft::start(text, &catalog, text.starts_with('Т')).unwrap();
         assert_eq!(draft.mode, BuildMode::Preview);
@@ -431,7 +456,7 @@ fn named_shell_and_rating_targets_survive_later_choices() {
         let draft = BuildDraft::start(prompt, &catalog, true).unwrap();
         let draft = draft
             .answer(
-                "318 ауги, Fortune, красный стим, запас 150–200, баланс",
+                "318 ауги, Fortune, красный стим, запас 150–200, баланс, под рейдовую маску",
                 &catalog,
             )
             .unwrap();
@@ -491,7 +516,7 @@ fn balance_discipline_and_balanced_priority_can_be_requested_together() {
         ("Build Balance", false),
         ("Собери билд на сейджа в балансе", true),
         (
-            "Build Sage Balance, 318 augments, Fortune, red stim, no reserve, balance",
+            "Build Sage Balance, 318 augments, Fortune, red stim, no reserve, balance, standard helmet",
             false,
         ),
     ] {

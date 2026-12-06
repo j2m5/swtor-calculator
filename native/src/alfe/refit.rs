@@ -435,8 +435,11 @@ fn equipment_changes(
     }
     for (index, count) in bought {
         let item = &catalog.items[index];
+        let conversion = if item.kalikoran_stat_change().is_some() {
+            choose(" · нужна платная смена стата", " · requires a paid stat change")
+        } else { "" };
         lines.push(format!(
-            "{} {} × {count} · {} {}",
+            "{} {} × {count} · {} {}{conversion}",
             choose("К покупке", "To buy"),
             item.name,
             item.price * count as u64,

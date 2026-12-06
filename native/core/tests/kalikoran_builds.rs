@@ -41,7 +41,221 @@ fn expected_family(profile: &Discipline) -> &'static str {
 }
 
 #[test]
-fn all_disciplines_use_one_role_and_class_specific_kalikoran_family() {
+fn fresh_kalikoran_builds_use_stock_stats_before_buying_a_stat_change() {
+    let catalog = Catalog::load();
+    for (discipline, slot, accuracy, alacrity, shield, family, changed) in [
+        ("Fury", 3, 0, 918, 0, "Decimator", false),
+        ("Fury", 4, 0, 918, 0, "Quickstrike", false),
+        ("Fury", 2, 0, 918, 0, "Lifebinder", false),
+        ("Arsenal", 0, 0, 918, 0, "Lifebinder", false),
+        ("Bodyguard", 2, 0, 0, 0, "Quickstrike or Decimator", false),
+        ("Darkness", 3, 0, 0, 876, "Everguard", false),
+        ("Immortal", 3, 0, 0, 0, "Guardkeeper", false),
+        ("Fury", 2, 918, 0, 0, "Decimator", true),
+        ("Darkness", 2, 0, 0, 0, "Guardkeeper", true),
+    ] {
+        let mut request = partial(discipline, vec![slot]);
+        request.stim = Some(Stim::None);
+        request.accuracy_goal = Some(AccuracyGoal::Rating(accuracy));
+        request.alacrity_goal = Some(alacrity);
+        request.shield_goal = Some(shield);
+        let built = assemble(&catalog, &request).unwrap();
+        let equipped = &catalog.items[built.equipment[slot].unwrap().item];
+        assert!(
+            family
+                .split(" or ")
+                .any(|name| equipped.name.starts_with(&format!("Kalikoran {name}'s "))),
+            "{discipline} {}: expected {family}, got {}",
+            EQUIPMENT_SLOTS[slot],
+            equipped.name
+        );
+        assert_eq!(equipped.name.ends_with(')'), changed, "{}", equipped.name);
+        if discipline == "Bodyguard" {
+            assert_eq!(equipped.stats.accuracy, 0);
+            assert_eq!(equipped.stats.critical, 918);
+        }
+        assert!(equipped.stats.accuracy >= accuracy && equipped.stats.alacrity >= alacrity);
+    }
+}
+
+#[test]
+fn entity_helmets_can_be_swapped_without_losing_accuracy() {
+    let catalog = Catalog::load();
+    for protect in [false, true] {
+        let mut request = partial("Fury", vec![0]);
+        request.entity_helmet = Some(protect);
+        request.stim = Some(Stim::None);
+        request.accuracy_goal = Some(AccuracyGoal::Rating(1500));
+        request.augments = Augments::Rating(318);
+        let built = assemble(&catalog, &request).unwrap();
+        let helmet = built.equipment[0].unwrap();
+        let rating = built.item_stats(&catalog, helmet).accuracy;
+        if protect {
+            assert_eq!(rating, 0);
+        } else {
+            assert!(catalog.items[helmet.item].stats.accuracy > 0);
+            assert!(rating > catalog.items[helmet.item].stats.accuracy);
+        }
+    }
+}
+
+#[test]
+fn a_locked_accuracy_helmet_is_valid_only_for_a_standard_damage_refit() {
+    let catalog = Catalog::load();
+    let mut current = Character::default();
+    current.base.alacrity = 2182;
+    current.base.accuracy = 2862;
+    let head = catalog
+        .items
+        .iter()
+        .position(|i| {
+            i.category == "helmet"
+                && i.kalikoran_family() == Some("Decimator")
+                && i.kalikoran_stat_change().is_none()
+        })
+        .unwrap();
+    let bag = current.buy(&catalog, head).unwrap();
+    current.equip(&catalog, bag).unwrap();
+    for protected in [false, true] {
+        let mut request = partial("Fury", vec![0]);
+        request.entity_helmet = Some(protected);
+        let result = refit(
+            &catalog,
+            &current,
+            &request,
+            &[0],
+            true,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(result.reached, !protected);
+        assert_eq!(result.character.equipment[0], current.equipment[0]);
+        assert_eq!(result.cost, 0);
+    }
+}
+
+#[test]
+fn reaching_the_stat_goal_precedes_currency_and_currency_precedes_extra_crit() {
+    let mut stock = item("Kalikoran Lifebinder's Chest", "chest");
+    stock.stats.alacrity = 918;
+    let mut converted = item("Kalikoran Decimator's Chest (Alacrity)", "chest");
+    converted.stats.alacrity = 918;
+    converted.stats.critical = 20;
+    let mut catalog = Catalog {
+        items: vec![converted, stock],
+    };
+    let mut request = partial("Fury", vec![2]);
+    request.alacrity_goal = Some(918);
+    request.stim = Some(Stim::None);
+    let chosen = |c: &Catalog| assemble(c, &request).unwrap().equipment[2].unwrap().item;
+    assert_eq!(chosen(&catalog), 1);
+    catalog.items[1].stats.alacrity = 917;
+    assert_eq!(chosen(&catalog), 0);
+}
+
+#[test]
+fn refit_buys_stock_from_another_set_and_reuses_an_owned_conversion_even_when_locked() {
+    let catalog = Catalog::load();
+    let mut current = Character::default();
+    current.base.accuracy = 2862;
+    current.base.alacrity = 2000;
+    let mut request = partial("Fury", vec![2]);
+    request.stim = Some(Stim::None);
+    let refitted = |c: &Character, locked: &[usize]| {
+        refit(&catalog, c, &request, locked, true, &AtomicBool::new(false)).unwrap()
+    };
+    let purchase = refitted(&current, &[]);
+    assert!(purchase.reached);
+    let item = &catalog.items[purchase.character.equipment[2].unwrap().item];
+    assert_eq!(item.kalikoran_family(), Some("Lifebinder"));
+    assert_eq!(item.kalikoran_stat_change(), None);
+    let converted = catalog
+        .items
+        .iter()
+        .position(|i| {
+            i.category == "chest"
+                && i.kalikoran_family() == Some("Quickstrike")
+                && i.kalikoran_stat_change() == Some("Alacrity")
+        })
+        .unwrap();
+    let bag = current.buy(&catalog, converted).unwrap();
+    let owned = current.inventory[bag];
+    let reused = refitted(&current, &[]);
+    assert!(reused.reached);
+    assert_eq!(reused.cost, 0);
+    assert_eq!(reused.character.equipment[2], owned);
+    let locked = refitted(&reused.character, &[2]);
+    assert!(locked.reached);
+    assert!(locked.changed_slots.is_empty());
+}
+
+#[test]
+fn stock_kalikoran_tertiaries_follow_the_pts_distribution() {
+    let catalog = Catalog::load();
+    let categories = [
+        "mainhand", "offhand", "helmet", "chest", "gloves", "legs", "boots",
+    ];
+    for (family, expected) in [
+        (
+            "Decimator",
+            [
+                "Critical", "Alacrity", "Accuracy", "Critical", "Alacrity", "Accuracy", "Critical",
+            ],
+        ),
+        (
+            "Quickstrike",
+            [
+                "Critical", "Alacrity", "Accuracy", "Critical", "Alacrity", "Accuracy", "Alacrity",
+            ],
+        ),
+        (
+            "Lifebinder",
+            [
+                "Critical", "Alacrity", "Alacrity", "Alacrity", "Critical", "Alacrity", "Critical",
+            ],
+        ),
+        (
+            "Everguard",
+            [
+                "Shield", "Absorb", "Absorb", "Shield", "Shield", "Absorb", "Shield",
+            ],
+        ),
+        (
+            "Guardkeeper",
+            [
+                "Shield", "Absorb", "Absorb", "Shield", "Absorb", "Absorb", "Shield",
+            ],
+        ),
+    ] {
+        for (category, native_stat) in categories.into_iter().zip(expected) {
+            let rows = catalog
+                .items
+                .iter()
+                .filter(|i| i.category == category && i.kalikoran_family() == Some(family));
+            let mut stock_count = 0;
+            for item in rows {
+                let stat = item.kalikoran_stat_change().unwrap_or_else(|| {
+                    stock_count += 1;
+                    native_stat
+                });
+                let raw = item.stats;
+                let points = match stat {
+                    "Accuracy" => raw.accuracy,
+                    "Alacrity" => raw.alacrity,
+                    "Critical" => raw.critical,
+                    "Shield" => raw.shield,
+                    "Absorb" => raw.absorb,
+                    _ => unreachable!(),
+                };
+                assert!(points > 0, "{} should give {stat}", item.name);
+            }
+            assert_eq!(stock_count, 1, "{family} {category}");
+        }
+    }
+}
+
+#[test]
+fn all_disciplines_prefer_their_base_set_for_equivalent_stock_pieces() {
     let families = [
         "Decimator",
         "Quickstrike",
@@ -81,15 +295,19 @@ fn production_catalog_completes_every_profile_at_380() {
     for profile in profiles() {
         let mut request = BuildRequest::for_discipline(&profile.name);
         request.rating = Some(380);
+        request.entity_helmet = Some(true);
         let built =
             assemble(&catalog, &request).unwrap_or_else(|e| panic!("{}: {e}", profile.name));
         for (slot, owned) in built.equipment.iter().enumerate() {
             let item = &catalog.items[owned.unwrap().item];
             assert_eq!(item.rating, 380, "{}: {}", profile.name, item.name);
             if slot <= 8 {
-                assert!(item
-                    .name
-                    .starts_with(&format!("Kalikoran {}'s ", expected_family(&profile))));
+                let family = item.kalikoran_family().unwrap();
+                if matches!(slot, 1 | 5 | 7 | 8) || item.kalikoran_stat_change().is_some() {
+                    assert_eq!(family, expected_family(&profile));
+                } else {
+                    assert!(profile.kalikoran_armor_families().contains(&family));
+                }
             }
             if (10..=11).contains(&slot) {
                 let expected = profile.implants[slot - 10].split(" (").next().unwrap();
@@ -248,7 +466,7 @@ fn legacy_strict_weapon_rating_still_reports_the_crystal_exception() {
 fn refit_repairs_wrong_family_even_when_stat_targets_are_met() {
     let catalog = Catalog {
         items: vec![
-            item("Kalikoran Quickstrike's Chest", "chest"),
+            item("Kalikoran Everguard's Chest", "chest"),
             item("Kalikoran Decimator's Chest", "chest"),
         ],
     };

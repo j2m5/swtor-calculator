@@ -326,6 +326,13 @@ impl OrderValidation {
         if let Some(reason) = ratings.family_note(&profile, false) {
             return Err(reason);
         }
+        if request.armor_family.as_deref() != ratings.kalikoran_family {
+            return Err("The armor set differs from the player's request".into());
+        }
+        let (helmet, gear_text) = super::entity_helmet::parse(&self.text)?;
+        if request.entity_helmet != helmet.filter(|_| profile.role == alfe::Role::Damage) {
+            return Err("The Entity mask choice differs from the player's request".into());
+        }
         if let Some(expected) = ratings.augment_policy() {
             let mut selected = request.augments;
             if let Augments::Split(pair) = &mut selected {
@@ -357,7 +364,7 @@ impl OrderValidation {
         if rating.is_none() && request.rating.is_some() {
             return Err("The player did not request a strict item rating".into());
         }
-        if let Some(slots) = requested_slots(&self.text)? {
+        if let Some(slots) = requested_slots(&gear_text)? {
             let mut actual = request.slots.clone().unwrap_or_else(|| (0..14).collect());
             actual.sort_unstable();
             actual.dedup();

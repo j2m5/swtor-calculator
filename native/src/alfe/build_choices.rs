@@ -26,6 +26,7 @@ pub(super) enum BuildField {
     Guild,
     Stim,
     Reserve,
+    EntityHelmet,
     Priority,
     Constraints,
 }
@@ -64,7 +65,8 @@ impl BuildDraft {
         let advice = super::normalized_build_advice(&input)
             .filter(|command| super::recommends_full_build(command));
         let command = advice.as_deref().unwrap_or(&normalized);
-        let scope_text = game_tools::without_preview_modifiers(command);
+        let (_, subject) = super::entity_helmet::parse(command).unwrap_or_else(|_| (None, command.to_owned()));
+        let scope_text = game_tools::without_preview_modifiers(&subject);
         let scope = game_tools::Scope::from_conversation(&[ChatMessage {
             role: "user".into(),
             content: scope_text.clone(),
@@ -199,6 +201,13 @@ impl BuildDraft {
             .replace("fortune на крит", "fortune")
             .replace("zeal на алакрити", "zeal");
         let field = self.next_field();
+        let short_helmet = (field == Some(BuildField::EntityHelmet))
+            .then(|| super::entity_helmet::short_answer(&text)).flatten();
+        let (helmet, remaining) = super::entity_helmet::parse(&text).map_err(|_| self.message(
+            "Уточни, нужно ли оставлять шлем без точности для рейдовой маски.",
+            "Should the helmet stay free of Accuracy for a raid mask swap?",
+        ))?;
+        text = if short_helmet.is_some() { String::new() } else { remaining };
         if field == Some(BuildField::Stim)
             && matches!(
                 text.trim(),
@@ -293,7 +302,8 @@ impl BuildDraft {
         let profiles = alfe::search_disciplines(&residual);
         let prior_role = self.role();
         if let Some((profile, remaining)) = alfe::resolve_build_terms(&residual) {
-            if let Some(note) = parsed.family_note(&profile, self.russian) {
+            let named = parsed.kalikoran_family.or(self.request.armor_family.as_deref());
+            if let Some(note) = ratings::incompatible_family(named, &profile, self.russian) {
                 return Err(note);
             }
             self.request.discipline = profile.name.clone();
@@ -314,7 +324,19 @@ impl BuildDraft {
             if self.role().is_some_and(|role| role != Role::Damage) {
                 self.request.dps_priority = None;
                 self.request.alacrity_reserve = None;
+                self.request.entity_helmet = None;
             }
+        }
+        if let Some(named) = parsed.kalikoran_family {
+            if let Ok(profile) = alfe::resolve_discipline(&self.request.discipline) {
+                if let Some(note) = parsed.family_note(&profile, self.russian) {
+                    return Err(note);
+                }
+            }
+            self.request.armor_family = Some(named.into());
+        }
+        if self.role().is_none_or(|role| role == Role::Damage) {
+            self.request.entity_helmet = short_helmet.or(helmet).or(self.request.entity_helmet);
         }
         match choices.stim {
             Some(StimChoice::Automatic) => {
@@ -392,7 +414,7 @@ impl BuildDraft {
         Ok(())
     }
 
-    fn next_field(&self) -> Option<BuildField> {
+    pub(super) fn next_field(&self) -> Option<BuildField> {
         if self.request.discipline.is_empty() {
             if self.discipline_options.is_empty() && !self.unresolved.is_empty() {
                 return Some(BuildField::Constraints);
@@ -414,6 +436,9 @@ impl BuildDraft {
         }
         if !self.unresolved.is_empty() {
             return Some(BuildField::Constraints);
+        }
+        if damage && self.request.entity_helmet.is_none() {
+            return Some(BuildField::EntityHelmet);
         }
         if damage && self.request.dps_priority.is_none() {
             return Some(BuildField::Priority);
@@ -493,6 +518,13 @@ impl BuildDraft {
                     self.message("Точность к 110%", "Accuracy to 110%"),
                     self.message("Баланс", "Balance"),
                 ],
+            ),
+            BuildField::EntityHelmet => (
+                self.message(
+                    "Планируешь менять шлем для Dreadful Entity или Hateful Entity? Под рейдовую маску я соберу всю точность в других слотах.",
+                    "Will you swap helmets for Dreadful Entity or Hateful Entity? For a raid mask swap, I’ll put all Accuracy in other slots.",
+                ),
+                vec![self.message("Обычный шлем", "Standard helmet"), self.message("Под рейдовую маску", "Raid mask swap")],
             ),
             BuildField::Constraints => (
                 format!(

@@ -35,6 +35,7 @@ pub enum AlacrityReserve {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DpsFit {
     Ready,
+    AccuracyInEntityHelmet { rating: i64 },
     BelowFloor {
         accuracy_missing: i64,
         alacrity_missing: i64,
@@ -77,6 +78,14 @@ pub fn dps_fit(
     let actual = stats.alacrity.saturating_sub(base);
     if request.alacrity_reserve == Some(AlacrityReserve::Range150To200) && actual > 220 {
         return Ok(DpsFit::AboveReserve { actual });
+    }
+    if request.entity_helmet == Some(true) {
+        if let Some(head) = character.equipment[0] {
+            let rating = character.item_stats(catalog, head).accuracy;
+            if rating > 0 {
+                return Ok(DpsFit::AccuracyInEntityHelmet { rating });
+            }
+        }
     }
     Ok(DpsFit::Ready)
 }
@@ -243,6 +252,13 @@ pub struct Discipline {
     pub passive: Passive,
 }
 impl Discipline {
+    pub fn kalikoran_armor_families(&self) -> &'static [&'static str] {
+        match self.role {
+            Role::Tank => &["Everguard", "Guardkeeper"],
+            Role::Healer | Role::Damage => &["Decimator", "Quickstrike", "Lifebinder"],
+        }
+    }
+
     /// The level-85 armor and weapon family assigned to this combat style and role.
     pub fn kalikoran_family(&self) -> &'static str {
         match (self.role, self.bound_to_class.as_str()) {

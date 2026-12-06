@@ -281,6 +281,10 @@ pub(super) fn parse(
         return Intent::Other;
     }
     let clarify = |ru: &str, en: &str| question(russian, ru, en, vec![]);
+    let (helmet, text) = match super::entity_helmet::parse(&text) {
+        Ok(value) => value,
+        Err(_) => return clarify("Уточни, нужен ли шлем без точности для рейдовой маски.", "Should the helmet stay free of Accuracy for a raid mask swap?"),
+    };
     if has(
         &text,
         &[
@@ -685,6 +689,8 @@ pub(super) fn parse(
     request.gcd = constraints.gcd;
     request.guild = constraints.guild;
     request.rating = ratings.gear;
+    request.armor_family = ratings.kalikoran_family.map(str::to_owned);
+    request.entity_helmet = helmet.filter(|_| profile.role == alfe::Role::Damage);
     if has(
         &text,
         &[

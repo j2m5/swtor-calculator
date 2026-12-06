@@ -125,6 +125,9 @@ function Invoke-BuildChoicesAcceptance {
     $reserve = Get-ActiveBuildQuestion
     Assert-BuildGearUnchanged $baseline $reserve 'stim choice'
     $null = Click-BuildChoice 'Запас +150–200'
+    $helmet = Get-ActiveBuildQuestion
+    Assert-BuildGearUnchanged $baseline $helmet 'Entity mask question'
+    $null = Click-BuildChoice 'Под рейдовую маску'
     $comparison = Get-ActiveBuildQuestion
     Assert-BuildGearUnchanged $baseline $comparison 'strategy comparison'
     Assert-WatchmanComparison (Read-StoredAnswer $chatId)
@@ -175,7 +178,7 @@ function Invoke-BuildChoicesAcceptance {
     Invoke-PointerClick $window 145 705
     # Deliberately forecast different equipment/buffs so an accidental apply cannot
     # pass just because the forecast matches the already-equipped character.
-    $null = Set-AlfeDraft 'Только посмотреть Watchman, без аугов, Zeal, жёлтый стим, без запаса, баланс'
+    $null = Set-AlfeDraft 'Только посмотреть Watchman, без аугов, Zeal, жёлтый стим, без запаса, баланс, обычный шлем'
     Invoke-PointerClick $window 1266 610
     $preview = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.pages.alfe.messages | Where-Object role -eq 'user')[-1].text -match 'Только посмотреть' -and @($s.pages.alfe.messages)[-1].role -ne 'user' } 'explicit complete preview'
     Assert-BuildGearUnchanged $applied $preview 'preview only'

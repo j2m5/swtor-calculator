@@ -42,6 +42,8 @@ pub struct RefitResult {
 struct Candidate {
     character: Character,
     cost: u64,
+    stat_changes: usize,
+    borrowed: usize,
     touched: Vec<usize>,
     shortfall: [f64; 3],
     violations: usize,
@@ -59,6 +61,7 @@ impl Candidate {
             .cmp(&self.reached())
             .then_with(|| self.violations.cmp(&other.violations))
             .then_with(|| self.distance.total_cmp(&other.distance))
+            .then_with(|| self.stat_changes.cmp(&other.stat_changes))
             .then_with(|| {
                 if cheapest {
                     self.cost
@@ -71,31 +74,19 @@ impl Candidate {
                         .then_with(|| self.cost.cmp(&other.cost))
                 }
             })
+            .then_with(|| self.borrowed.cmp(&other.borrowed))
             .then_with(|| self.key.cmp(&other.key))
     }
 }
 
-fn valid_item(item: &Item, role: Role, slot: usize) -> bool {
-    let s = item.stats;
-    let role_ok = match role {
-        Role::Damage => s.defense == 0 && s.shield == 0 && s.absorb == 0,
-        Role::Healer => s.defense == 0 && s.shield == 0 && s.absorb == 0 && s.accuracy == 0,
-        Role::Tank => {
-            s.accuracy == 0
-                && s.alacrity == 0
-                && (s.critical == 0 || (item.category == "implant" && item.rating == 380))
-        }
-    };
-    role_ok
-        && (role != Role::Damage
-            || s.accuracy == 0
-            || (slot != 0 && (item.category == "augment" || [2, 3, 4, 6, 9].contains(&slot))))
+fn valid_item(item: &Item, role: Role, slot: usize, request: &BuildRequest) -> bool {
+    super::build::role_item(item, role) && super::build::slot_item(item, slot, role, request)
 }
 
-fn gear_compatible(item: &Item, slot: usize, profile: &Discipline) -> bool {
+fn gear_compatible(item: &Item, slot: usize, profile: &Discipline, request: &BuildRequest) -> bool {
     if item.category != EQUIPMENT_SLOTS[slot]
-        || !valid_item(item, profile.role, slot)
-        || !super::build::kalikoran_compatible(item, slot, profile)
+        || !valid_item(item, profile.role, slot, request)
+        || !super::build::kalikoran_compatible(item, slot, profile, request)
     {
         return false;
     }
@@ -186,6 +177,8 @@ struct Search<'a> {
     shield: i64,
     editable: [bool; 14],
     purchases: BTreeMap<(usize, String), Vec<usize>>,
+    // Ranks apply only to new purchases. Previously paid conversions are reusable.
+    purchase_ranks: Vec<(bool, bool)>,
     funds_rejections: Cell<usize>,
     capacity_rejections: Cell<usize>,
 }
@@ -236,18 +229,10 @@ impl Search<'_> {
                 if !requested_rating(item, self.request) {
                     violations += 1;
                 }
-                if !valid_item(item, self.profile.role, slot) {
+                if !valid_item(item, self.profile.role, slot, self.request) {
                     violations += 1;
                 }
-                if !super::build::kalikoran_compatible(item, slot, &self.profile) {
-                    violations += 1;
-                }
-                // Preserve role-neutral existing items. Enforce the original DPS
-                // accuracy placement restriction on the complete real assembly.
-                if self.profile.role == Role::Damage
-                    && item.stats.accuracy > 0
-                    && ![2, 3, 4, 6, 9].contains(&slot)
-                {
+                if !super::build::kalikoran_compatible(item, slot, &self.profile, self.request) {
                     violations += 1;
                 }
                 if self
@@ -269,14 +254,7 @@ impl Search<'_> {
                     if !requested_rating(m, self.request) {
                         violations += 1;
                     }
-                    if !valid_item(m, self.profile.role, slot) {
-                        violations += 1;
-                    }
-                    if self.profile.role == Role::Damage
-                        && m.stats.accuracy > 0
-                        && (slot == 0
-                            || (m.category != "augment" && ![2, 3, 4, 6, 9].contains(&slot)))
-                    {
+                    if !valid_item(m, self.profile.role, slot, self.request) {
                         violations += 1;
                     }
                     if m.category == "augment" && self.request.augments == Augments::None {
@@ -294,7 +272,22 @@ impl Search<'_> {
         let distance = shortfall[0] / accuracy_scale
             + shortfall[1] / self.alacrity.max(1) as f64
             + shortfall[2] / self.shield.max(1) as f64;
+        let mut stat_changes = 0;
+        let mut borrowed = 0;
+        for owned in c
+            .equipment
+            .iter()
+            .chain(&c.inventory)
+            .flatten()
+            .filter(|o| o.id >= self.original.next_id)
+        {
+            let (changed, off_family) = self.purchase_ranks[owned.item];
+            stat_changes += usize::from(changed);
+            borrowed += usize::from(off_family);
+        }
         Candidate {
+            stat_changes,
+            borrowed,
             cost: self.original.balance - c.balance,
             touched,
             shortfall,
@@ -320,12 +313,17 @@ impl Search<'_> {
                 && item.category == category
                 && requested_rating(item, self.request)
                 && if parent.is_some() {
-                    valid_item(item, self.profile.role, slot)
+                    valid_item(item, self.profile.role, slot, self.request)
                 } else {
-                    gear_compatible(item, slot, &self.profile)
+                    gear_compatible(item, slot, &self.profile, self.request)
                         || (self.request.modular.get(&slot) == Some(&owned.item)
-                            && super::build::kalikoran_compatible(item, slot, &self.profile)
-                            && valid_item(item, self.profile.role, slot))
+                            && super::build::kalikoran_compatible(
+                                item,
+                                slot,
+                                &self.profile,
+                                self.request,
+                            )
+                            && valid_item(item, self.profile.role, slot, self.request))
                 }
             {
                 if self
@@ -361,7 +359,7 @@ impl Search<'_> {
                             if let Some(donor_slot) =
                                 c.equipment.iter().position(|o| *o == Some(donor))
                             {
-                                if valid_item(item, self.profile.role, donor_slot)
+                                if valid_item(item, self.profile.role, donor_slot, self.request)
                                     && requested_rating(item, self.request)
                                 {
                                     continue;
@@ -370,7 +368,7 @@ impl Search<'_> {
                             if !item.is_archived()
                                 && item.category == category
                                 && requested_rating(item, self.request)
-                                && valid_item(item, self.profile.role, slot)
+                                && valid_item(item, self.profile.role, slot, self.request)
                             {
                                 sources.push(Source::Bound(donor, socket));
                             }
@@ -427,8 +425,12 @@ impl Search<'_> {
             {
                 let old = c.modifications.get(&parent.id).and_then(|s| s[socket]);
                 if old.is_some_and(|o| {
-                    !valid_item(&self.catalog.items[o.item], self.profile.role, slot)
-                        || (category == "augment" && self.request.augments == Augments::None)
+                    !valid_item(
+                        &self.catalog.items[o.item],
+                        self.profile.role,
+                        slot,
+                        self.request,
+                    ) || (category == "augment" && self.request.augments == Augments::None)
                 }) {
                     let mut next = c.clone();
                     if self.transaction(
@@ -598,9 +600,10 @@ fn purchase_options(
         .filter(|(_, i)| !i.is_archived() && i.category == category)
         .filter(|(_, i)| {
             if category == EQUIPMENT_SLOTS[slot] {
-                gear_compatible(i, slot, profile)
+                gear_compatible(i, slot, profile, request)
+                    && request.purchase_rank(i, profile) != (true, true)
             } else {
-                valid_item(i, profile.role, slot)
+                valid_item(i, profile.role, slot, request)
             }
         })
         .map(|(i, _)| i)
@@ -623,19 +626,7 @@ fn purchase_options(
             })
     };
     options.retain(|i| Some(catalog.items[*i].rating) == tier);
-    // Equal stat/socket variants differ only in price/name for this objective.
-    let mut unique: Vec<usize> = Vec::new();
-    options.sort_by_key(|i| (catalog.items[*i].price, *i));
-    for index in options {
-        let item = &catalog.items[index];
-        if !unique.iter().any(|old| {
-            catalog.items[*old].stats == item.stats
-                && catalog.items[*old].components == item.components
-        }) {
-            unique.push(index);
-        }
-    }
-    unique
+    super::build::distinct_purchases(catalog, options, request, profile)
 }
 
 /// Propose a refit of the actual character. The bounded search reports its
@@ -711,6 +702,7 @@ pub fn refit(
         }
     }
     let profile = resolve_discipline(&request.discipline)?;
+    request.validate_armor_family(&profile)?;
     let guild = request.guild.unwrap_or(if current.buffs.guild_alacrity {
         GuildBonus::Alacrity
     } else if current.buffs.guild_critical {
@@ -763,7 +755,8 @@ pub fn refit(
             || *slot >= 14
             || item.category != EQUIPMENT_SLOTS[*slot]
             || !item.components.iter().any(|c| c != "augment")
-            || !super::build::kalikoran_compatible(item, *slot, &profile)
+            || !valid_item(item, profile.role, *slot, request)
+            || !super::build::kalikoran_compatible(item, *slot, &profile, request)
         {
             return Err("Requested shell is incompatible with slot".into());
         }
@@ -787,7 +780,13 @@ pub fn refit(
             );
         }
     }
+    let purchase_ranks = catalog
+        .items
+        .iter()
+        .map(|item| request.purchase_rank(item, &profile))
+        .collect();
     let search = Search {
+        purchase_ranks,
         catalog,
         original: current,
         request,
@@ -820,7 +819,12 @@ pub fn refit(
                         if candidate.compare(&best, cheapest).is_lt() {
                             best = candidate.clone();
                         }
-                        if best.reached() && best.cost == 0 && best.touched.len() <= 1 {
+                        if best.reached()
+                            && best.cost == 0
+                            && best.stat_changes == 0
+                            && best.borrowed == 0
+                            && best.touched.len() <= 1
+                        {
                             // Initial gear failed; one touched slot and zero cost
                             // meet both theoretical objective lower bounds.
                             proved_best = true;

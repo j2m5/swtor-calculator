@@ -855,6 +855,7 @@ fn solver_matches_full_enumeration_on_small_catalog() {
     ] {
         let mut request = BuildRequest::for_discipline("Vengeance");
         request.slots = Some(vec![0, 9]);
+        request.entity_helmet = Some(true);
         request.accuracy_goal = Some(AccuracyGoal::Rating(accuracy));
         request.alacrity_goal = Some(alacrity);
         request.stim = stim;
@@ -993,6 +994,7 @@ fn solver_matches_full_enumeration_on_small_catalog() {
     catalog.items[0].components.insert(0, "enhancement".into());
     let mut request = BuildRequest::for_discipline("Vengeance");
     request.slots = Some(vec![0]);
+    request.entity_helmet = Some(true);
     request.modular.insert(0, 0);
     assert!(assemble(&catalog, &request).is_err());
 }
