@@ -1616,6 +1616,41 @@ fn order_validation_accepts_explicit_build_parameters_and_stat_units() {
 }
 
 #[test]
+fn explicit_no_stim_is_validated_and_reported_in_both_languages() {
+    use swtor_core::alfe::{BuildRequest, GameAction};
+    let catalog = Catalog::load();
+    let request: BuildRequest =
+        serde_json::from_value(json!({"discipline":"Vengeance","stim":"none"})).unwrap();
+    for (prompt, russian, label) in [
+        ("Build Vengeance without stim", false, "Stim: none"),
+        ("Собери венженс без стима", true, "Стим: нет"),
+    ] {
+        let validator = super::validation::OrderValidation::new(&chat(prompt));
+        validator
+            .check(
+                &[GameAction::Assemble { request: request.clone() }],
+                &[],
+                &Character::default(),
+                &catalog,
+            )
+            .unwrap();
+        let mut automatic = request.clone();
+        automatic.stim = None;
+        assert!(validator
+            .check(
+                &[GameAction::Assemble { request: automatic }],
+                &[],
+                &Character::default(),
+                &catalog,
+            )
+            .is_err());
+        let character = swtor_core::alfe::assemble(&catalog, &request).unwrap();
+        let summary = super::build_summary(&catalog, &character, &request, true, russian, "");
+        assert!(summary.contains(label), "{summary}");
+    }
+}
+
+#[test]
 fn order_validation_carries_a_resolved_item_reference_and_rejects_an_ambiguous_one() {
     let catalog = Catalog::load();
     for (suggestion, item, accepted) in [

@@ -201,7 +201,9 @@ impl OrderValidation {
         if requested_guild.is_none() && guild.is_some_and(|g| g != alfe::build_defaults().guild) {
             return Err("The player did not request a different guild bonus".into());
         }
-        let requested_stim = if has_any(
+        let requested_stim = if has_any(t, &["without stim", "no stim", "без стим"]) {
+            Some(Stim::None)
+        } else if has_any(
             t,
             &[
                 "red stim",

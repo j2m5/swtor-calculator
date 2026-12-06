@@ -1153,7 +1153,7 @@ pub(super) fn schemas(scope: &Scope) -> Vec<Value> {
                 "description":"Two augment ratings requested in equal numbers. With an odd number of sockets the higher rating gets the extra socket."}}), &["split"])]},
         "rating":int,"guild":{"type":"string","enum":["fortune","alacrity","none"]},
         "gcd":{"type":"string","enum":["1.4","1.3"],"description":"Explicit requested GCD in seconds. Default 1.4; explicit 1.3 is supported with or without Zeal."},
-        "stim":{"type":"string","enum":["versatile","proficient","fortitude"]},"accuracy_goal":goal,"alacrity_goal":int,"shield_goal":int,
+        "stim":{"type":"string","enum":["versatile","proficient","fortitude","none"]},"accuracy_goal":goal,"alacrity_goal":int,"shield_goal":int,
         "modular":{"type":"object","additionalProperties":{"type":"integer","minimum":0}}}),
         &["discipline"],
     );
@@ -1163,7 +1163,7 @@ pub(super) fn schemas(scope: &Scope) -> Vec<Value> {
         object(json!({"type":{"const":"install"},"parent_id":int,"modification_id":int}),&["type","parent_id","modification_id"]),
         object(json!({"type":{"const":"extract"},"parent_id":int,"socket":int}),&["type","parent_id","socket"]),
         object(json!({"type":{"const":"set_buff"},"index":{"type":"integer","minimum":0,"maximum":17},"enabled":{"type":"boolean"}}),&["type","index","enabled"]),
-        object(json!({"type":{"const":"apply_profile"},"discipline":string,"guild":{"type":"string","enum":["fortune","alacrity","none"]},"stim":{"type":"string","enum":["versatile","proficient","fortitude"]},"accuracy_goal":goal}),&["type","discipline"]),
+        object(json!({"type":{"const":"apply_profile"},"discipline":string,"guild":{"type":"string","enum":["fortune","alacrity","none"]},"stim":{"type":"string","enum":["versatile","proficient","fortitude","none"]},"accuracy_goal":goal}),&["type","discipline"]),
         object(json!({"type":{"const":"assemble"},"request":build}),&["type","request"])
     ]}});
     if !scope.allowed.is_empty() {

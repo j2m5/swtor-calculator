@@ -462,6 +462,8 @@ fn stim_fact(
             alfe::set_stim(&mut baseline, stim);
             let after = baseline.stats(catalog);
             lines.push(match (stim, russian) {
+                (Stim::None, true) => "Без стима характеристики не меняются.".into(),
+                (Stim::None, false) => "Without a stim, stats are unchanged.".into(),
                 (Stim::Fortitude, true) => format!("В текущем снаряжении относительно варианта без стима: здоровье +{}, защита +{:.2} процентного пункта. Так калькулятор отражает защитный эффект синего стима.", after.health - before.health, after.defense_percent - before.defense_percent),
                 (Stim::Fortitude, false) => format!("With current gear versus no stim: health +{}, defense +{:.2} percentage points. This is the blue stim's defensive effect in the calculator.", after.health - before.health, after.defense_percent - before.defense_percent),
                 (Stim::Versatile, true) => format!("Относительно варианта без стима: бонусный урон ближнего/дальнего боя +{}, бонусное лечение +{} по формулам текущего персонажа.", after.bonus_damage_white - before.bonus_damage_white, after.bonus_healing - before.bonus_healing),
@@ -486,6 +488,9 @@ fn stim_fact(
             ));
         if let Ok(stim) = alfe::choose_stim(role, character, catalog, goal, None) {
             let name = match stim {
+                Stim::None => {
+                    if russian { "нет" } else { "none" }
+                }
                 Stim::Fortitude => "Fortitude",
                 Stim::Versatile => "Versatile",
                 Stim::Proficient => "Proficient",

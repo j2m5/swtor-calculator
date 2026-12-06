@@ -15,6 +15,7 @@ pub enum Role {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stim {
+    None,
     Versatile,
     Proficient,
     Fortitude,
@@ -311,11 +312,12 @@ pub fn choose_stim(
 ) -> Result<Stim, String> {
     goal.validate()?;
     if let Some(stim) = requested {
-        let valid = match role {
-            Role::Damage => stim != Stim::Fortitude,
-            Role::Healer => stim == Stim::Versatile,
-            Role::Tank => stim == Stim::Fortitude,
-        };
+        let valid = stim == Stim::None
+            || match role {
+                Role::Damage => stim != Stim::Fortitude,
+                Role::Healer => stim == Stim::Versatile,
+                Role::Tank => stim == Stim::Fortitude,
+            };
         return if valid {
             Ok(stim)
         } else {

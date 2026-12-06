@@ -731,10 +731,13 @@ pub(super) fn parse(
         }
     }
     if has(&text, &["without stim", "no stim", "без стим"]) {
-        return clarify(
-            "Какой стим учитывать? Отключение стима требует отдельного изменения бафов.",
-            "Which stim should I account for? Disabling the stim requires a separate buff change.",
-        );
+        if request.stim.is_some_and(|previous| previous != Stim::None) {
+            return clarify("Какой стим использовать?", "Which stim should I use?");
+        }
+        request.stim = Some(Stim::None);
+        for phrase in ["without stim", "no stim", "без стима", "без стим"] {
+            residual = residual.replace(phrase, " ");
+        }
     }
     // Explicit thresholds bind to their stat, and never consume an unexplained number.
     let mut tokens: Vec<String> = residual.split_whitespace().map(str::to_owned).collect();
@@ -1065,6 +1068,20 @@ mod tests {
         assert_eq!(request.alacrity_goal, Some(2054));
         assert_eq!(request.stim, Some(swtor_core::alfe::Stim::Proficient));
         assert_eq!(request.guild, Some(swtor_core::alfe::GuildBonus::None));
+    }
+
+    #[test]
+    fn explicit_no_stim_is_preserved_in_refit_requests() {
+        for text in [
+            "Optimize my current Vengeance build without stim",
+            "Улучши текущий билд Fury без стима",
+        ] {
+            let intent = parse(&Catalog::load(), &Character::default(), &chat(text));
+            let Intent::Plan { request, .. } = intent else {
+                panic!("{text}: {intent:?}")
+            };
+            assert_eq!(request.stim, Some(swtor_core::alfe::Stim::None));
+        }
     }
 
     #[test]

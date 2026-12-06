@@ -1,6 +1,55 @@
 use swtor_core::{alfe::*, Catalog, Character};
 
 #[test]
+fn explicit_no_stim() {
+    let catalog = Catalog::load();
+    let legacy: BuildRequest = serde_json::from_str(r#"{"discipline":"Vengeance"}"#).unwrap();
+    assert_eq!(legacy.stim, None);
+    let explicit: BuildRequest =
+        serde_json::from_str(r#"{"discipline":"Vengeance","stim":"none"}"#).unwrap();
+    assert_eq!(explicit.stim, Some(Stim::None));
+    assert_eq!(serde_json::to_value(&explicit).unwrap()["stim"], "none");
+    for (role, discipline) in [
+        (Role::Damage, "Vengeance"),
+        (Role::Healer, "Corruption"),
+        (Role::Tank, "Darkness"),
+    ] {
+        for enabled in [Stim::Proficient, Stim::Versatile, Stim::Fortitude] {
+            let mut character = Character::default();
+            set_stim(&mut character, enabled);
+            let selected = choose_stim(
+                role,
+                &character,
+                &catalog,
+                AccuracyGoal::Rating(2862),
+                Some(Stim::None),
+            )
+            .unwrap();
+            assert_eq!(selected, Stim::None);
+            set_stim(&mut character, selected);
+            assert!(!character.buffs.stim_accuracy);
+            assert!(!character.buffs.stim_mastery);
+            assert!(!character.buffs.stim_endurance);
+            let stats = character.stats(&catalog);
+            assert_eq!(stats.buffed_accuracy, stats.raw.accuracy);
+        }
+        let mut request = BuildRequest::for_discipline(discipline);
+        request.stim = Some(Stim::None);
+        let assembled = assemble(&catalog, &request).unwrap();
+        assert_eq!(assembled.equipment.iter().flatten().count(), 14);
+        assert!(!assembled.buffs.stim_accuracy);
+        assert!(!assembled.buffs.stim_mastery);
+        assert!(!assembled.buffs.stim_endurance);
+        let stats = assembled.stats(&catalog);
+        assert_eq!(stats.buffed_accuracy, stats.raw.accuracy);
+        let automatic = assemble(&catalog, &BuildRequest::for_discipline(discipline)).unwrap();
+        assert!(automatic.buffs.stim_accuracy
+            || automatic.buffs.stim_mastery
+            || automatic.buffs.stim_endurance);
+    }
+}
+
+#[test]
 fn role_stims_and_mirrors() {
     let catalog = Catalog::load();
     assert_eq!(profiles().len(), 24);
