@@ -2,6 +2,7 @@ use super::{call, chat, server, AtomicBool, Catalog, Character, ChatMessage};
 use crate::alfe::{run, ProviderConfig};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+use super::build_dialogue::Dialogue;
 
 fn assert_equipped_grade(catalog: &Catalog, player: &Character, series: u32, rating: u32) {
     let suffix = format!(" {series}");
@@ -35,72 +36,65 @@ fn last_augmented_build() -> Vec<ChatMessage> {
     history
 }
 
-fn check_guild_rebuild(config: &ProviderConfig, after_simulation: bool) {
-    let mut history = last_augmented_build();
-    if after_simulation {
-        history.extend(chat(GUILD_REBUILD));
-        history.push(ChatMessage {
-            role: "assistant".into(),
-            content: "По правилам калькулятора нужно 560 рейтинга.\n[Calculator results] [{\"tool\":\"simulate\",\"result\":[{\"action\":\"assemble\"}]},{\"tool\":\"simulate\",\"result\":[{\"action\":\"assemble\"}]}]".into(),
-        });
-    }
-    history.extend(chat(GUILD_REBUILD));
-    let catalog = Catalog::load();
-    let mut previous = swtor_core::alfe::BuildRequest::for_discipline("Annihilation");
-    previous.augments = swtor_core::alfe::Augments::Rating(318);
-    let current = swtor_core::alfe::prepare(
-        &catalog,
-        &Character::default(),
-        &[swtor_core::alfe::GameAction::Assemble { request: previous }],
-    )
-    .unwrap()
-    .character;
-    let resolved = crate::alfe::game_tools::grounded_build(&history)
-        .expect("A guild/GCD rebuild must reach the single-call build path");
-    assert_eq!(resolved.guild, Some(swtor_core::alfe::GuildBonus::Alacrity));
-    let result = run(
-        config,
-        &catalog,
-        &current,
-        &history,
-        &AtomicBool::new(false),
-        |_| {},
-    )
-    .unwrap();
-    let [report] = result.reports.as_slice() else {
-        panic!("Expected one build receipt")
-    };
-    assert_eq!(report.tool, "prepare_requested_build");
-    assert_eq!(report.result["source"], "model_tool_call");
-    assert_eq!(report.arguments["tool_arguments"], guild_rebuild_inputs());
-    let player = result.character.expect("the equipment must be applied");
-    assert!(player.buffs.guild_alacrity && !player.buffs.guild_critical);
-    assert_equipped_grade(&catalog, &player, 86, 318);
-    assert!(
-        result.text.contains("595") && result.text.contains("Zeal"),
-        "{}",
-        result.text
-    );
+pub(super) fn legacy_dialogue(catalog: &Catalog, request: swtor_core::alfe::BuildRequest) -> Dialogue {
+    let mut d = Dialogue::new();
+    let old = d.begin(&format!("Build {}", request.discipline));
+    let prepared = swtor_core::alfe::prepare(catalog, &d.current, &[swtor_core::alfe::GameAction::Assemble { request: request.clone() }]).unwrap();
+    let reports = json!([{"tool":"prepare_requested_build","arguments":{"request":request},"result":{"simulation":false,"facts":prepared.facts}}]);
+    d.db.finish_turn(&old, "Build assembled.", &reports.to_string(), None).unwrap();
+    d.current = prepared.character;
+    d.db = swtor_core::saves::BuildStore::open(&d.path).unwrap();
+    d
 }
 
-fn guild_rebuild_inputs() -> serde_json::Value {
-    json!({"discipline":"Annihilation/Watchman","augments":{"rating":318},"guild":"alacrity","gcd":"1.4"})
+pub(super) fn finish_choices(d: &mut Dialogue, mut result: crate::alfe::TurnResult, catalog: &Catalog) -> crate::alfe::TurnResult {
+    for _ in 0..8 {
+        let Some(state) = result.reports.iter().find(|r| r.tool == "build_choices_state") else { return result };
+        let draft: crate::alfe::build_choices::BuildDraft = serde_json::from_value(state.result["draft"].clone()).unwrap();
+        use crate::alfe::build_choices::BuildField;
+        let question = draft.next_question(catalog).unwrap();
+        let index = match question.field {
+            BuildField::Guild => 0,
+            BuildField::Stim => question.options.len() - 1,
+            BuildField::Reserve => 0,
+            BuildField::Priority => 1,
+            other => panic!("unexpected field {other:?}: {}", result.text),
+        };
+        let choice = &question.options[index];
+        assert!(result.character.is_none());
+        result = d.choose(choice, catalog);
+    }
+    panic!("choices did not finish: {}", result.text)
+}
+
+fn check_guild_rebuild(after_simulation: bool) {
+    let mut history = last_augmented_build();
+    history.extend(chat(GUILD_REBUILD));
+    let resolved = crate::alfe::game_tools::grounded_build(&history).expect("historical guild/GCD intent");
+    assert_eq!(resolved.guild, Some(swtor_core::alfe::GuildBonus::Alacrity));
+    let catalog = Catalog::load();
+    let mut previous = swtor_core::alfe::BuildRequest::for_discipline("Annihilation/Watchman");
+    previous.augments = swtor_core::alfe::Augments::Rating(318);
+    let mut d = legacy_dialogue(&catalog, previous);
+    if after_simulation {
+        let read = d.begin("Show current stats");
+        d.db.finish_turn(&read, "Current stats.", "[]", None).unwrap();
+    }
+    let result = d.text(GUILD_REBUILD, &catalog);
+    let result = finish_choices(&mut d, result, &catalog);
+    let report = result.reports.iter().find(|r| r.tool == "prepare_requested_build").expect(&result.text);
+    assert_eq!(report.result["source"], "local_build_choices");
+    assert_eq!(report.arguments["request"]["discipline"], "Annihilation/Watchman");
+    let player = result.character.expect("equipment applied");
+    assert!(player.buffs.guild_alacrity && !player.buffs.guild_critical);
+    assert_equipped_grade(&catalog, &player, 86, 318);
+    assert!(result.text.contains("595") && result.text.contains("Zeal"), "{}", result.text);
+    assert!(d.model.seen.is_empty());
 }
 
 #[test]
 fn guild_rebuild_applies_one_compact_order_even_after_a_read_only_answer() {
-    for after_simulation in [false, true] {
-        let body = json!({"choices":[{"finish_reason":"tool_calls","message":
-            call("build", "prepare_requested_build", guild_rebuild_inputs())}]})
-        .to_string();
-        let base = server(format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        ));
-        let config =
-            ProviderConfig::from_settings(Some(base), Some("fixture".into()), 3000).unwrap();
-        check_guild_rebuild(&config, after_simulation);
-    }
+    for after_simulation in [false, true] { check_guild_rebuild(after_simulation); }
 }
 
 #[test]
@@ -140,7 +134,7 @@ fn guild_rebuild_in_a_new_chat_clarifies_the_discipline_without_a_model_call() {
 #[test]
 #[ignore = "one compact synthetic guild rebuild on the approved device"]
 fn live_gateway_guild_rebuild() {
-    check_guild_rebuild(&ProviderConfig::default(), true);
+    check_live_augment(&ProviderConfig::default(), "Build Annihilation with 318 augments, Zeal, GCD 1.4, no stim, no reserve, balance");
 }
 
 fn fury_augment_history() -> Vec<ChatMessage> {
@@ -170,40 +164,35 @@ fn fury_augment_history() -> Vec<ChatMessage> {
     history
 }
 
-fn check_fury_augment_rebuild(history: &[ChatMessage], config: &ProviderConfig) {
+fn check_fury_augment_rebuild(history: &[ChatMessage]) {
     let request = crate::alfe::game_tools::grounded_build(history)
         .expect("recover the applied Fury build and the requested augment rating");
     assert_eq!(request.discipline, "Fury/Concentration");
     assert_eq!(request.augments, swtor_core::alfe::Augments::Rating(318));
     let catalog = Catalog::load();
-    let result = run(
-        config,
-        &catalog,
-        &Character::default(),
-        history,
-        &AtomicBool::new(false),
-        |_| {},
-    )
-    .unwrap();
-    let [report] = result.reports.as_slice() else {
-        panic!("{}", result.text)
-    };
-    assert_eq!(report.tool, "prepare_requested_build");
-    assert_eq!(report.result["source"], "model_tool_call");
-    assert_equipped_grade(
-        &catalog,
-        result.character.as_ref().expect("rebuilt character"),
-        86,
-        318,
-    );
+    let mut previous = swtor_core::alfe::BuildRequest::for_discipline("Fury/Concentration");
+    previous.augments = swtor_core::alfe::Augments::Rating(318);
+    let mut d = legacy_dialogue(&catalog, previous);
+    for message in history.iter().skip(2).take(history.len() - 3).filter(|m| m.role == "user") {
+        let turn = d.begin(&message.content);
+        d.db.finish_turn(&turn, "Previous clarification or read-only reply.", "[]", None).unwrap();
+    }
+    // The historical transcript above independently checks shorthand grounding,
+    // including the bare discipline reply. Production revisions restore the
+    // applied typed receipt, even when old clarifications intervened.
+    let result = d.text("rebuild with 318 augs", &catalog);
+    let result = finish_choices(&mut d, result, &catalog);
+    let report = result.reports.iter().find(|r| r.tool == "prepare_requested_build").expect(&result.text);
+    assert_eq!(report.arguments["request"]["discipline"], "Fury/Concentration");
+    assert_equipped_grade(&catalog, result.character.as_ref().expect("rebuilt character"), 86, 318);
+    assert!(d.model.seen.is_empty());
 }
 
 #[test]
 fn fury_augment_shorthand_rebuilds_after_an_applied_build_and_after_the_saved_retries() {
     let history = fury_augment_history();
     for count in [3, 5, 7, 9] {
-        let config = augment_fixture("Fury/Concentration", Some(318));
-        check_fury_augment_rebuild(&history[..count], &config);
+        check_fury_augment_rebuild(&history[..count]);
     }
 }
 
@@ -293,56 +282,33 @@ fn augment_shorthand_never_inherits_a_conflicting_or_superseded_build() {
 #[test]
 #[ignore = "one compact synthetic Fury augment rebuild on the approved device"]
 fn live_gateway_fury_augment_shorthand() {
-    check_fury_augment_rebuild(&fury_augment_history(), &ProviderConfig::default());
+    check_live_augment(&ProviderConfig::default(), "Build Fury with 318 augs, Fortune, no stim, no reserve, balance");
 }
 
-fn check_engineering_augment_orders(config_for: impl Fn(Option<u32>) -> ProviderConfig) {
+fn check_engineering_augment_orders() {
     let catalog = Catalog::load();
-    let empty = Character::default();
-    let turn = |messages: &[ChatMessage], player: &Character, requested: Option<u32>| {
-        let prompt = &messages.last().unwrap().content;
-        let result = run(
-            &config_for(requested),
-            &catalog,
-            player,
-            messages,
-            &AtomicBool::new(false),
-            |_| {},
-        )
-        .unwrap_or_else(|error| panic!("{prompt}: {error}"));
-        let report = result
-            .reports
-            .iter()
-            .find(|r| r.tool == "prepare_requested_build")
-            .unwrap_or_else(|| panic!("{prompt}: {}", result.text));
-        assert_eq!(report.result["source"], "model_tool_call", "{prompt}");
-        let inputs = &report.arguments["tool_arguments"];
-        assert_eq!(inputs["discipline"], "Engineering/Saboteur");
-        assert_eq!(
-            inputs["augments"],
-            requested.map_or(json!("lowest"), |r| json!({"rating":r}))
-        );
-        assert!(inputs.get("rating").is_none(), "{prompt}: {inputs}");
-        let player = result.character.expect("the build must be applied");
-        let (series, rating) = requested.map_or((74, 286), |rating| (86, rating));
-        assert_equipped_grade(&catalog, &player, series, rating);
-        let facts = json!([{"tool": report.tool, "result": report.result["facts"]}]);
-        let answer = ChatMessage {
-            role: "assistant".into(),
-            content: format!("{}\n[Calculator results] {facts}", result.text),
-        };
-        (player, answer)
-    };
-    let mut history = chat("собери шмот на снайпера инженера");
-    let (player, answer) = turn(&history, &empty, None);
-    history.push(answer);
-    history.extend(chat("пересобери на 86-е аугменты"));
-    turn(&history, &player, Some(318));
-    for text in [
-        "собери билд на снайпера инженера с аугментами 318 рейтинга",
-        "собери шмот на снайпера инженера с 86-ми аугментами",
-    ] {
-        turn(&chat(text), &empty, Some(318));
+    let mut d = Dialogue::new();
+    let question = d.text("собери шмот на снайпера инженера", &catalog);
+    assert!(question.character.is_none());
+    assert!(question.text.contains("аугмент"));
+    let result = d.choose("286", &catalog);
+    let result = finish_choices(&mut d, result, &catalog);
+    assert_equipped_grade(&catalog, result.character.as_ref().expect(&result.text), 74, 286);
+    let question = d.text("пересобери на 86-е аугменты", &catalog);
+    assert!(question.character.is_none());
+    let options = &question.reports.iter().find(|r| r.tool == "clarify").unwrap().result["options"];
+    for rating in [302, 310, 318] { assert!(options.as_array().unwrap().iter().any(|o| o.as_str().unwrap().contains(&rating.to_string()))); }
+    let result = d.choose("318", &catalog);
+    assert_equipped_grade(&catalog, result.character.as_ref().expect(&result.text), 86, 318);
+    assert!(d.model.seen.is_empty());
+    for text in ["собери билд на снайпера инженера с аугментами 318 рейтинга", "собери шмот на снайпера инженера с 86-ми аугментами"] {
+        let mut d = Dialogue::new();
+        let mut result = d.text(text, &catalog);
+        if text.contains("86-ми") { result = d.choose("318", &catalog); }
+        let result = finish_choices(&mut d, result, &catalog);
+        let report = result.reports.iter().find(|r| r.tool == "prepare_requested_build").expect(&result.text);
+        assert_eq!(report.arguments["request"]["discipline"], "Engineering/Saboteur");
+        assert_equipped_grade(&catalog, result.character.as_ref().expect(&result.text), 86, 318);
     }
 }
 
@@ -351,8 +317,9 @@ fn engineering_fixture(rating: Option<u32>) -> ProviderConfig {
 }
 
 fn augment_fixture(discipline: &str, rating: Option<u32>) -> ProviderConfig {
-    let arguments = json!({"discipline":discipline,
-        "augments":rating.map_or(json!("lowest"), |r| json!({"rating":r}))});
+    let prompt = format!("Build {discipline}, {} augments, Fortune, no stim, no reserve, balance", rating.map_or("lowest".into(), |r| r.to_string()));
+    let draft = crate::alfe::build_choices::BuildDraft::start(&prompt, &Catalog::load(), false).unwrap();
+    let arguments = crate::alfe::compact_build_inputs(&draft.to_request().unwrap());
     let message = call("build", "prepare_requested_build", arguments);
     let body = json!({"choices":[{"finish_reason":"tool_calls","message":message}]}).to_string();
     let base = server(format!(
@@ -392,11 +359,11 @@ fn every_catalog_augment_grade_equips_by_rating_and_series() {
                 format!("с аугментами {rating} рейтинга"),
                 format!("с {series}-ми аугментами {rating} рейтинга"),
             ];
-            if ratings.last() == Some(&rating) {
+            if ratings.len() == 1 {
                 modifiers.push(format!("с {series}-ми аугментами"));
             }
             for modifier in modifiers {
-                let prompt = format!("собери билд на снайпера инженера {modifier}");
+                let prompt = format!("собери билд на снайпера инженера {modifier}, Fortune, no stim, no reserve, balance");
                 let result = run(
                     &engineering_fixture(Some(rating)),
                     &catalog,
@@ -411,7 +378,9 @@ fn every_catalog_augment_grade_equips_by_rating_and_series() {
                     .iter()
                     .find(|r| r.tool == "prepare_requested_build")
                     .unwrap_or_else(|| panic!("{prompt}: {}", result.text));
-                assert_eq!(report.result["source"], "model_tool_call", "{prompt}");
+                assert_eq!(report.result["source"], "model_tool_call", "{prompt}: {:?}", result.reports);
+                let draft = crate::alfe::build_choices::BuildDraft::start(&prompt, &catalog, true).unwrap();
+                assert_eq!(report.arguments["tool_arguments"], crate::alfe::compact_build_inputs(&draft.to_request().unwrap()));
                 assert_equipped_grade(
                     &catalog,
                     result.character.as_ref().expect(&prompt),
@@ -424,9 +393,18 @@ fn every_catalog_augment_grade_equips_by_rating_and_series() {
 }
 
 #[test]
-#[ignore = "four synthetic build requests to the configured hosted API"]
+#[ignore = "one fully specified build request to the configured hosted API"]
 fn live_hosted_engineering_augment_orders() {
     let config = ProviderConfig::from_env().unwrap();
     assert!(config.is_hosted(), "Set AI_BASE_URL and AI_MODEL for this live check");
-    check_engineering_augment_orders(|_| config.clone());
+    check_live_augment(&config, "Build Engineering with 318 augments, Fortune, no stim, no reserve, balance");
+}
+
+
+fn check_live_augment(config: &ProviderConfig, prompt: &str) {
+    let catalog = Catalog::load();
+    let result = run(config, &catalog, &Character::default(), &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();
+    assert_equipped_grade(&catalog, result.character.as_ref().expect(&result.text), 86, 318);
+    let report = result.reports.iter().find(|r| r.tool == "prepare_requested_build").expect(&result.text);
+    assert_eq!(report.result["source"], "model_tool_call");
 }

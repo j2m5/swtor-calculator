@@ -1,7 +1,8 @@
-use super::{call, chat, server, AtomicBool, Catalog, Character, ChatMessage};
+use super::{call, chat, AtomicBool, Catalog, Character, ChatMessage};
 use crate::alfe::{game_tools, run, validation::OrderValidation, ProviderConfig};
 use serde_json::json;
 use std::collections::BTreeMap;
+use super::augment_orders::{legacy_dialogue, finish_choices};
 use swtor_core::alfe::{assemble, Augments, BuildRequest};
 
 const ORDER: &str = "пересобери чтобы половина аугов была 300 другая половина 318";
@@ -31,7 +32,7 @@ fn split_arguments() -> serde_json::Value {
     json!({"discipline":"Arsenal/Gunnery","augments":{"split":[300,318]}})
 }
 
-fn check_arsenal_split(config: &ProviderConfig, retry: bool) {
+fn check_arsenal_split(retry: bool) {
     let history = arsenal_chat(retry);
     let request =
         game_tools::grounded_build(&history).expect("known Arsenal and both requested ratings");
@@ -43,22 +44,18 @@ fn check_arsenal_split(config: &ProviderConfig, retry: bool) {
     let catalog = Catalog::load();
     let mut previous = BuildRequest::for_discipline("Arsenal/Gunnery");
     previous.augments = Augments::Rating(318);
-    let player = assemble(&catalog, &previous).unwrap();
-    let result = run(
-        config,
-        &catalog,
-        &player,
-        &history,
-        &AtomicBool::new(false),
-        |_| {},
-    )
-    .unwrap();
-    let [report] = result.reports.as_slice() else {
-        panic!("{}", result.text)
-    };
-    assert_eq!(report.tool, "prepare_requested_build");
-    assert_eq!(report.result["source"], "model_tool_call");
-    assert_eq!(report.arguments["tool_arguments"], split_arguments());
+    let mut d = legacy_dialogue(&catalog, previous);
+    if retry {
+        let old = d.begin(ORDER);
+        d.db.finish_turn(&old, "Which discipline should I use for the build?", "[]", None).unwrap();
+    }
+    let result = d.text(ORDER, &catalog);
+    let result = finish_choices(&mut d, result, &catalog);
+    let report = result.reports.iter().find(|r| r.tool == "prepare_requested_build").expect(&result.text);
+    assert_eq!(report.result["source"], "local_build_choices");
+    assert_eq!(report.arguments["request"]["discipline"], "Arsenal/Gunnery");
+    assert_eq!(report.arguments["request"]["augments"], json!({"split":[300,318]}));
+    assert!(d.model.seen.is_empty());
     let player = result.character.expect("explicit rebuild is applied");
     let mut counts = BTreeMap::<u32, usize>::new();
     for (slot, owned) in player.equipment.iter().enumerate() {
@@ -86,17 +83,7 @@ fn check_arsenal_split(config: &ProviderConfig, retry: bool) {
 
 #[test]
 fn arsenal_split_rebuild_applies_to_the_original_chat_including_the_old_clarification() {
-    for retry in [false, true] {
-        let reply = call("mix", "prepare_requested_build", split_arguments());
-        let body = json!({"choices":[{"finish_reason":"tool_calls","message":reply}]}).to_string();
-        let base = server(format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        ));
-        let config =
-            ProviderConfig::from_settings(Some(base), Some("fixture".into()), 3000).unwrap();
-        check_arsenal_split(&config, retry);
-    }
+    for retry in [false, true] { check_arsenal_split(retry); }
 }
 
 #[test]
@@ -127,43 +114,29 @@ fn split_rebuild_rejects_an_unrequested_pair_or_a_single_grade() {
 
 #[test]
 fn missing_split_tier_asks_about_the_ratings_locally() {
-    let config = ProviderConfig::from_settings(
-        Some("http://127.0.0.1:1/v1".into()),
-        Some("fixture".into()),
-        100,
-    )
-    .unwrap();
     let mut history = arsenal_chat(false);
     history.last_mut().unwrap().content =
         "пересобери чтобы половина аугов была 300 а другая половина".into();
-    let result = run(
-        &config,
-        &Catalog::load(),
-        &Character::default(),
-        &history,
-        &AtomicBool::new(false),
-        |_| {},
-    )
-    .unwrap();
+    let catalog = Catalog::load();
+    let mut d = legacy_dialogue(&catalog, BuildRequest::for_discipline("Arsenal"));
+    let result = d.text(&history.last().unwrap().content, &catalog);
     assert!(result.character.is_none());
     assert!(
         result.text.contains("рейтинг") && !result.text.contains("дисциплин"),
         "{}",
         result.text
     );
-    history.push(ChatMessage {
-        role: "assistant".into(),
-        content: result.text,
-    });
     for reply in ["318", "300 и 318"] {
-        let mut completed = history.clone();
-        completed.extend(chat(reply));
-        let request = game_tools::grounded_build(&completed).expect(reply);
-        assert_eq!(request.discipline, "Arsenal/Gunnery");
-        assert_eq!(
-            serde_json::to_value(request.augments).unwrap(),
-            json!({"split":[300,318]})
-        );
+        let mut d = legacy_dialogue(&catalog, BuildRequest::for_discipline("Arsenal/Gunnery"));
+        d.text(&history.last().unwrap().content, &catalog);
+        let result = d.text(reply, &catalog);
+        let result = finish_choices(&mut d, result, &catalog);
+        let report = result.reports.iter().find(|r| r.tool == "prepare_requested_build").expect(&result.text);
+        assert_eq!(report.arguments["request"]["discipline"], "Arsenal/Gunnery");
+        assert_eq!(report.arguments["request"]["augments"], json!({"split":[300,318]}));
+        let player = result.character.as_ref().expect(&result.text);
+        assert_eq!(crate::alfe::installed_augment_counts(&catalog, player), BTreeMap::from([(300, 7), (318, 7)]));
+        assert!(d.model.seen.is_empty());
     }
 }
 
@@ -208,10 +181,14 @@ fn split_rebuild_identifies_an_unavailable_rating_and_preserves_a_locked_upgrade
 fn split_rebuild_through_prepare_actions_reports_the_actual_accuracy_shortfall() {
     let mut args = split_arguments();
     args["accuracy_goal"] = json!({"rating":10000});
+    args["guild"] = json!("fortune");
+    args["stim"] = json!("none");
+    args["alacrity_reserve"] = json!("none");
+    args["dps_priority"] = json!("balanced");
     let catalog = Catalog::load();
     for with_buff in [false, true] {
         let mut prompt =
-            "Собери билд для Arsenal с аугментами 300 и 318 пополам, точность 10000".to_owned();
+            "Собери билд для Arsenal с аугментами 300 и 318 пополам, точность 10000, Fortune, no stim, no reserve, balance".to_owned();
         let mut actions = vec![json!({"type":"assemble","request":args})];
         if with_buff {
             prompt.push_str(", включи Mark of Power");
@@ -233,21 +210,15 @@ fn split_rebuild_through_prepare_actions_reports_the_actual_accuracy_shortfall()
             |_| {},
         )
         .unwrap();
-        let character = result.character.as_ref().expect(&result.text);
-        let actual = character.stats(&catalog).buffed_accuracy;
+        assert!(result.character.is_none(), "a build below a hard floor must not equip");
+        assert!(result.save_name.is_none());
+        let request: BuildRequest = serde_json::from_value(args.clone()).unwrap();
+        let diagnostic = assemble(&catalog, &request).unwrap();
+        let actual = diagnostic.stats(&catalog).buffed_accuracy;
         assert!(actual < 10000);
-        assert!(
-            result.text.contains(&(10000 - actual).to_string()) && result.text.contains("10000"),
-            "{}",
-            result.text
-        );
-        if with_buff {
-            assert!(
-                result.text.contains("Включён Mark of Power"),
-                "{}",
-                result.text
-            );
-        }
+        assert!(result.text.contains("10000"), "{}", result.text);
+        assert!(result.text.contains(&(10000 - actual).to_string()), "{}", result.text);
+        assert!(!result.text.contains("Mark of Power"), "{}", result.text);
     }
 }
 
@@ -271,5 +242,8 @@ fn mixed_receipt_explains_a_fast_gcd_if_a_later_action_disabled_zeal() {
 #[test]
 #[ignore = "one synthetic mixed Arsenal rebuild via the configured gateway"]
 fn live_gateway_arsenal_split_augments() {
-    check_arsenal_split(&ProviderConfig::default(), true);
+    let catalog = Catalog::load();
+    let result = run(&ProviderConfig::default(), &catalog, &Character::default(), &chat("Build Arsenal with 300 and 318 augments half each, Fortune, no stim, no reserve, balance"), &AtomicBool::new(false), |_| {}).unwrap();
+    let character = result.character.as_ref().expect(&result.text);
+    assert_eq!(crate::alfe::installed_augment_counts(&catalog, character), BTreeMap::from([(300, 7), (318, 7)]));
 }

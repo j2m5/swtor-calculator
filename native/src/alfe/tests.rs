@@ -1,4 +1,6 @@
 use super::provider;
+#[path = "tests/build_dialogue.rs"]
+mod build_dialogue;
 #[path = "tests/build_choices.rs"]
 mod build_choices;
 #[path = "tests/augment_orders.rs"]
@@ -91,6 +93,16 @@ fn chat(text: &str) -> Vec<ChatMessage> {
     }]
 }
 
+// These contract fixtures exercise arbitrary model tool questions and replies.
+// The public build wizard has separate SQLite and production-entry coverage.
+fn model_tool_turn(
+    backend: &mut impl ModelBackend, catalog: &Catalog, character: &Character,
+    messages: &[ChatMessage], cancel: &AtomicBool, progress: impl FnMut(super::ProgressEvent),
+) -> Result<super::TurnResult, String> {
+    super::run_with_backend_inner(backend, catalog, character, messages, cancel, progress)
+        .map(|reply| super::clarification::finish(reply, catalog, messages))
+}
+
 #[test]
 fn glm_build_arguments_cannot_override_the_players_order_or_count_as_a_valid_call() {
     let catalog = Catalog::load();
@@ -135,20 +147,20 @@ fn calculator_dispatches_the_tank_order_and_vengeance_preview_to_their_distinct_
     let mut active = Character::default();
     for (prompt, tool, preview) in [
         (
-            "Собери с нуля билд на ПТ танка с самыми простыми аугментами.",
+            "Собери с нуля билд на ПТ танка с самыми простыми аугментами, Fortune, синий стим.",
             "prepare_requested_build",
             false,
         ),
         (
-            "Посоветуй билд на джагу в венге с Zeal и ГКД 1,3. Хочу только посмотреть результат, ничего не надевай и не сохраняй.",
+            "Посоветуй билд на джагу в венге с Zeal и ГКД 1,3, с самыми простыми аугментами, жёлтый стим, без запаса, точность к 110%. Хочу только посмотреть результат, ничего не надевай и не сохраняй.",
             "simulate_requested_build",
             true,
         ),
     ] {
         let inputs = if preview {
-            json!({"discipline":"Vengeance/Vigilance","augments":"lowest","guild":"alacrity","gcd":"1.3"})
+            json!({"discipline":"Vengeance/Vigilance","augments":"lowest","guild":"alacrity","gcd":"1.3","stim":"proficient","alacrity_reserve":"none","dps_priority":"accuracy"})
         } else {
-            json!({"discipline":"Shield Tech/Shield Specialist","augments":"lowest"})
+            json!({"discipline":"Shield Tech/Shield Specialist","augments":"lowest","guild":"fortune","stim":"fortitude"})
         };
         let response = call("build", tool, inputs.clone());
         let body = json!({"choices":[{"finish_reason":"tool_calls","message":response}]}).to_string();
@@ -166,7 +178,7 @@ fn calculator_dispatches_the_tank_order_and_vengeance_preview_to_their_distinct_
             &AtomicBool::new(false),
             |_| {},
         ).unwrap();
-        assert_eq!(result.reports.len(), 1);
+        assert_eq!(result.reports.len(), 2, "{prompt}: {}", result.text);
         let report = &result.reports[0];
         assert_eq!(report.tool, tool);
         assert_eq!(report.arguments["tool_arguments"], inputs);
@@ -175,8 +187,11 @@ fn calculator_dispatches_the_tank_order_and_vengeance_preview_to_their_distinct_
         if preview {
             assert!(result.character.is_none());
             assert!(result.text.contains("Vengeance"));
-            assert_eq!(report.result["character"]["stats"]["buffed_accuracy"], 2862);
-            assert_eq!(report.result["character"]["stats"]["alacrity"], 3510);
+            let request = serde_json::from_value(inputs.clone()).unwrap();
+            let calculated = swtor_core::alfe::assemble(&catalog, &request).unwrap().stats(&catalog);
+            assert_eq!(report.result["character"]["stats"]["buffed_accuracy"], calculated.buffed_accuracy);
+            assert_eq!(report.result["character"]["stats"]["alacrity"], calculated.alacrity);
+            assert!(calculated.accuracy_white_percent >= 110.0);
         } else {
             active = result.character.unwrap();
             assert_eq!(active.equipment.iter().flatten().count(), 14);
@@ -191,7 +206,7 @@ fn sorc_medic_order_equips_corruption_and_answers_in_russian() {
     let message = call(
         "healer",
         "prepare_requested_build",
-        json!({"discipline": "Corruption/Seer", "augments": "lowest"}),
+        json!({"discipline": "Corruption/Seer", "augments": "lowest", "guild":"fortune","stim":"versatile"}),
     );
     let body = json!({"choices":[{"finish_reason":"tool_calls","message":message}]}).to_string();
     let base = server(format!(
@@ -205,12 +220,12 @@ fn sorc_medic_order_equips_corruption_and_answers_in_russian() {
         &config,
         &catalog,
         &Character::default(),
-        &chat("сделай билд на сорка медика"),
+        &chat("сделай билд на сорка медика, простые ауги, Fortune, красный стим"),
         &AtomicBool::new(false),
         |_| {},
     )
     .unwrap();
-    assert_eq!(result.reports.len(), 1);
+    assert_eq!(result.reports.len(), 2);
     assert_eq!(result.reports[0].tool, "prepare_requested_build");
     assert_eq!(result.reports[0].result["source"], "model_tool_call");
     let active = result
@@ -634,23 +649,23 @@ fn advice_simulates_real_build_without_changing_character() {
             call(
                 "s",
                 "simulate",
-                json!({"actions":[{"type":"assemble","request":{"discipline":"Vengeance","augments":"none","guild":"alacrity"}}]}),
+                json!({"actions":[{"type":"assemble","request":{"discipline":"Vengeance","augments":"none","guild":"alacrity","stim":"none","alacrity_reserve":"none","dps_priority":"balanced"}}]}),
             ),
             json!({"role":"assistant","content":"I have applied this build to your character."}),
         ],
         seen: vec![],
     };
-    let result = run_with_backend(
+    let result = model_tool_turn(
         &mut model,
         &Catalog::load(),
         &Character::default(),
-        &chat("Recommend a Vengeance build without augments with Zeal"),
+        &chat("Recommend a Vengeance build without augments with Zeal, no stim, no reserve, balance"),
         &AtomicBool::new(false),
         |_| {},
     )
     .unwrap();
     assert!(result.character.is_none());
-    assert_eq!(result.reports[0].result["simulation"], true);
+    assert_eq!(result.reports[0].result["simulation"], true, "{:?}", result.reports);
     assert!(!result.text.contains("I have applied"), "{}", result.text);
     assert!(result.text.contains("Vengeance"), "{}", result.text);
     let wire = model.seen[1].iter().find(|m| m["role"] == "tool").unwrap()["content"].as_str().unwrap();
@@ -709,18 +724,18 @@ fn build_advice_rejects_a_model_substituting_a_slower_gcd_in_its_preview() {
                 "preview",
                 "simulate",
                 json!({"actions":[{"type":"assemble","request":{
-                    "discipline":"Vengeance","guild":"alacrity","gcd":"1.4"
+                    "discipline":"Vengeance","guild":"alacrity","gcd":"1.4","augments":"none","stim":"none","alacrity_reserve":"none","dps_priority":"balanced"
                 }}]}),
             ),
             json!({"role":"assistant","content":"Which GCD should I use?"}),
         ],
         seen: vec![],
     };
-    let answer = run_with_backend(
+    let answer = model_tool_turn(
         &mut model,
         &Catalog::load(),
         &Character::default(),
-        &chat("Recommend a Vengeance build with Zeal and GCD 1.3"),
+        &chat("Recommend a Vengeance build with Zeal and GCD 1.3, no augments, no stim, no reserve, balance"),
         &AtomicBool::new(false),
         |_| {},
     )
@@ -728,7 +743,7 @@ fn build_advice_rejects_a_model_substituting_a_slower_gcd_in_its_preview() {
     assert!(answer.character.is_none());
     assert!(answer.reports[0].result["error"]
         .as_str()
-        .is_some_and(|e| e.contains("GCD")));
+        .is_some_and(|e| e.contains("GCD")), "{:?}", answer.reports);
     assert!(answer.reports[0].result["character"].is_null());
 }
 
@@ -2509,7 +2524,7 @@ fn silent_model_asks_about_unresolved_build_details_in_the_players_language() {
         replies: vec![json!({"role":"assistant","content":null})],
         seen: vec![],
     };
-    let result = run_with_backend(
+    let result = model_tool_turn(
         &mut model,
         &Catalog::load(),
         &Character::default(),
@@ -2578,7 +2593,7 @@ fn read_only_tools_do_not_complete_build_orders_or_publish_promised_stats() {
             replies,
             seen: vec![],
         };
-        let result = run_with_backend(
+        let result = model_tool_turn(
             &mut model,
             &Catalog::load(),
             &Character::default(),
@@ -3739,7 +3754,7 @@ fn clickable_clarification_gcd_choices_are_ordinary_working_replies() {
             replies: vec![],
             seen: vec![],
         };
-        let result = run_with_backend(
+        let result = model_tool_turn(
             &mut model,
             &catalog,
             &Character::default(),
@@ -3975,7 +3990,7 @@ fn clickable_clarification_freeworded_tool_question_keeps_scope_only_with_matchi
         seen: vec![],
     };
     let mut history = chat("собери венгу без аугментов");
-    let result = run_with_backend(
+    let result = model_tool_turn(
         &mut model,
         &catalog,
         &Character::default(),
@@ -4030,7 +4045,7 @@ fn clickable_clarification_long_option_on_recognized_model_question_keeps_constr
         seen: vec![],
     };
     let mut history = chat("Build Vengeance without augments");
-    let result = run_with_backend(
+    let result = model_tool_turn(
         &mut model,
         &catalog,
         &Character::default(),
@@ -4079,7 +4094,7 @@ fn clickable_clarification_offered_build_words_keep_limits_without_authorizing_n
             )],
             seen: vec![],
         };
-        let result = run_with_backend(
+        let result = model_tool_turn(
             &mut model,
             &catalog,
             &Character::default(),

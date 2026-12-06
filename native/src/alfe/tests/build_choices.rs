@@ -137,6 +137,32 @@ fn build_choices_preview_revisions_and_unknown_constraints_are_retained() {
 }
 
 #[test]
+fn unknown_equipment_condition_is_resolved_before_comparing_builds() {
+    let catalog = Catalog::load();
+    let draft = BuildDraft::start(
+        "Build Watchman with 318 augments, Fortune, red stim, keep my helmet",
+        &catalog,
+        false,
+    )
+    .unwrap();
+    let draft = draft.answer("no reserve", &catalog).unwrap();
+    assert_eq!(
+        draft.next_question(&catalog).unwrap().field,
+        BuildField::Constraints
+    );
+    let corrected = draft.answer("drop that condition", &catalog).unwrap();
+    assert_eq!(
+        corrected.next_question(&catalog).unwrap().field,
+        BuildField::Priority
+    );
+    assert!(corrected
+        .answer("balance", &catalog)
+        .unwrap()
+        .to_request()
+        .is_ok());
+}
+
+#[test]
 fn build_choices_every_offered_label_round_trips_in_order() {
     let catalog = Catalog::load();
     for (prompt, russian) in [("Собери Watchman", true), ("Build Watchman", false)] {
@@ -341,4 +367,103 @@ fn build_choices_explicit_lowest_and_ambiguous_mixed_series() {
     assert_eq!(draft.augments, None);
     assert!(!draft.unresolved.is_empty());
     assert_eq!(draft.request.guild, Some(GuildBonus::Alacrity));
+}
+
+#[test]
+fn named_shell_and_rating_targets_survive_later_choices() {
+    use swtor_core::alfe::AccuracyGoal;
+    let catalog = Catalog::load();
+    let mask = catalog
+        .items
+        .iter()
+        .position(|item| item.name == "Crest of the Dread Master")
+        .unwrap();
+    for (prompt, accuracy) in [
+        (
+            "Build Watchman with Crest of the Dread Master, accuracy 110%, alacrity rating 2300",
+            AccuracyGoal::Percent(110.0),
+        ),
+        (
+            "Собери Watchman с Crest of the Dread Master, точность 2916, алакрити 2300",
+            AccuracyGoal::Rating(2916),
+        ),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, true).unwrap();
+        let draft = draft
+            .answer(
+                "318 ауги, Fortune, красный стим, запас 150–200, баланс",
+                &catalog,
+            )
+            .unwrap();
+        let request = draft
+            .to_request()
+            .unwrap_or_else(|_| panic!("unresolved {:?}", draft.unresolved));
+        assert_eq!(request.accuracy_goal, Some(accuracy));
+        assert_eq!(request.alacrity_goal, Some(2300));
+        assert_eq!(request.modular.get(&0), Some(&mask));
+    }
+}
+
+#[test]
+fn stats_and_shells_keep_distinct_units_and_respect_exclusions() {
+    let catalog = Catalog::load();
+    let draft =
+        BuildDraft::start("Build Shield Tech with shield rating 4100", &catalog, false).unwrap();
+    assert_eq!(draft.request.shield_goal, Some(4100));
+    let draft = BuildDraft::start(
+        "Build Watchman without Crest of the Dread Master, accuracy to 110%, reserve +150–200",
+        &catalog,
+        false,
+    )
+    .unwrap();
+    assert!(draft.request.modular.is_empty());
+    assert!(draft.request.accuracy_goal.is_none());
+    assert!(draft.request.alacrity_goal.is_none());
+    let ambiguous = BuildDraft::start("Build Watchman with alacrity 8%", &catalog, false).unwrap();
+    assert!(ambiguous.request.alacrity_goal.is_none());
+    assert!(!ambiguous.unresolved.is_empty());
+}
+
+#[test]
+fn recommending_a_build_starts_preview_and_preserves_choices() {
+    let catalog = Catalog::load();
+    for prompt in [
+        "Recommend a Vengeance build with Zeal",
+        "Посоветуй билд на джагу в венге с Zeal",
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, false).unwrap();
+        assert_eq!(draft.mode, BuildMode::Preview);
+        assert_eq!(draft.request.guild, Some(GuildBonus::Alacrity));
+        assert_eq!(draft.request.discipline, "Vengeance/Vigilance");
+        assert!(draft.unresolved.is_empty(), "{:?}", draft.unresolved);
+        assert_eq!(
+            draft.next_question(&catalog).unwrap().field,
+            BuildField::Augments
+        );
+    }
+    assert!(BuildDraft::start("Посоветуй стим для Watchman", &catalog, true).is_none());
+}
+
+#[test]
+fn balance_discipline_and_balanced_priority_can_be_requested_together() {
+    let catalog = Catalog::load();
+    for (prompt, russian) in [
+        ("Build Balance", false),
+        ("Собери билд на сейджа в балансе", true),
+        (
+            "Build Sage Balance, 318 augments, Fortune, red stim, no reserve, balance",
+            false,
+        ),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, russian).unwrap();
+        assert_eq!(draft.request.discipline, "Madness/Balance", "{prompt}");
+        assert_eq!(
+            draft.request.dps_priority,
+            if prompt.contains("318") {
+                Some(DpsPriority::Balanced)
+            } else {
+                None
+            }
+        );
+    }
 }

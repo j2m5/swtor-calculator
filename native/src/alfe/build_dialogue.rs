@@ -1,0 +1,671 @@
+//! Trusted build dialogue state is restored from SQLite, never from model prose.
+use super::{
+    build_choices::{BuildDraft, BuildField, BuildMode},
+    cancelled, clarification, game_tools, language, ChatMessage, ToolReport, TurnResult,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::sync::atomic::AtomicBool;
+use swtor_core::{
+    alfe::{self, BuildRequest, DpsFit, DpsPriority, GameAction, GcdTarget},
+    saves::{StoredTurn, TurnStatus},
+    Catalog, Character, Stats,
+};
+
+const STATE: &str = "build_choices_state";
+const COMPLETE: &str = "build_choices_completed";
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Pending {
+    draft: BuildDraft,
+    question: String,
+    options: Vec<String>,
+    before: Character,
+    #[serde(default)]
+    page: usize,
+    #[serde(default)]
+    incomplete_split: Option<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct BuildContext {
+    pending: Option<Pending>,
+    completed: Option<BuildDraft>,
+}
+impl BuildContext {
+    pub(crate) fn restore(turns: &[StoredTurn], latest: &str) -> Self {
+        let Some(index) = turns.iter().position(|t| t.id == latest) else {
+            return Self::default();
+        };
+        if index + 1 != turns.len() || turns[index].status != TurnStatus::Pending {
+            return Self::default();
+        }
+        let reports = |turn: &StoredTurn| {
+            serde_json::from_str::<Vec<ToolReport>>(&turn.reports).unwrap_or_default()
+        };
+        let pending = index.checked_sub(1).and_then(|i| {
+            let previous = &turns[i];
+            if previous.status != TurnStatus::Done {
+                return None;
+            }
+            let state: Pending = reports(previous)
+                .into_iter()
+                .find(|r| r.tool == STATE)
+                .and_then(|r| serde_json::from_value(r.result).ok())?;
+            (state.question == previous.answer && state.options == previous.reply_options())
+                .then_some(state)
+        });
+        let completed = turns[..index]
+            .iter()
+            .rev()
+            .filter(|t| t.status == TurnStatus::Done)
+            .find_map(|turn| {
+                let reports = reports(turn);
+                if reports.iter().any(|r| {
+                    matches!(
+                        r.tool.as_str(),
+                        "prepare_actions" | "prepare_requested_build" | "buy_items" | "save_build"
+                    ) && r.result.get("error").is_some()
+                }) {
+                    return None;
+                }
+                let prepared = reports.iter().any(|r| {
+                    matches!(
+                        r.tool.as_str(),
+                        "prepare_requested_build"
+                            | "simulate_requested_build"
+                            | "prepare_actions"
+                            | "simulate"
+                    ) && r.result.get("error").is_none()
+                        && r.result["facts"]
+                            .as_array()
+                            .is_some_and(|facts| facts.iter().any(|f| f["action"] == "assemble"))
+                });
+                if !prepared {
+                    return None;
+                }
+                if let Some(draft) = reports
+                    .iter()
+                    .find(|r| r.tool == COMPLETE)
+                    .and_then(|r| serde_json::from_value::<BuildDraft>(r.result.clone()).ok())
+                    .filter(|draft| draft.to_request().is_ok())
+                {
+                    return Some(draft);
+                }
+                // Older completed orders kept a typed request in their actual tool
+                // report. Retain known inputs and ask about newly introduced choices.
+                reports
+                    .iter()
+                    .filter(|r| r.result.get("error").is_none())
+                    .find_map(|r| {
+                        let raw = if matches!(
+                            r.tool.as_str(),
+                            "prepare_requested_build" | "simulate_requested_build"
+                        ) {
+                            r.arguments.get("request")
+                        } else if matches!(r.tool.as_str(), "prepare_actions" | "simulate") {
+                            r.arguments["actions"]
+                                .as_array()
+                                .and_then(|a| a.iter().find(|a| a["type"] == "assemble"))
+                                .and_then(|a| a.get("request"))
+                        } else {
+                            None
+                        }?;
+                        let request = serde_json::from_value::<BuildRequest>(raw.clone()).ok()?;
+                        if !request.is_full_build() {
+                            return None;
+                        }
+                        Some(BuildDraft::from_request(
+                            request,
+                            if r.result["simulation"] == true {
+                                BuildMode::Preview
+                            } else {
+                                BuildMode::Apply
+                            },
+                            language::russian(&[ChatMessage {
+                                role: "user".into(),
+                                content: turn.prompt.clone(),
+                            }]),
+                        ))
+                    })
+            });
+        Self { pending, completed }
+    }
+
+    /// Breaking away from a pending question must not inherit its equip permission.
+    pub(super) fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+    pub(super) fn restores_rebuild(&self, text: &str) -> bool {
+        self.completed.is_some() && rebuild(text)
+    }
+}
+
+pub(super) fn initial(catalog: &Catalog, messages: &[ChatMessage]) -> Option<BuildDraft> {
+    let prompt = &messages.last()?.content;
+    BuildDraft::start(prompt, catalog, language::russian(messages))
+}
+
+fn rebuild(text: &str) -> bool {
+    let text = text.trim().to_lowercase().replace('ё', "е");
+    (text.split_whitespace().any(|word| {
+        matches!(
+            word,
+            "пересобери" | "пересоберите" | "пересоберем" | "пересобрать" | "rebuild"
+        )
+    }) || super::ratings::BuildUpdate::from_prompt(&text).is_some())
+        && !["не пересоб", "don't rebuild", "do not rebuild"]
+            .iter()
+            .any(|s| text.contains(s))
+}
+
+fn explicit_rebuild(text: &str) -> bool {
+    text.to_lowercase()
+        .replace('ё', "е")
+        .split_whitespace()
+        .any(|word| {
+            matches!(
+                word,
+                "пересобери" | "пересоберите" | "пересоберем" | "пересобрать" | "rebuild"
+            )
+        })
+}
+
+pub(super) fn route(
+    context: &BuildContext,
+    catalog: &Catalog,
+    current: &Character,
+    messages: &[ChatMessage],
+    cancel: &AtomicBool,
+) -> Option<Result<TurnResult, String>> {
+    let text = &messages.last()?.content;
+    let russian = language::russian(messages);
+    if rebuild(text) && (context.pending.is_none() || explicit_rebuild(text)) {
+        if let Some(previous) = &context.completed {
+            return Some((|| {
+                cancelled(cancel)?;
+                let mut draft = match previous.answer(text, catalog) {
+                    Ok(draft) => draft,
+                    Err(_) if super::ratings::split_error(text) => {
+                        return split_question(previous.clone(), text, catalog, current, cancel)
+                    }
+                    Err(error) => return Ok(TurnResult::answer(error)),
+                };
+                draft.russian = reply_language(previous, text);
+                if super::ratings::BuildUpdate::from_prompt(text).is_some() {
+                    // This existing parser independently accepts only a rating/
+                    // guild/GCD revision and known connecting words.
+                    draft.unresolved = previous.unresolved.clone();
+                    draft.request.discipline = previous.request.discipline.clone();
+                    draft.discipline_options = previous.discipline_options.clone();
+                }
+                advance(draft, catalog, current, cancel, 0)
+            })());
+        }
+    }
+    // A fresh explicit order starts new choices instead of replaying an old one.
+    if let Some(draft) = initial(catalog, messages) {
+        if let Some(question) = draft.next_question(catalog) {
+            // Unknown restrictions are still handled by the model's normal tools.
+            if question.field == BuildField::Constraints {
+                return None;
+            }
+            return Some(advance(draft, catalog, current, cancel, 0));
+        }
+        return None;
+    }
+    let pending = context.pending.as_ref()?;
+    if game_tools::declines_request(&game_tools::normalize_request(text)) {
+        return Some(Ok(TurnResult::answer(
+            if pending.draft.russian {
+                "Хорошо, оставляю текущую экипировку."
+            } else {
+                "Okay, keeping your current gear."
+            }
+            .into(),
+        )));
+    }
+    if text == next_page(pending.draft.russian) && pending.options.iter().any(|o| o == text) {
+        return Some(advance(
+            pending.draft.clone(),
+            catalog,
+            current,
+            cancel,
+            pending.page + 1,
+        ));
+    }
+    if let Some(original) = &pending.incomplete_split {
+        if let Some(completed) = super::ratings::complete_split(original, text) {
+            if let Some(augments) = super::ratings::parse(&completed)
+                .ok()
+                .and_then(|r| r.augment_policy())
+            {
+                let mut draft = pending.draft.clone();
+                draft.augments = Some(augments);
+                draft.request.augments = augments;
+                draft.russian = reply_language(&pending.draft, text);
+                return Some(advance(draft, catalog, current, cancel, 0));
+            }
+        }
+    }
+    let changed = pending.draft.answer(text, catalog);
+    let mut draft = match changed {
+        Ok(draft) => draft,
+        Err(error) => {
+            return Some((|| {
+                let mut reply = question(
+                    pending.draft.clone(),
+                    catalog,
+                    current,
+                    cancel,
+                    pending.page,
+                )?;
+                prefix(&mut reply, &error);
+                Ok(reply)
+            })())
+        }
+    };
+    draft.russian = reply_language(&pending.draft, text);
+    // Free text which specifies no parameter is a different request, not consent.
+    let known = pending.options.iter().any(|o| o == text)
+        || draft.request != pending.draft.request
+        || draft.augments != pending.draft.augments
+        || draft.mode != pending.draft.mode
+        || draft.unresolved.len() < pending.draft.unresolved.len();
+    if !known {
+        return None;
+    }
+    Some((|| {
+        cancelled(cancel)?;
+        if draft.next_question(catalog).is_none() && pending.before != *current {
+            let mut refreshed = draft;
+            if refreshed.role() == Some(alfe::Role::Damage) {
+                refreshed.request.dps_priority = None;
+            } else {
+                // A fresh explicit parameter choice is needed after a shared-character change.
+                refreshed.request.stim = None;
+            }
+            let mut reply = advance(refreshed, catalog, current, cancel, 0)?;
+            prefix(
+                &mut reply,
+                if russian {
+                    "Персонаж изменился. Расчёт обновлён; выбери вариант ещё раз."
+                } else {
+                    "The character changed. The calculation was refreshed; choose again."
+                },
+            );
+            return Ok(reply);
+        }
+        advance(draft, catalog, current, cancel, 0)
+    })())
+}
+
+fn reply_language(previous: &BuildDraft, text: &str) -> bool {
+    let context = if previous.russian {
+        "Собери билд"
+    } else {
+        "Build my character"
+    };
+    language::russian(&[
+        ChatMessage {
+            role: "user".into(),
+            content: context.into(),
+        },
+        ChatMessage {
+            role: "user".into(),
+            content: text.into(),
+        },
+    ])
+}
+
+fn prefix(reply: &mut TurnResult, prefix: &str) {
+    reply.text = format!("{prefix}\n\n{}", reply.text);
+    for report in &mut reply.reports {
+        if report.tool == "clarify" || report.tool == STATE {
+            report.result["question"] = json!(reply.text);
+        }
+    }
+}
+
+fn next_page(russian: bool) -> &'static str {
+    if russian {
+        "Другие рейтинги"
+    } else {
+        "More ratings"
+    }
+}
+
+fn question(
+    draft: BuildDraft,
+    catalog: &Catalog,
+    current: &Character,
+    cancel: &AtomicBool,
+    page: usize,
+) -> Result<TurnResult, String> {
+    cancelled(cancel)?;
+    let mut question = draft
+        .next_question(catalog)
+        .ok_or("Build question is already complete")?;
+    if question.field == BuildField::Discipline {
+        let profiles: Vec<_> = question
+            .options
+            .iter()
+            .filter_map(|name| alfe::resolve_discipline(name).ok())
+            .collect();
+        if !profiles.is_empty() {
+            question.text =
+                game_tools::discipline_question(&profiles, &draft.source_text, draft.russian);
+        }
+        question.options = question
+            .options
+            .iter()
+            .map(|name| {
+                alfe::resolve_discipline(name)
+                    .ok()
+                    .and_then(|profile| {
+                        profile
+                            .mentioned_side(&draft.source_text)
+                            .map(|(class, spec)| format!("{class} ({spec})"))
+                    })
+                    .unwrap_or_else(|| name.clone())
+            })
+            .collect();
+    }
+    if question.field == BuildField::Priority {
+        let mut lines = Vec::new();
+        for (priority, label) in [DpsPriority::Accuracy, DpsPriority::Balanced]
+            .into_iter()
+            .zip(&question.options)
+        {
+            let mut variant = draft.clone();
+            variant.request.dps_priority = Some(priority);
+            let request = variant.to_request()?;
+            let line = match alfe::assemble(catalog, &request) {
+                Ok(character) => {
+                    let stats = character.stats(catalog);
+                    let floor = gcd_floor(&request, &character);
+                    let profile = alfe::resolve_discipline(&request.discipline)?;
+                    let accuracy_floor =
+                        match request.accuracy_target_with_buffs(&profile, &character.buffs) {
+                            alfe::AccuracyGoal::Rating(value) => value,
+                            alfe::AccuracyGoal::Percent(value) => {
+                                Stats::accuracy_rating_floor(value, &character.buffs)
+                            }
+                        };
+                    let fit = alfe::dps_fit(&request, &character, catalog)?;
+                    let numbers = if draft.russian {
+                        format!("{label}: точность {:.2}% ({}), алакрити {}, запас {:+}, крит {}. Пороги в рейтинге: точность {accuracy_floor}, алакрити {floor}.", stats.accuracy_white_percent, stats.buffed_accuracy, stats.alacrity, stats.alacrity - floor, stats.buffed_critical)
+                    } else {
+                        format!("{label}: accuracy {:.2}% ({}), alacrity {}, reserve {:+}, critical {}. Rating minimums: accuracy {accuracy_floor}, alacrity {floor}.", stats.accuracy_white_percent, stats.buffed_accuracy, stats.alacrity, stats.alacrity - floor, stats.buffed_critical)
+                    };
+                    match fit_message(fit, draft.russian) {
+                        Some(error) => format!("{numbers}\n{error}"),
+                        None => numbers,
+                    }
+                }
+                Err(error) => format!(
+                    "{label}: {}",
+                    super::diagnostics::for_player(&error, draft.russian, catalog)
+                ),
+            };
+            lines.push(line);
+            cancelled(cancel)?;
+        }
+        question.text = format!("{}\n\n{}", question.text, lines.join("\n"));
+    }
+    if question.options.len() > 6 {
+        let pages = question.options.len().div_ceil(5);
+        question.options = question
+            .options
+            .into_iter()
+            .skip((page % pages) * 5)
+            .take(5)
+            .collect();
+        question.options.push(next_page(draft.russian).into());
+    }
+    let mut reply = clarification::builtin(question.text.clone(), question.options.clone());
+    reply.reports.push(ToolReport {
+        tool: STATE.into(),
+        arguments: json!({}),
+        result: json!(Pending {
+            draft,
+            question: question.text,
+            options: question.options,
+            before: current.clone(),
+            page,
+            incomplete_split: None,
+        }),
+    });
+    Ok(reply)
+}
+
+fn split_question(
+    mut draft: BuildDraft,
+    text: &str,
+    catalog: &Catalog,
+    current: &Character,
+    cancel: &AtomicBool,
+) -> Result<TurnResult, String> {
+    draft.augments = None;
+    draft.russian = reply_language(&draft, text);
+    let mut reply = question(draft, catalog, current, cancel, 0)?;
+    prefix(
+        &mut reply,
+        game_tools::split_question(language::russian(&[ChatMessage {
+            role: "user".into(),
+            content: text.into(),
+        }])),
+    );
+    for report in &mut reply.reports {
+        if report.tool == STATE {
+            report.result["incomplete_split"] = json!(text);
+        }
+    }
+    Ok(reply)
+}
+
+fn gcd_floor(request: &BuildRequest, character: &Character) -> i64 {
+    Stats::alacrity_rating_floor(
+        if request.gcd == Some(GcdTarget::Fast) {
+            1.3
+        } else {
+            1.4
+        },
+        &character.buffs,
+    )
+}
+
+pub(super) fn fit_message(fit: DpsFit, russian: bool) -> Option<String> {
+    match (fit, russian) {
+        (DpsFit::Ready, _) => None,
+        (DpsFit::BelowFloor { accuracy_missing, alacrity_missing }, true) => Some(format!("Билд не применён. Недобор точности: {accuracy_missing}; недобор алакрити: {alacrity_missing}. Измени условия сборки.")),
+        (DpsFit::BelowFloor { accuracy_missing, alacrity_missing }, false) => Some(format!("Build not applied. Accuracy shortfall: {accuracy_missing}; alacrity shortfall: {alacrity_missing}. Change the build conditions.")),
+        (DpsFit::AboveReserve { actual }, true) => Some(format!("Билд не применён. Минимальный достижимый запас +{actual} превышает +220. Измени условия сборки.")),
+        (DpsFit::AboveReserve { actual }, false) => Some(format!("Build not applied. The minimum achievable reserve +{actual} exceeds +220. Change the build conditions.")),
+    }
+}
+
+pub(super) fn fit_diagnostic(
+    request: &BuildRequest,
+    character: &Character,
+    catalog: &Catalog,
+    russian: bool,
+) -> Result<Option<String>, String> {
+    let fit = alfe::dps_fit(request, character, catalog)?;
+    if request.is_full_build() && fit == DpsFit::Ready {
+        let b = &character.buffs;
+        let stim_matches = request.stim.is_none_or(|stim| {
+            [b.stim_accuracy, b.stim_mastery, b.stim_endurance]
+                == [
+                    stim == alfe::Stim::Proficient,
+                    stim == alfe::Stim::Versatile,
+                    stim == alfe::Stim::Fortitude,
+                ]
+        });
+        let guild_matches = request.guild.is_none_or(|guild| {
+            [b.guild_critical, b.guild_alacrity]
+                == [
+                    guild == alfe::GuildBonus::Fortune,
+                    guild == alfe::GuildBonus::Alacrity,
+                ]
+        });
+        if !stim_matches || !guild_matches {
+            return Ok(Some(if russian {
+                "Билд не применён: итоговый стим или гильдбаф отличается от выбранных условий. Уточни условия сборки."
+            } else {
+                "Build not applied: the final stim or guild bonus differs from your selected conditions. Clarify the build conditions."
+            }.into()));
+        }
+    }
+    let Some(mut message) = fit_message(fit, russian) else {
+        return Ok(None);
+    };
+    if matches!(fit, DpsFit::BelowFloor { .. }) {
+        let profile = alfe::resolve_discipline(&request.discipline)?;
+        let accuracy = match request.accuracy_target_with_buffs(&profile, &character.buffs) {
+            alfe::AccuracyGoal::Rating(value) => value,
+            alfe::AccuracyGoal::Percent(value) => {
+                Stats::accuracy_rating_floor(value, &character.buffs)
+            }
+        };
+        let alacrity = gcd_floor(request, character).max(request.alacrity_goal.unwrap_or_default());
+        message.push_str(&if russian {
+            format!(" Пороги в рейтинге: точность {accuracy}, алакрити {alacrity}.")
+        } else {
+            format!(" Rating minimums: accuracy {accuracy}, alacrity {alacrity}.")
+        });
+    }
+    Ok(Some(message))
+}
+
+fn advance(
+    draft: BuildDraft,
+    catalog: &Catalog,
+    current: &Character,
+    cancel: &AtomicBool,
+    page: usize,
+) -> Result<TurnResult, String> {
+    if draft.next_question(catalog).is_some() {
+        return question(draft, catalog, current, cancel, page);
+    }
+    cancelled(cancel)?;
+    let request = draft.to_request()?;
+    let prepared = match alfe::prepare(
+        catalog,
+        current,
+        &[GameAction::Assemble {
+            request: request.clone(),
+        }],
+    ) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            return Ok(TurnResult::answer(super::diagnostics::for_player(
+                &error,
+                draft.russian,
+                catalog,
+            )))
+        }
+    };
+    if let Some(message) = fit_diagnostic(&request, &prepared.character, catalog, draft.russian)? {
+        // Retain choices in the same question so a correction can be recalculated.
+        let mut retry = draft.clone();
+        retry.request.dps_priority = None;
+        let mut reply = question(retry, catalog, current, cancel, 0)?;
+        prefix(&mut reply, &message);
+        return Ok(reply);
+    }
+    cancelled(cancel)?;
+    let simulation = draft.mode == BuildMode::Preview;
+    let text = super::build_summary(
+        catalog,
+        &prepared.character,
+        &request,
+        simulation,
+        draft.russian,
+        &draft.source_text,
+    );
+    let mut reply = TurnResult::answer(text);
+    reply.reports.push(ToolReport {
+        tool: if simulation { "simulate_requested_build" } else { "prepare_requested_build" }.into(),
+        arguments: json!({"request":request}),
+        result: json!({"source":"local_build_choices","simulation":simulation,"facts":prepared.facts,"cost":prepared.cost,"character":game_tools::snapshot(catalog,&prepared.character)}),
+    });
+    reply.reports.push(completed(draft));
+    if !simulation {
+        reply.character = Some(prepared.character);
+    }
+    Ok(reply)
+}
+
+pub(super) fn completed(draft: BuildDraft) -> ToolReport {
+    ToolReport {
+        tool: COMPLETE.into(),
+        arguments: json!({}),
+        result: json!(draft),
+    }
+}
+
+/// A model can resolve a named shell or numeric target, but cannot invent the
+/// player's augment, guild, stim, reserve, or priority choices.
+pub(super) fn validate_model(
+    request: &BuildRequest,
+    catalog: &Catalog,
+    messages: &[ChatMessage],
+) -> Result<(), String> {
+    if !request.is_full_build() {
+        return Ok(());
+    }
+    let Some(draft) = model_draft(catalog, messages) else {
+        return Err("Clarify the explicit full-build request and choices before assembling".into());
+    };
+    let expected = draft.to_request()?;
+    if expected.gcd != request.gcd && request.gcd.is_some() {
+        return Err("The GCD target differs from the player's request".into());
+    }
+    if expected.augments != request.augments
+        || expected.guild != request.guild
+        || expected.stim != request.stim
+        || expected.dps_priority != request.dps_priority
+        || expected.alacrity_reserve != request.alacrity_reserve
+    {
+        return Err("Build choices differ from the player's explicit choices".into());
+    }
+    Ok(())
+}
+
+pub(super) fn exact_request(
+    request: &BuildRequest,
+    catalog: &Catalog,
+    messages: &[ChatMessage],
+) -> bool {
+    let Some(expected) = model_draft(catalog, messages).and_then(|d| d.to_request().ok()) else {
+        return false;
+    };
+    let mut actual = request.clone();
+    if let Ok(profile) = alfe::resolve_discipline(&actual.discipline) {
+        actual.discipline = profile.name;
+    }
+    actual == expected
+}
+
+fn model_draft(catalog: &Catalog, messages: &[ChatMessage]) -> Option<BuildDraft> {
+    let mut text = game_tools::request_text(messages);
+    // A separate, explicitly named buff action is not an unknown build lock.
+    // Its permission still goes through Scope and ordinary action validation.
+    for bonus in super::bonuses::CATALOG.iter() {
+        for verb in [
+            ", включи ",
+            " и включи ",
+            ", enable ",
+            " and enable ",
+            ", activate ",
+            " and activate ",
+        ] {
+            let suffix = format!("{verb}{}", bonus.name.to_lowercase());
+            if let Some(prefix) = text.strip_suffix(&suffix) {
+                text = prefix.to_owned();
+            }
+        }
+    }
+    BuildDraft::start(&text, catalog, language::russian(messages))
+}

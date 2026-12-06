@@ -8,6 +8,43 @@ use swtor_core::{
     Character,
 };
 
+#[test]
+fn build_choices_receipt_commits_the_real_local_character_once_and_keeps_state_private() {
+    let mut f = Fixture::new();
+    let config = runtime::ProviderConfig { base_url: "http://127.0.0.1:1/v1".into(), model: Some("unused".into()), timeout_ms: 100, ..Default::default() };
+    let first = f.screen.store().unwrap().begin_turn(None, "Собери Watchman, 318 ауги, Fortune, красный стим, запас +150–200").unwrap();
+    let initial = f.screen.character.clone();
+    let mut turn = first.clone();
+    for selected in [None, Some("Баланс")] {
+        if let Some(selected) = selected {
+            turn = f.screen.store().unwrap().begin_choice(&first.chat_id, &first.id, selected).unwrap().unwrap();
+        }
+        let history = f.screen.store().unwrap().turns(&turn.chat_id).unwrap();
+        let context = runtime::BuildContext::restore(&history, &turn.id);
+        let messages = conversation(&history, &turn.id).unwrap();
+        assert!(messages.iter().all(|m| !m.content.contains("build_choices_state") && !m.content.contains("\"before\"")));
+        let reply = runtime::run_with_context(&config, &f.screen.catalog, &f.screen.character, &messages, &context, &AtomicBool::new(false), |_| {}).unwrap();
+        if selected.is_some() { assert!(reply.character.is_some(), "{}\n{:?}", reply.text, reply.reports); }
+        let job = Job { turn: turn.clone(), russian: true, revision: f.screen.revision, cancel: Arc::new(AtomicBool::new(false)), events: mpsc::channel().1, progress: String::new() };
+        let duplicate = reply.clone();
+        commit_reply(&mut f.screen, &f.window, &job, reply, false).unwrap();
+        let stored = f.stored(&job);
+        if selected.is_none() {
+            assert_eq!(f.screen.character, initial);
+            assert!(!stored.answer.contains("Билд применён"));
+        } else {
+            assert!(stored.answer.contains("Билд применён в калькуляторе."));
+            assert!(stored.answer.contains("6238"));
+            let actual = f.screen.character.clone();
+            let _ = commit_reply(&mut f.screen, &f.window, &job, duplicate, false);
+            assert_eq!(f.screen.character, actual);
+            assert_eq!(actual.stats(&f.screen.catalog).buffed_accuracy, 2916);
+            assert_eq!(actual.stats(&f.screen.catalog).alacrity, 2376);
+        }
+    }
+    assert!(f.screen.store().unwrap().list().unwrap().is_empty());
+}
+
 struct TestPlatform;
 impl Platform for TestPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
@@ -93,7 +130,7 @@ impl Fixture {
             .unwrap()
             .turns(&job.turn.chat_id)
             .unwrap()
-            .remove(0)
+            .into_iter().find(|turn| turn.id == job.turn.id).unwrap()
     }
 }
 impl Drop for Fixture {

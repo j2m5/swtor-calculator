@@ -1,13 +1,13 @@
 //! Pure, serializable choices for a full build. Runtime owns persistence and execution.
+#[path = "build_choices/gear_constraints.rs"]
+mod gear_constraints;
 use super::{
     game_tools::{self, constraints},
     ratings, ChatMessage,
 };
 use serde::{Deserialize, Serialize};
 use swtor_core::{
-    alfe::{
-        self, AlacrityReserve, Augments, BuildRequest, DpsPriority, Role, Stim,
-    },
+    alfe::{self, AlacrityReserve, Augments, BuildRequest, DpsPriority, Role, Stim},
     Catalog,
 };
 
@@ -54,7 +54,14 @@ pub(super) struct BuildDraft {
 impl BuildDraft {
     pub fn start(prompt: &str, catalog: &Catalog, russian: bool) -> Option<Self> {
         let normalized = game_tools::normalize_request(prompt);
-        let scope_text = game_tools::without_preview_modifiers(&normalized);
+        let input = [ChatMessage {
+            role: "user".into(),
+            content: normalized.clone(),
+        }];
+        let advice = super::normalized_build_advice(&input)
+            .filter(|command| super::recommends_full_build(command));
+        let command = advice.as_deref().unwrap_or(&normalized);
+        let scope_text = game_tools::without_preview_modifiers(command);
         let scope = game_tools::Scope::from_conversation(&[ChatMessage {
             role: "user".into(),
             content: scope_text.clone(),
@@ -71,17 +78,31 @@ impl BuildDraft {
         .iter()
         .any(|prefix| normalized.starts_with(prefix))
             && !alfe::search_disciplines(&scope_text).is_empty()
-            && !scope_text.split(|c: char| !c.is_alphanumeric()).any(|word| {
-                matches!(word, "stats" | "statistics" | "formula" | "formulas" | "threshold" | "thresholds" | "helmet")
-                    || word.starts_with("характеристик") || word.starts_with("формул") || word.starts_with("порог") || word.starts_with("предмет") || word.starts_with("шлем")
-            });
+            && !scope_text
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| {
+                    matches!(
+                        word,
+                        "stats"
+                            | "statistics"
+                            | "formula"
+                            | "formulas"
+                            | "threshold"
+                            | "thresholds"
+                            | "helmet"
+                    ) || word.starts_with("характеристик")
+                        || word.starts_with("формул")
+                        || word.starts_with("порог")
+                        || word.starts_with("предмет")
+                        || word.starts_with("шлем")
+                });
         if (!scope.allowed.contains("assemble") && !direct_preview) || scope.weapon_only {
             return None;
         }
         let mut draft = Self {
             request: BuildRequest::for_discipline(""),
             augments: None,
-            mode: if game_tools::preview_only(&normalized) {
+            mode: if advice.is_some() || game_tools::preview_only(&normalized) {
                 BuildMode::Preview
             } else {
                 BuildMode::Apply
@@ -92,7 +113,7 @@ impl BuildDraft {
             discipline_options: vec![],
             augment_options: vec![],
         };
-        if let Err(error) = draft.merge(prompt, catalog, true) {
+        if let Err(error) = draft.merge(command, catalog, true) {
             draft.unresolved.push(error);
         }
         Some(draft)
@@ -207,7 +228,7 @@ impl BuildDraft {
         {
             text = format!("augments {text}");
         }
-        let choices = match Explicit::parse(&text) {
+        let choices = match Explicit::parse(&text, self.request.discipline.is_empty()) {
             Ok(value) => value,
             Err(_) if tolerate_incomplete => Explicit {
                 residual: text.clone(),
@@ -215,12 +236,14 @@ impl BuildDraft {
             },
             Err(error) => return Err(error),
         };
-        let modifiers = match constraints::parse_partial(&choices.residual) {
+        let (gear, remaining) =
+            gear_constraints::GearConstraints::parse(&choices.residual, catalog)?;
+        let modifiers = match constraints::parse_partial(&remaining) {
             Ok(value) => value,
             Err(_) if tolerate_incomplete => constraints::Constraints {
                 gcd: None,
                 guild: None,
-                residual: choices.residual.clone(),
+                residual: remaining,
             },
             Err(error) => return Err(error),
         };
@@ -297,6 +320,10 @@ impl BuildDraft {
         if let Some(rating) = parsed.gear {
             self.request.rating = Some(rating);
         }
+        self.request.accuracy_goal = gear.accuracy.or(self.request.accuracy_goal);
+        self.request.alacrity_goal = gear.alacrity.or(self.request.alacrity_goal);
+        self.request.shield_goal = gear.shield.or(self.request.shield_goal);
+        self.request.modular.extend(gear.shells);
         if let Some(policy) = selected {
             self.augments = Some(policy);
             self.augment_options.clear();
@@ -345,6 +372,9 @@ impl BuildDraft {
 
     fn next_field(&self) -> Option<BuildField> {
         if self.request.discipline.is_empty() {
+            if self.discipline_options.is_empty() && !self.unresolved.is_empty() {
+                return Some(BuildField::Constraints);
+            }
             return Some(BuildField::Discipline);
         }
         if self.augments.is_none() {
@@ -356,16 +386,15 @@ impl BuildDraft {
         if self.request.stim.is_none() {
             return Some(BuildField::Stim);
         }
-        if self.role() == Some(Role::Damage) {
-            if self.request.alacrity_reserve.is_none() {
-                return Some(BuildField::Reserve);
-            }
-            if self.request.dps_priority.is_none() {
-                return Some(BuildField::Priority);
-            }
+        let damage = self.role() == Some(Role::Damage);
+        if damage && self.request.alacrity_reserve.is_none() {
+            return Some(BuildField::Reserve);
         }
         if !self.unresolved.is_empty() {
             return Some(BuildField::Constraints);
+        }
+        if damage && self.request.dps_priority.is_none() {
+            return Some(BuildField::Priority);
         }
         None
     }
@@ -499,7 +528,7 @@ struct Explicit {
 }
 
 impl Explicit {
-    fn parse(text: &str) -> Result<Self, String> {
+    fn parse(text: &str, needs_discipline: bool) -> Result<Self, String> {
         let mut result = Self::default();
         let tokens = constraints::tokenize(text);
         let mut removed = vec![false; tokens.len()];
@@ -552,6 +581,11 @@ impl Explicit {
                 {
                     continue;
                 }
+                if matches!(phrase, "balance" | "баланс")
+                    && balance_is_discipline(&tokens[..start], needs_discipline)
+                {
+                    continue;
+                }
                 if start > 0 && matches!(tokens[start - 1], "not" | "не") {
                     return Err("Clarify the negated build choice".into());
                 }
@@ -595,6 +629,43 @@ impl Explicit {
             .join(" ");
         Ok(result)
     }
+}
+
+// Balance is also the Republic mirror of Madness. In the build subject it
+// names the discipline; as an answer to the priority question it selects a mode.
+fn balance_is_discipline(prefix: &[&str], needs_discipline: bool) -> bool {
+    if prefix.is_empty() {
+        return needs_discipline;
+    }
+    if prefix
+        .iter()
+        .any(|w| matches!(*w, "," | ";" | "priority" | "приоритет" | "режим"))
+    {
+        return false;
+    }
+    let candidates = alfe::search_disciplines(&prefix.join(" "));
+    if !candidates.is_empty() {
+        return candidates.iter().any(|p| p.name == "Madness/Balance");
+    }
+    prefix.iter().all(|w| {
+        matches!(
+            *w,
+            "build"
+                | "assemble"
+                | "a"
+                | "for"
+                | "the"
+                | "please"
+                | "собери"
+                | "создай"
+                | "билд"
+                | "на"
+                | "для"
+                | "в"
+                | "спеке"
+                | "дисциплине"
+        )
+    })
 }
 
 fn set<T: PartialEq>(current: &mut Option<T>, value: T) -> Result<(), String> {

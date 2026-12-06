@@ -168,29 +168,46 @@ fn mixed_build_and_combat_question_keeps_the_requested_action_or_preview() {
     for (order, tool, apply) in [
         (
             "Build Vengeance with Zeal and GCD 1.4",
-            "prepare_actions",
+            "prepare_requested_build",
             true,
         ),
         (
             "Recommend a Vengeance build with Zeal and GCD 1.4",
-            "simulate",
+            "simulate_requested_build",
             false,
         ),
     ] {
         let mut model = Script {
-            replies: vec![
-                call(
-                    "gear",
-                    tool,
-                    json!({"actions":[{"type":"assemble","request":{
-                        "discipline":"Vengeance","guild":"alacrity","gcd":"1.4"
-                    }}]}),
-                ),
-                json!({"role":"assistant","content":"Done."}),
-            ],
-            seen: vec![],
+            replies: Vec::new(),
+            seen: Vec::new(),
         };
-        let prompt = format!("{order} and how much DPS will it do?");
+        let question = run_with_backend(
+            &mut model,
+            &catalog,
+            &Character::default(),
+            &chat(&format!("{order} and how much DPS will it do?")),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert!(question.character.is_none());
+        assert!(question
+            .reports
+            .iter()
+            .any(|r| r.tool == "clarify" && r.result["question"] == question.text));
+        assert!(
+            question.text.contains("DPS") && question.text.contains("combat"),
+            "{}",
+            question.text
+        );
+        assert!(model.seen.is_empty());
+        model.replies.push(call("gear", tool, json!({
+            "discipline":"Vengeance/Vigilance","guild":"alacrity","gcd":"1.4",
+            "augments":{"rating":318},"stim":"versatile","dps_priority":"balanced","alacrity_reserve":"none"
+        })));
+        let prompt = format!(
+            "{order}, 318 augments, red stim, no reserve, balance and how much DPS will it do?"
+        );
         let answer = run_with_backend(
             &mut model,
             &catalog,

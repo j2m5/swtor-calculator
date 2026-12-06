@@ -1,0 +1,650 @@
+use super::super::{build_dialogue::BuildContext, run_with_backend_context};
+use super::*;
+use swtor_core::saves::{BuildStore, ChatTurnHandle};
+
+pub(super) struct Dialogue {
+    pub(super) db: BuildStore,
+    pub(super) path: std::path::PathBuf,
+    pub(super) chat_id: Option<String>,
+    pub(super) current: Character,
+    pub(super) model: Script,
+}
+impl Dialogue {
+    pub(super) fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "swtor-build-dialogue-{}-{}.sqlite3",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        Self {
+            db: BuildStore::open(&path).unwrap(),
+            path,
+            chat_id: None,
+            current: Character::default(),
+            model: Script {
+                replies: vec![],
+                seen: vec![],
+            },
+        }
+    }
+    pub(super) fn begin(&mut self, prompt: &str) -> ChatTurnHandle {
+        let turn = self.db.begin_turn(self.chat_id.as_deref(), prompt).unwrap();
+        self.chat_id = Some(turn.chat_id.clone());
+        turn
+    }
+    fn execute(&mut self, turn: ChatTurnHandle, catalog: &Catalog) -> super::super::TurnResult {
+        let turns = self.db.turns(&turn.chat_id).unwrap();
+        let context = BuildContext::restore(&turns, &turn.id);
+        // Production restores before trimming history. A single current message
+        // here proves that choices never depend on replaying model conversation.
+        let messages = chat(&turns.last().unwrap().prompt);
+        let result = run_with_backend_context(
+            &mut self.model,
+            catalog,
+            &self.current,
+            &messages,
+            &context,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        self.db
+            .finish_turn(
+                &turn,
+                &result.text,
+                &serde_json::to_string(&result.reports).unwrap(),
+                None,
+            )
+            .unwrap();
+        if let Some(character) = &result.character {
+            self.current = character.clone();
+        }
+        result
+    }
+    pub(super) fn text(&mut self, prompt: &str, catalog: &Catalog) -> super::super::TurnResult {
+        let turn = self.begin(prompt);
+        self.execute(turn, catalog)
+    }
+    pub(super) fn choose(&mut self, contains: &str, catalog: &Catalog) -> super::super::TurnResult {
+        let turns = self.db.turns(self.chat_id.as_deref().unwrap()).unwrap();
+        let question = turns.last().unwrap();
+        let option = question
+            .reply_options()
+            .into_iter()
+            .find(|v| v.contains(contains))
+            .expect(contains);
+        let turn = self
+            .db
+            .begin_choice(self.chat_id.as_deref().unwrap(), &question.id, &option)
+            .unwrap()
+            .unwrap();
+        assert!(self
+            .db
+            .begin_choice(self.chat_id.as_deref().unwrap(), &question.id, &option)
+            .unwrap()
+            .is_none());
+        self.execute(turn, catalog)
+    }
+}
+impl Drop for Dialogue {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[test]
+fn build_choices_runtime_watchman_restart_comparison_and_final_click_are_local() {
+    let catalog = Catalog::load();
+    let mut d = Dialogue::new();
+    let original = d.current.clone();
+    d.text("Собери Watchman", &catalog);
+    d.choose("318", &catalog);
+    d.choose("Fortune", &catalog);
+    // Reopen the real SQLite database while waiting for the stim answer.
+    d.db = BuildStore::open(&d.path).unwrap();
+    d.choose("Красный", &catalog);
+    let compare = d.choose("+150", &catalog);
+    assert_eq!(d.current, original);
+    assert_eq!(compare.text.matches("2916").count(), 2, "{}", compare.text);
+    assert_eq!(compare.text.matches("+194").count(), 2, "{}", compare.text);
+    assert_eq!(compare.text.matches("6238").count(), 2, "{}", compare.text);
+    assert!(compare.text.contains("110."));
+    let final_reply = d.choose("Баланс", &catalog);
+    assert_eq!(d.current.equipment.iter().flatten().count(), 14);
+    assert_eq!(
+        super::super::installed_augment_counts(&catalog, &d.current).get(&318),
+        Some(&14)
+    );
+    let stats = d.current.stats(&catalog);
+    assert_eq!(
+        (stats.buffed_accuracy, stats.alacrity, stats.critical),
+        (2916, 2376, 6238)
+    );
+    assert!(d.current.buffs.stim_mastery);
+    assert!(final_reply.character.is_some());
+    assert!(!final_reply.text.contains("применён")); // Only commit_reply adds a persisted receipt.
+    assert!(d.model.seen.is_empty());
+    assert!(d.db.list().unwrap().is_empty());
+}
+
+#[test]
+fn build_choices_runtime_preview_rebuild_and_changed_character_are_safe() {
+    let catalog = Catalog::load();
+    let mut d = Dialogue::new();
+    d.text("Build Watchman, just preview", &catalog);
+    d.choose("318", &catalog);
+    d.choose("Fortune", &catalog);
+    d.choose("Red", &catalog);
+    d.choose("+150", &catalog);
+    let preview = d.choose("Balance", &catalog);
+    assert!(preview.character.is_none());
+    assert!(preview.text.contains("preview"));
+    assert_eq!(d.current, Character::default());
+    let completed = preview
+        .reports
+        .iter()
+        .find(|r| r.tool == "build_choices_completed")
+        .unwrap();
+    let draft: super::super::build_choices::BuildDraft =
+        serde_json::from_value(completed.result.clone()).unwrap();
+    assert!(draft.to_request().is_ok());
+    let revised = draft.answer("rebuild with 300 augments", &catalog).unwrap();
+    assert_eq!(
+        revised.request.discipline, draft.request.discipline,
+        "{:?}",
+        revised
+    );
+    let rebuilt = d.text("rebuild with 300 augments", &catalog);
+    assert!(rebuilt.character.is_none());
+    assert!(rebuilt.text.contains("preview"), "{}", rebuilt.text);
+    assert!(d.model.seen.is_empty());
+
+    let mut d = Dialogue::new();
+    d.text("Собери Watchman", &catalog);
+    d.choose("318", &catalog);
+    d.choose("Fortune", &catalog);
+    d.choose("Красный", &catalog);
+    d.choose("+150", &catalog);
+    d.current.buffs.stim_accuracy = true;
+    let updated = d.choose("Баланс", &catalog);
+    assert!(updated.character.is_none());
+    assert!(d.current.buffs.stim_accuracy);
+    assert!(updated.text.contains("изменился"));
+    assert!(d.choose("Баланс", &catalog).character.is_some());
+}
+
+#[test]
+fn build_choices_runtime_starts_with_catalog_augments_before_contacting_model() {
+    let catalog = Catalog::load();
+    let current = Character::default();
+    let mut model = Script {
+        replies: vec![],
+        seen: vec![],
+    };
+    let result = run_with_backend(
+        &mut model,
+        &catalog,
+        &current,
+        &chat("Собери Watchman"),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .expect("missing explicit choices produce a local question");
+    assert!(result.character.is_none());
+    assert!(result.save_name.is_none());
+    assert!(model.seen.is_empty());
+    let choices = result.reports.iter().find(|r| r.tool == "clarify").unwrap();
+    assert_eq!(choices.result["question"], result.text);
+    assert!(choices.result["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str().unwrap().contains("318")));
+    assert!(result
+        .reports
+        .iter()
+        .any(|r| r.tool == "build_choices_state"));
+}
+
+#[test]
+fn build_choices_runtime_complete_priority_order_uses_model_once_and_retains_choices() {
+    let catalog = Catalog::load();
+    for priority in ["accuracy to 110%", "balance"] {
+        let prompt =
+            format!("Build Watchman, 318 augments, Fortune, red stim, reserve 150–200, {priority}");
+        let mut d = Dialogue::new();
+        let draft =
+            super::super::build_choices::BuildDraft::start(&prompt, &catalog, false).unwrap();
+        let request = draft.to_request().unwrap();
+        d.model.replies.push(call(
+            "1",
+            "prepare_requested_build",
+            super::super::compact_build_inputs(&request),
+        ));
+        let result = d.text(&prompt, &catalog);
+        assert!(result.character.is_some(), "{}", result.text);
+        assert_eq!(d.model.seen.len(), 1);
+        assert!(result
+            .reports
+            .iter()
+            .any(|r| r.tool == "build_choices_completed"));
+        let rebuilt = d.text("rebuild with 300 augments", &catalog);
+        assert!(rebuilt.character.is_some(), "{}", rebuilt.text);
+        assert_eq!(
+            super::super::installed_augment_counts(&catalog, &d.current).get(&300),
+            Some(&14)
+        );
+        assert_eq!(d.model.seen.len(), 1);
+        let request = &rebuilt
+            .reports
+            .iter()
+            .find(|r| r.tool == "prepare_requested_build")
+            .unwrap()
+            .arguments["request"];
+        assert_eq!(
+            request["dps_priority"],
+            json!(if priority == "balance" {
+                "balanced"
+            } else {
+                "accuracy"
+            })
+        );
+        assert_eq!(
+            request["alacrity_reserve"],
+            json!(swtor_core::alfe::AlacrityReserve::Range150To200)
+        );
+    }
+}
+
+#[test]
+fn build_choices_runtime_yellow_comparison_displays_actual_buffed_critical() {
+    let catalog = Catalog::load();
+    let mut d = Dialogue::new();
+    let compare = d.text(
+        "Build Watchman, 318 augments, Fortune, yellow stim, reserve 150–200",
+        &catalog,
+    );
+    let draft: super::super::build_choices::BuildDraft = serde_json::from_value(
+        compare
+            .reports
+            .iter()
+            .find(|r| r.tool == "build_choices_state")
+            .unwrap()
+            .result["draft"]
+            .clone(),
+    )
+    .unwrap();
+    for label in ["Accuracy to 110%", "Balance"] {
+        let request = draft.answer(label, &catalog).unwrap().to_request().unwrap();
+        let built = swtor_core::alfe::assemble(&catalog, &request).unwrap();
+        let stats = built.stats(&catalog);
+        assert!(stats.buffed_critical > stats.critical);
+        let row = compare
+            .text
+            .lines()
+            .find(|line| line.starts_with(label))
+            .unwrap();
+        assert!(
+            row.contains(&format!("critical {}", stats.buffed_critical)),
+            "{row}"
+        );
+        assert!(
+            row.contains(&format!("alacrity {}", stats.alacrity)),
+            "{row}"
+        );
+    }
+    let result = d.choose("Balance", &catalog);
+    assert!(result
+        .text
+        .contains(&d.current.stats(&catalog).buffed_critical.to_string()));
+}
+
+#[test]
+fn build_choices_runtime_legacy_success_rebuild_keeps_discipline_and_asks_new_choices() {
+    let catalog = Catalog::load();
+    let mut d = Dialogue::new();
+    let old = d.begin("Build Watchman without augments");
+    let mut request = swtor_core::alfe::BuildRequest::for_discipline("Watchman");
+    request.augments = swtor_core::alfe::Augments::None;
+    let prepared = swtor_core::alfe::prepare(
+        &catalog,
+        &d.current,
+        &[swtor_core::alfe::GameAction::Assemble {
+            request: request.clone(),
+        }],
+    )
+    .unwrap();
+    let reports = json!([{"tool":"prepare_requested_build","arguments":{"request":request},"result":{"simulation":false,"facts":prepared.facts}}]);
+    d.db.finish_turn(&old, "Build assembled.", &reports.to_string(), None)
+        .unwrap();
+    d.db = BuildStore::open(&d.path).unwrap();
+    let result = d.text("rebuild with 318 augments", &catalog);
+    assert!(result.text.contains("guild"), "{}", result.text);
+    assert!(result.character.is_none());
+    assert!(d.model.seen.is_empty());
+    let other = d.db.begin_turn(None, "A different chat").unwrap();
+    let latest =
+        d.db.turns(d.chat_id.as_deref().unwrap())
+            .unwrap()
+            .pop()
+            .unwrap();
+    let option = latest.reply_options().pop().unwrap();
+    assert!(d
+        .db
+        .begin_choice(&other.chat_id, &latest.id, &option)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn build_choices_runtime_above_220_reports_diagnostic_without_equipping() {
+    use swtor_core::alfe::{
+        AlacrityReserve, Augments, BuildRequest, DpsPriority, GuildBonus, Stim,
+    };
+    let source = Catalog::load();
+    let mut request = BuildRequest::for_discipline("Watchman");
+    request.augments = Augments::None;
+    request.guild = Some(GuildBonus::None);
+    request.stim = Some(Stim::None);
+    request.dps_priority = Some(DpsPriority::Balanced);
+    request.alacrity_reserve = Some(AlacrityReserve::Range150To200);
+    let base = swtor_core::alfe::assemble(&source, &request).unwrap();
+    let mut items = Vec::new();
+    for (slot, owned) in base.equipment.iter().enumerate() {
+        let mut item = source.items[owned.unwrap().item].clone();
+        item.price = 0;
+        item.components.clear();
+        item.stats = swtor_core::RawStats::default();
+        if slot == 3 {
+            item.stats.accuracy = 2862;
+            item.stats.alacrity = 2403;
+        }
+        items.push(item);
+    }
+    let catalog = Catalog { items };
+    let mut d = Dialogue::new();
+    let question = d.text(
+        "Build Watchman, no augments, no guild bonus, no stim, reserve 150–200",
+        &catalog,
+    );
+    assert!(question.text.contains("+221"), "{}", question.text);
+    let result = d.choose("Balance", &catalog);
+    assert!(result.character.is_none());
+    assert!(result.text.contains("+221") && result.text.contains("+220"));
+    assert_eq!(d.current, Character::default());
+    assert!(d.model.seen.is_empty());
+}
+
+#[test]
+fn build_choices_production_full_preview_handles_balance_as_priority_not_discipline() {
+    let catalog = Catalog::load();
+    let prompt =
+        "Recommend a Vengeance build\nwith\u{a0}Zeal, 286 augments, red stim, no reserve, balance";
+    let request = super::super::build_choices::BuildDraft::start(prompt, &catalog, false)
+        .unwrap()
+        .to_request()
+        .unwrap();
+    let response = call(
+        "1",
+        "simulate_requested_build",
+        super::super::compact_build_inputs(&request),
+    );
+    let body = json!({"choices":[{"finish_reason":"tool_calls","message":response}]}).to_string();
+    let base = server(format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    ));
+    let config =
+        super::super::ProviderConfig::from_settings(Some(base), Some("fixture".into()), 3000)
+            .unwrap();
+    let reply = super::super::run(
+        &config,
+        &catalog,
+        &Character::default(),
+        &chat(prompt),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(reply.character.is_none());
+    let report = reply
+        .reports
+        .iter()
+        .find(|r| r.tool == "simulate_requested_build")
+        .expect(&reply.text);
+    assert_eq!(report.result["source"], "model_tool_call");
+    assert_eq!(report.arguments["request"]["dps_priority"], "balanced");
+    assert!(!reply.text.contains("Madness"));
+}
+
+#[test]
+fn build_choices_runtime_switches_language_only_for_language_bearing_answers() {
+    let catalog = Catalog::load();
+    let mut d = Dialogue::new();
+    d.text("Собери Watchman", &catalog);
+    let en = d.text("318 augments, Fortune, red stim", &catalog);
+    assert!(en.text.contains("reserve"), "{}", en.text);
+    d.choose("+150", &catalog);
+    let result = d.choose("Balance", &catalog);
+    assert!(result.text.contains("Build assembled"));
+    let ru = d.text("пересобери под 300 ауги", &catalog);
+    assert!(ru.text.contains("Билд собран"), "{}", ru.text);
+    let en = d.text("rebuild with 318 augments", &catalog);
+    assert!(en.text.contains("Build assembled"));
+}
+
+#[test]
+fn build_choices_model_tools_cannot_guess_missing_choices_or_ignore_unknown_locks() {
+    let catalog = Catalog::load();
+    let complete = "Build Watchman, 318 augments, Fortune, red stim, no reserve, balance";
+    let request = super::super::build_choices::BuildDraft::start(complete, &catalog, false)
+        .unwrap()
+        .to_request()
+        .unwrap();
+    for prompt in [
+        "Build Watchman".to_owned(),
+        format!("{complete}, keep my helmet unchanged"),
+        "maybe improve my character".into(),
+    ] {
+        let mut model = Script {
+            replies: vec![
+                call(
+                    "1",
+                    "prepare_actions",
+                    json!({"actions":[{"type":"assemble","request":request}]}),
+                ),
+                json!({"role":"assistant","content":"Done."}),
+            ],
+            seen: vec![],
+        };
+        let reply = model_tool_turn(
+            &mut model,
+            &catalog,
+            &Character::default(),
+            &chat(&prompt),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert!(
+            reply.character.is_none() && reply.save_name.is_none(),
+            "{prompt}"
+        );
+        assert!(
+            reply
+                .reports
+                .iter()
+                .any(|r| r.tool == "prepare_actions" && r.result["error"].is_string()),
+            "{:?}",
+            reply.reports
+        );
+    }
+}
+
+#[test]
+fn build_choices_runtime_unknown_lock_can_be_withdrawn_before_comparison() {
+    let catalog = Catalog::load();
+    let mut d = Dialogue::new();
+    d.text("Build Watchman, keep my helmet unchanged", &catalog);
+    d.choose("318", &catalog);
+    d.choose("Fortune", &catalog);
+    d.choose("Red", &catalog);
+    let clarify = d.choose("+150", &catalog);
+    assert!(clarify.character.is_none());
+    assert!(
+        clarify.text.contains("remaining requirements"),
+        "{}",
+        clarify.text
+    );
+    let comparison = d.text("drop that condition", &catalog);
+    assert!(comparison.text.contains("2916"), "{}", comparison.text);
+    assert!(d.choose("Balance", &catalog).character.is_some());
+    assert!(d.model.seen.is_empty());
+}
+
+#[test]
+fn build_choices_model_rechecks_caps_after_a_later_mutation_batch() {
+    let catalog = Catalog::load();
+    let prompt = "Build Watchman, 318 augments, Zeal, red stim, no reserve, balance";
+    let request = super::super::build_choices::BuildDraft::start(prompt, &catalog, false)
+        .unwrap()
+        .to_request()
+        .unwrap();
+    let mut model = Script {
+        replies: vec![
+            call(
+                "1",
+                "prepare_actions",
+                json!({"actions":[{"type":"assemble","request":request}]}),
+            ),
+            call(
+                "2",
+                "prepare_actions",
+                json!({"actions":[{"type":"set_buff","index":16,"enabled":false}]}),
+            ),
+            json!({"role":"assistant","content":"Done."}),
+        ],
+        seen: vec![],
+    };
+    let reply = model_tool_turn(
+        &mut model,
+        &catalog,
+        &Character::default(),
+        &chat(&format!("{prompt}, enable Mark of Power")),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(
+        reply.character.is_none(),
+        "later model actions must not publish a build below its final GCD floor"
+    );
+    assert!(reply.text.contains("alacrity shortfall"), "{}", reply.text);
+}
+
+#[test]
+fn build_choices_model_mutations_cannot_override_selected_stim_or_guild() {
+    let catalog = Catalog::load();
+    let prompt = "Build Watchman, 318 augments, Fortune, no stim, no reserve, balance";
+    let request = super::super::build_choices::BuildDraft::start(prompt, &catalog, false)
+        .unwrap()
+        .to_request()
+        .unwrap();
+    for (index, enabled) in [(10, true), (17, false)] {
+        for separate in [false, true] {
+            let assemble = json!({"type":"assemble","request":request});
+            let alter = json!({"type":"set_buff","index":index,"enabled":enabled});
+            let mut replies = if separate {
+                vec![
+                    call("1", "prepare_actions", json!({"actions":[assemble]})),
+                    call("2", "prepare_actions", json!({"actions":[alter]})),
+                ]
+            } else {
+                vec![call(
+                    "1",
+                    "prepare_actions",
+                    json!({"actions":[assemble,alter]}),
+                )]
+            };
+            replies.push(json!({"role":"assistant","content":"Done."}));
+            let mut model = Script {
+                replies,
+                seen: vec![],
+            };
+            let reply = model_tool_turn(
+                &mut model,
+                &catalog,
+                &Character::default(),
+                &chat(&format!("{prompt}, enable Mark of Power")),
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap();
+            assert!(
+                reply.character.is_none() && reply.save_name.is_none(),
+                "buff {index}, separate={separate}"
+            );
+        }
+    }
+}
+
+#[test]
+fn build_choices_rejected_model_build_does_not_replace_successful_rebuild_choices() {
+    let catalog = Catalog::load();
+    let mut d = Dialogue::new();
+    d.text(
+        "Build Watchman, 318 augments, Fortune, red stim, no reserve",
+        &catalog,
+    );
+    d.choose("Balance", &catalog);
+    let candidate = "Build Watchman, 318 augments, Zeal, no stim, no reserve, balance";
+    let request = super::super::build_choices::BuildDraft::start(candidate, &catalog, false)
+        .unwrap()
+        .to_request()
+        .unwrap();
+    let mut model = Script {
+        replies: vec![
+            call(
+                "1",
+                "prepare_actions",
+                json!({"actions":[{"type":"assemble","request":request}]}),
+            ),
+            call(
+                "2",
+                "prepare_actions",
+                json!({"actions":[{"type":"set_buff","index":16,"enabled":false}]}),
+            ),
+            json!({"role":"assistant","content":"Done."}),
+        ],
+        seen: vec![],
+    };
+    let prompt = format!("{candidate}, enable Mark of Power");
+    let rejected = model_tool_turn(
+        &mut model,
+        &catalog,
+        &d.current,
+        &chat(&prompt),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(rejected.character.is_none());
+    let turn = d.begin(&prompt);
+    d.db.finish_turn(
+        &turn,
+        &rejected.text,
+        &serde_json::to_string(&rejected.reports).unwrap(),
+        None,
+    )
+    .unwrap();
+    let rebuilt = d.text("rebuild with 300 augments", &catalog);
+    let request = &rebuilt
+        .reports
+        .iter()
+        .find(|r| r.tool == "prepare_requested_build")
+        .unwrap()
+        .arguments["request"];
+    assert_eq!(request["guild"], "fortune");
+    assert_eq!(request["stim"], "versatile");
+}

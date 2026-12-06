@@ -152,6 +152,7 @@ fn action_summary(turn: &StoredTurn, russian: bool) -> Option<String> {
             || matches!(
                 r.tool.as_str(),
                 "clarify" | "save_build" | "theorycraft_scope"
+                    | "build_choices_state" | "build_choices_completed"
             )
         {
             continue;
@@ -495,9 +496,10 @@ impl Panel {
                 Ok((
                     conversation(&turns, &turn.id)?,
                     runtime::pending_refit(&turns, &turn.id),
+                    runtime::BuildContext::restore(&turns, &turn.id),
                 ))
             })
-            .and_then(|(messages, offer)| {
+            .and_then(|(messages, offer, build_context)| {
                 russian = runtime::language::russian(&messages);
                 std::thread::Builder::new()
                     .name("Alfe".into())
@@ -511,11 +513,12 @@ impl Panel {
                         )
                         .unwrap_or_else(|| {
                             ProviderConfig::from_env().and_then(|config| {
-                                runtime::run(
+                                runtime::run_with_context(
                                     &config,
                                     &catalog,
                                     &character,
                                     &messages,
+                                    &build_context,
                                     &worker_cancel,
                                     |event| {
                                         let _ = send.send(Event::Progress(event.label()));
@@ -1022,6 +1025,26 @@ mod tests {
             updated: String::new(),
             saved_key: None,
         }
+    }
+
+    #[test]
+    fn build_choices_show_only_actions_taken_for_the_player() {
+        let mut stored = turn(0, TurnStatus::Done);
+        stored.reports = serde_json::json!([
+            {"tool":"clarify","arguments":{},"result":{}},
+            {"tool":"build_choices_state","arguments":{},"result":{}}
+        ])
+        .to_string();
+        assert!(action_summary(&stored, true).is_none());
+        stored.reports = serde_json::json!([
+            {"tool":"prepare_requested_build","arguments":{},"result":{}},
+            {"tool":"build_choices_completed","arguments":{},"result":{}}
+        ])
+        .to_string();
+        assert_eq!(
+            action_summary(&stored, true).as_deref(),
+            Some("Сборка экипировки")
+        );
     }
 
     #[test]
