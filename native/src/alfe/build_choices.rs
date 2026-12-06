@@ -1,0 +1,606 @@
+//! Pure, serializable choices for a full build. Runtime owns persistence and execution.
+use super::{
+    game_tools::{self, constraints},
+    ratings, ChatMessage,
+};
+use serde::{Deserialize, Serialize};
+use swtor_core::{
+    alfe::{
+        self, AlacrityReserve, Augments, BuildRequest, DpsPriority, Role, Stim,
+    },
+    Catalog,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum BuildMode {
+    Apply,
+    Preview,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum BuildField {
+    Discipline,
+    Augments,
+    Guild,
+    Stim,
+    Reserve,
+    Priority,
+    Constraints,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct BuildQuestion {
+    pub field: BuildField,
+    pub text: String,
+    pub options: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct BuildDraft {
+    /// Empty discipline and None fields represent choices still to be made.
+    pub request: BuildRequest,
+    /// BuildRequest defaults to Lowest, which is not an explicit player choice.
+    pub augments: Option<Augments>,
+    pub mode: BuildMode,
+    pub russian: bool,
+    pub source_text: String,
+    pub unresolved: Vec<String>,
+    pub discipline_options: Vec<String>,
+    pub augment_options: Vec<u32>,
+}
+
+impl BuildDraft {
+    pub fn start(prompt: &str, catalog: &Catalog, russian: bool) -> Option<Self> {
+        let normalized = game_tools::normalize_request(prompt);
+        let scope_text = game_tools::without_preview_modifiers(&normalized);
+        let scope = game_tools::Scope::from_conversation(&[ChatMessage {
+            role: "user".into(),
+            content: scope_text.clone(),
+        }]);
+        let direct_preview = [
+            "только посмотреть ",
+            "хочу только посмотреть ",
+            "just preview ",
+            "only preview ",
+            "preview only ",
+            "just show the result ",
+            "only show the result ",
+        ]
+        .iter()
+        .any(|prefix| normalized.starts_with(prefix))
+            && !alfe::search_disciplines(&scope_text).is_empty()
+            && !scope_text.split(|c: char| !c.is_alphanumeric()).any(|word| {
+                matches!(word, "stats" | "statistics" | "formula" | "formulas" | "threshold" | "thresholds" | "helmet")
+                    || word.starts_with("характеристик") || word.starts_with("формул") || word.starts_with("порог") || word.starts_with("предмет") || word.starts_with("шлем")
+            });
+        if (!scope.allowed.contains("assemble") && !direct_preview) || scope.weapon_only {
+            return None;
+        }
+        let mut draft = Self {
+            request: BuildRequest::for_discipline(""),
+            augments: None,
+            mode: if game_tools::preview_only(&normalized) {
+                BuildMode::Preview
+            } else {
+                BuildMode::Apply
+            },
+            russian,
+            source_text: prompt.into(),
+            unresolved: vec![],
+            discipline_options: vec![],
+            augment_options: vec![],
+        };
+        if let Err(error) = draft.merge(prompt, catalog, true) {
+            draft.unresolved.push(error);
+        }
+        Some(draft)
+    }
+
+    /// Seed a same-chat revision from the successful, explicitly chosen build.
+    pub fn from_request(request: BuildRequest, mode: BuildMode, russian: bool) -> Self {
+        Self {
+            augments: Some(request.augments.clone()),
+            request,
+            mode,
+            russian,
+            source_text: String::new(),
+            unresolved: vec![],
+            discipline_options: vec![],
+            augment_options: vec![],
+        }
+    }
+
+    pub fn role(&self) -> Option<Role> {
+        alfe::resolve_discipline(&self.request.discipline)
+            .ok()
+            .map(|p| p.role)
+    }
+
+    /// A rejected answer never modifies the previous draft.
+    pub fn answer(&self, answer: &str, catalog: &Catalog) -> Result<Self, String> {
+        let mut next = self.clone();
+        let normalized = game_tools::normalize_request(answer);
+        let correction = [
+            "replace that condition with ",
+            "вместо этого условия ",
+            "вместо этого ",
+        ]
+        .iter()
+        .find_map(|prefix| normalized.strip_prefix(prefix));
+        if matches!(
+            normalized.trim(),
+            "без этого условия" | "drop that condition" | "remove that condition"
+        ) || correction.is_some()
+        {
+            if next.unresolved.len() != 1 {
+                return Err(next.message(
+                    "Уточни, какое условие убрать.",
+                    "Specify which condition to remove.",
+                ));
+            }
+            next.unresolved.clear();
+            if let Some(replacement) = correction {
+                next.merge(replacement, catalog, false)?;
+            }
+        } else if matches!(
+            normalized.trim(),
+            "без этих условий" | "drop those conditions" | "remove those conditions"
+        ) {
+            next.unresolved.clear();
+        } else {
+            next.merge(answer, catalog, false)?;
+        }
+        next.source_text.push('\n');
+        next.source_text.push_str(answer);
+        Ok(next)
+    }
+
+    fn merge(
+        &mut self,
+        answer: &str,
+        catalog: &Catalog,
+        tolerate_incomplete: bool,
+    ) -> Result<(), String> {
+        let mut text = game_tools::normalize_request(answer);
+        if game_tools::preview_only(&text) {
+            self.mode = BuildMode::Preview;
+        }
+        text = game_tools::without_preview_modifiers(&text);
+        // Consume the descriptions attached to our own visible guild choices.
+        text = text
+            .replace("fortune на крит", "fortune")
+            .replace("zeal на алакрити", "zeal");
+        // A bare rating is meaningful only while answering the augment question.
+        if self.next_field() == Some(BuildField::Augments) {
+            let tiers = ratings::augment_tiers(catalog);
+            let offered: Vec<_> = if self.augment_options.is_empty() {
+                tiers.iter().map(|&(rating, _)| rating).collect()
+            } else {
+                self.augment_options.clone()
+            };
+            for rating in offered {
+                if text.trim() == rating.to_string()
+                    || tiers
+                        .iter()
+                        .any(|&(r, s)| r == rating && text.trim() == format!("{r} ({s})"))
+                {
+                    text = format!("{rating} augments");
+                    break;
+                }
+            }
+        }
+        // This is a guild-buff description, not a second discipline vocabulary.
+        for (phrase, canonical) in [
+            ("под бафф на алакрити", "with Zeal"),
+            ("под баф на алакрити", "with Zeal"),
+            ("бафф на алакрити", "Zeal"),
+            ("баф на алакрити", "Zeal"),
+            ("бафф на крит", "Fortune"),
+            ("баф на крит", "Fortune"),
+        ] {
+            text = text.replace(phrase, canonical);
+        }
+        if (text.starts_with("пополам ") || text.starts_with("поровну "))
+            && !text.split_whitespace().any(ratings::augment)
+        {
+            text = format!("augments {text}");
+        }
+        let choices = match Explicit::parse(&text) {
+            Ok(value) => value,
+            Err(_) if tolerate_incomplete => Explicit {
+                residual: text.clone(),
+                ..Explicit::default()
+            },
+            Err(error) => return Err(error),
+        };
+        let modifiers = match constraints::parse_partial(&choices.residual) {
+            Ok(value) => value,
+            Err(_) if tolerate_incomplete => constraints::Constraints {
+                gcd: None,
+                guild: None,
+                residual: choices.residual.clone(),
+            },
+            Err(error) => return Err(error),
+        };
+        let parsed = match ratings::parse_choices(&modifiers.residual, catalog) {
+            Ok(value) => value,
+            Err(_) if tolerate_incomplete => {
+                ratings::Ratings::unresolved(modifiers.residual.clone())
+            }
+            Err(error) => return Err(error),
+        };
+        let selected = parsed.augment_policy().or(choices.augments);
+        if parsed.augment_policy().is_some() && choices.augments == Some(Augments::None) {
+            return Err(self.message(
+                "Указаны и ауги, и отсутствие аугов.",
+                "Both augments and no augments were requested.",
+            ));
+        }
+        if let Some(policy) = &selected {
+            let tiers = ratings::augment_tiers(catalog);
+            let valid = |rating| tiers.iter().any(|&(r, _)| r == rating);
+            if match policy {
+                Augments::Rating(r) => !valid(*r),
+                Augments::Split(pair) => !pair.iter().all(|r| valid(*r)),
+                _ => false,
+            } {
+                return Err(self.message(
+                    "Такого рейтинга аугов нет в каталоге.",
+                    "That augment rating is not in the catalog.",
+                ));
+            }
+        }
+        let mut residual = parsed.residual.clone();
+        let profiles = alfe::search_disciplines(&residual);
+        let prior_role = self.role();
+        if let Some((profile, remaining)) = alfe::resolve_build_terms(&residual) {
+            if let Some(note) = parsed.family_note(&profile, self.russian) {
+                return Err(note);
+            }
+            self.request.discipline = profile.name.clone();
+            self.discipline_options.clear();
+            residual = remaining;
+        } else if !profiles.is_empty() {
+            self.discipline_options = profiles.iter().map(|p| p.name.clone()).collect();
+            self.request.discipline.clear();
+        }
+        if prior_role != self.role() {
+            if self
+                .request
+                .stim
+                .is_some_and(|s| !allowed_stims(self.role()).contains(&s))
+            {
+                self.request.stim = None;
+            }
+            if self.role().is_some_and(|role| role != Role::Damage) {
+                self.request.dps_priority = None;
+                self.request.alacrity_reserve = None;
+            }
+        }
+        if let Some(stim) = choices.stim {
+            if self.role().is_some() && !allowed_stims(self.role()).contains(&stim) {
+                return Err(self.message(
+                    "Этот стим не подходит выбранной роли.",
+                    "That stim is not available for this role.",
+                ));
+            }
+            self.request.stim = Some(stim);
+        }
+        if let Some(guild) = modifiers.guild {
+            self.request.guild = Some(guild);
+        }
+        if let Some(gcd) = modifiers.gcd {
+            self.request.gcd = Some(gcd);
+        }
+        if let Some(rating) = parsed.gear {
+            self.request.rating = Some(rating);
+        }
+        if let Some(policy) = selected {
+            self.augments = Some(policy);
+            self.augment_options.clear();
+        }
+        if !parsed.augment_options.is_empty() {
+            self.augments = None;
+            self.augment_options = parsed.augment_options;
+        }
+        if self.role().is_none_or(|role| role == Role::Damage) {
+            if let Some(reserve) = choices.reserve {
+                self.request.alacrity_reserve = Some(reserve);
+            }
+            if let Some(priority) = choices.priority {
+                self.request.dps_priority = Some(priority);
+            }
+        } else if choices.reserve.is_some() || choices.priority.is_some() {
+            return Err(self.message(
+                "Запас и приоритет точности относятся к ДД.",
+                "Reserve and accuracy priority are damage-role choices.",
+            ));
+        }
+        let filler = "я хочу собери собрать соберите пересобери пересоберите создай дай билд комплект шмот снаряжение для ситх ситха в на дисциплине дисциплина спек спека спеке спеком пожалуйста мне полный готовый и с под i d would like want to build rebuild assemble please a an the for in discipline spec sith gear full and with from scratch нуля can could you";
+        let profile = alfe::resolve_discipline(&self.request.discipline).ok();
+        let tokens: Vec<_> = residual
+            .split(|c: char| !c.is_alphanumeric() && c != '\'')
+            .filter(|w| !w.is_empty())
+            .collect();
+        let unknown: Vec<_> = tokens
+            .into_iter()
+            .filter(|word| {
+                !filler.split_whitespace().any(|known| known == *word)
+                    && !profile
+                        .as_ref()
+                        .is_some_and(|p| p.recognizes_word(word) || p.recognizes_role(word))
+                    && !(profile.is_none()
+                        && profiles
+                            .iter()
+                            .any(|p| p.recognizes_word(word) || p.recognizes_role(word)))
+            })
+            .collect();
+        if !unknown.is_empty() {
+            self.unresolved.push(unknown.join(" "));
+        }
+        Ok(())
+    }
+
+    fn next_field(&self) -> Option<BuildField> {
+        if self.request.discipline.is_empty() {
+            return Some(BuildField::Discipline);
+        }
+        if self.augments.is_none() {
+            return Some(BuildField::Augments);
+        }
+        if self.request.guild.is_none() {
+            return Some(BuildField::Guild);
+        }
+        if self.request.stim.is_none() {
+            return Some(BuildField::Stim);
+        }
+        if self.role() == Some(Role::Damage) {
+            if self.request.alacrity_reserve.is_none() {
+                return Some(BuildField::Reserve);
+            }
+            if self.request.dps_priority.is_none() {
+                return Some(BuildField::Priority);
+            }
+        }
+        if !self.unresolved.is_empty() {
+            return Some(BuildField::Constraints);
+        }
+        None
+    }
+
+    pub fn next_question(&self, catalog: &Catalog) -> Option<BuildQuestion> {
+        let field = self.next_field()?;
+        let (text, options) = match field {
+            BuildField::Discipline => (
+                self.message(
+                    "Какую дисциплину использовать для билда?",
+                    "Which discipline should I use for the build?",
+                ),
+                self.discipline_options.clone(),
+            ),
+            BuildField::Augments => {
+                let mut options: Vec<_> = ratings::augment_tiers(catalog)
+                    .into_iter()
+                    .filter(|(rating, _)| {
+                        self.augment_options.is_empty() || self.augment_options.contains(rating)
+                    })
+                    .map(|(r, s)| format!("{r} ({s})"))
+                    .collect();
+                if self.augment_options.is_empty() {
+                    options.push(self.message("Без аугов", "No augments"));
+                }
+                (
+                    self.message("Какие аугменты поставить?", "Which augments should I use?"),
+                    options,
+                )
+            }
+            BuildField::Guild => (
+                self.message(
+                    "Какой гильдбаф учитывать?",
+                    "Which guild bonus should I use?",
+                ),
+                if self.russian {
+                    vec!["Fortune на крит", "Zeal на алакрити", "Без гильдбафа"]
+                } else {
+                    vec!["Fortune", "Zeal", "No guild bonus"]
+                }
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            ),
+            BuildField::Stim => (
+                self.message("Какой стим использовать?", "Which stim should I use?"),
+                allowed_stims(self.role())
+                    .into_iter()
+                    .map(|stim| match stim {
+                        Stim::None => self.message("Без стима", "No stim"),
+                        Stim::Versatile => self.message("Красный стим", "Red stim"),
+                        Stim::Proficient => self.message("Жёлтый стим", "Yellow stim"),
+                        Stim::Fortitude => self.message("Синий стим", "Blue stim"),
+                    })
+                    .collect(),
+            ),
+            BuildField::Reserve => (
+                self.message(
+                    "Нужен ли запас алакрити над порогом ГКД?",
+                    "Would you like an alacrity reserve above the GCD threshold?",
+                ),
+                vec![
+                    self.message("Без запаса", "No reserve"),
+                    self.message("Запас +150–200", "Reserve +150–200"),
+                ],
+            ),
+            BuildField::Priority => (
+                self.message(
+                    "Какой приоритет использовать для ДД?",
+                    "Which damage build priority should I use?",
+                ),
+                vec![
+                    self.message("Точность к 110%", "Accuracy to 110%"),
+                    self.message("Баланс", "Balance"),
+                ],
+            ),
+            BuildField::Constraints => (
+                format!(
+                    "{} {}",
+                    self.message(
+                        "Уточни оставшиеся условия:",
+                        "Please clarify the remaining requirements:"
+                    ),
+                    self.unresolved.join("; ")
+                ),
+                vec![],
+            ),
+        };
+        Some(BuildQuestion {
+            field,
+            text,
+            options,
+        })
+    }
+
+    pub fn to_request(&self) -> Result<BuildRequest, String> {
+        if self.next_field().is_some() {
+            return Err(self.message(
+                "Выбор параметров ещё не завершён.",
+                "Build choices are not complete yet.",
+            ));
+        }
+        let mut request = self.request.clone();
+        request.augments = self
+            .augments
+            .clone()
+            .expect("complete draft has explicit augments");
+        Ok(request)
+    }
+
+    fn message(&self, russian: &str, english: &str) -> String {
+        if self.russian { russian } else { english }.into()
+    }
+}
+
+fn allowed_stims(role: Option<Role>) -> Vec<Stim> {
+    match role {
+        Some(Role::Healer) => vec![Stim::Versatile, Stim::None],
+        Some(Role::Tank) => vec![Stim::Fortitude, Stim::None],
+        _ => vec![Stim::Proficient, Stim::Versatile, Stim::None],
+    }
+}
+
+#[derive(Default)]
+struct Explicit {
+    augments: Option<Augments>,
+    stim: Option<Stim>,
+    reserve: Option<AlacrityReserve>,
+    priority: Option<DpsPriority>,
+    residual: String,
+}
+
+impl Explicit {
+    fn parse(text: &str) -> Result<Self, String> {
+        let mut result = Self::default();
+        let tokens = constraints::tokenize(text);
+        let mut removed = vec![false; tokens.len()];
+        // Match whole token phrases; unrecognized or incomplete conditions remain visible.
+        let phrases = [
+            ("без аугментов", 0, 0),
+            ("no augments", 0, 0),
+            ("without augments", 0, 0),
+            ("без стима", 1, 0),
+            ("без стимов", 1, 0),
+            ("no stim", 1, 0),
+            ("without stim", 1, 0),
+            ("красный стим", 1, 1),
+            ("красным стимом", 1, 1),
+            ("red stim", 1, 1),
+            ("versatile stim", 1, 1),
+            ("желтый стим", 1, 2),
+            ("желтым стимом", 1, 2),
+            ("yellow stim", 1, 2),
+            ("proficient stim", 1, 2),
+            ("синий стим", 1, 3),
+            ("синим стимом", 1, 3),
+            ("blue stim", 1, 3),
+            ("fortitude stim", 1, 3),
+            ("без запаса", 2, 0),
+            ("no reserve", 2, 0),
+            ("without reserve", 2, 0),
+            ("запас +150–200", 2, 1),
+            ("запас 150–200", 2, 1),
+            ("запас +150-200", 2, 1),
+            ("запас 150-200", 2, 1),
+            ("reserve +150–200", 2, 1),
+            ("reserve 150–200", 2, 1),
+            ("reserve +150-200", 2, 1),
+            ("reserve 150-200", 2, 1),
+            ("точность к 110%", 3, 0),
+            ("accuracy to 110%", 3, 0),
+            ("accuracy priority", 3, 0),
+            ("баланс", 3, 1),
+            ("balance", 3, 1),
+            ("balanced", 3, 1),
+        ];
+        for (phrase, field, value) in phrases {
+            let pattern = constraints::tokenize(phrase);
+            for start in 0..tokens.len() {
+                let end = start + pattern.len();
+                if end > tokens.len()
+                    || removed[start..end].iter().any(|used| *used)
+                    || tokens[start..end] != pattern
+                {
+                    continue;
+                }
+                if start > 0 && matches!(tokens[start - 1], "not" | "не") {
+                    return Err("Clarify the negated build choice".into());
+                }
+                match field {
+                    0 => set(&mut result.augments, Augments::None)?,
+                    1 => set(
+                        &mut result.stim,
+                        [
+                            Stim::None,
+                            Stim::Versatile,
+                            Stim::Proficient,
+                            Stim::Fortitude,
+                        ][value],
+                    )?,
+                    2 => set(
+                        &mut result.reserve,
+                        [AlacrityReserve::None, AlacrityReserve::Range150To200][value],
+                    )?,
+                    _ => set(
+                        &mut result.priority,
+                        [DpsPriority::Accuracy, DpsPriority::Balanced][value],
+                    )?,
+                }
+                removed[start..end].fill(true);
+            }
+        }
+        for start in 0..tokens.len() {
+            if let Some(length) = ratings::lowest_augment_phrase(&tokens[start..]) {
+                let end = start + length;
+                if !removed[start..end].iter().any(|used| *used) {
+                    set(&mut result.augments, Augments::Lowest)?;
+                    removed[start..end].fill(true);
+                }
+            }
+        }
+        result.residual = tokens
+            .into_iter()
+            .zip(removed)
+            .filter_map(|(word, used)| (!used).then_some(word))
+            .collect::<Vec<_>>()
+            .join(" ");
+        Ok(result)
+    }
+}
+
+fn set<T: PartialEq>(current: &mut Option<T>, value: T) -> Result<(), String> {
+    if current.as_ref().is_some_and(|old| *old != value) {
+        return Err("Clarify conflicting build choices".into());
+    }
+    *current = Some(value);
+    Ok(())
+}

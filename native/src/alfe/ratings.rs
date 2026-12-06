@@ -9,11 +9,23 @@ pub(super) struct Ratings {
     pub gear: Option<u32>,
     pub kalikoran_family: Option<&'static str>,
     pub augment: Option<u32>,
+    /// An explicitly named series can require a concrete catalog rating choice.
+    pub augment_options: Vec<u32>,
     split: Option<[u32; 2]>,
     pub residual: String,
 }
 
 impl Ratings {
+    pub(super) fn unresolved(text: String) -> Self {
+        Self {
+            gear: None,
+            kalikoran_family: None,
+            augment: None,
+            augment_options: vec![],
+            split: None,
+            residual: text,
+        }
+    }
     pub(super) fn family_note(
         &self,
         profile: &swtor_core::alfe::Discipline,
@@ -255,6 +267,15 @@ fn kalikoran_phrase(tokens: &[&str]) -> Option<(usize, Option<&'static str>)> {
 }
 
 pub(super) fn parse(text: &str) -> Result<Ratings, String> {
+    parse_inner(text, None)
+}
+
+/// Dialogue parsing uses the caller's catalog and never selects a series maximum.
+pub(super) fn parse_choices(text: &str, catalog: &Catalog) -> Result<Ratings, String> {
+    parse_inner(text, Some(augment_tiers(catalog)))
+}
+
+fn parse_inner(text: &str, tiers: Option<Vec<(u32, u32)>>) -> Result<Ratings, String> {
     let normalized = text.to_lowercase().replace('ё', "е");
     let mut tokens = super::game_tools::constraints::tokenize(&normalized);
     for token in &mut tokens {
@@ -266,6 +287,7 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
         gear: None,
         kalikoran_family: None,
         augment: None,
+        augment_options: vec![],
         split: None,
         residual: String::new(),
     };
@@ -292,7 +314,19 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
             i = end;
             continue;
         }
-        if let Some((pair, length)) = split::phrase(&tokens[i..])? {
+        let pair = if let Some(tiers) = &tiers {
+            split::phrase_with(&tokens[i..], |value| {
+                if value >= 100 { return Ok(value); }
+                let matches: Vec<_> = tiers.iter().filter_map(|&(r,s)| (s == value).then_some(r)).collect();
+                match matches.as_slice() {
+                    [rating] => Ok(*rating),
+                    _ => Err("Specify a concrete catalog rating for each half of the augments".into()),
+                }
+            })?
+        } else {
+            split::phrase(&tokens[i..])?
+        };
+        if let Some((pair, length)) = pair {
             if result.split.is_some_and(|previous| previous != pair) {
                 return Err("Conflicting equal-half augment ratings".into());
             }
@@ -369,7 +403,18 @@ pub(super) fn parse(text: &str) -> Result<Ratings, String> {
         i += 1;
     }
     if let Some(series) = series {
-        result.augment = Some(series_rating(series, result.augment)?);
+        if let Some(tiers) = &tiers {
+            let choices: Vec<_> = tiers.iter().filter_map(|&(rating, tier)| {
+                (tier == series && result.augment.is_none_or(|value| value == rating)).then_some(rating)
+            }).collect();
+            match choices.as_slice() {
+                [] => return Err("No catalog augment matches the requested series and rating".into()),
+                [rating] => result.augment = Some(*rating),
+                _ => result.augment_options = choices,
+            }
+        } else {
+            result.augment = Some(series_rating(series, result.augment)?);
+        }
     }
     if result.split.is_some() && result.augment.is_some() {
         return Err("Conflicting single and equal-half augment ratings".into());
@@ -546,22 +591,24 @@ fn series_qualifier(tokens: &[&str]) -> Option<(u32, usize)> {
     }
 }
 
+pub(super) fn augment_tiers(catalog: &Catalog) -> Vec<(u32, u32)> {
+    let mut tiers: Vec<_> = catalog.items.iter()
+        .filter(|item| item.category == "augment")
+        .filter_map(|item| {
+            let (_, suffix) = item.name.rsplit_once("Augment ")?;
+            Some((item.rating, suffix.parse().ok()?))
+        }).collect();
+    tiers.sort_unstable();
+    tiers.dedup();
+    tiers
+}
+
 fn series_rating(series: u32, explicit: Option<u32>) -> Result<u32, String> {
-    static TIERS: LazyLock<Vec<(u32, u32)>> = LazyLock::new(|| {
-        Catalog::load()
-            .items
-            .into_iter()
-            .filter(|item| item.category == "augment")
-            .filter_map(|item| {
-                let (_, suffix) = item.name.rsplit_once("Augment ")?;
-                Some((suffix.parse().ok()?, item.rating))
-            })
-            .collect()
-    });
+    static TIERS: LazyLock<Vec<(u32, u32)>> = LazyLock::new(|| augment_tiers(&Catalog::load()));
     TIERS
         .iter()
-        .filter(|(tier, _)| *tier == series)
-        .map(|(_, rating)| *rating)
+        .filter(|(_, tier)| *tier == series)
+        .map(|(rating, _)| *rating)
         .filter(|rating| explicit.is_none_or(|value| value == *rating))
         .max()
         .ok_or_else(|| "No catalog augment matches the requested series and rating".into())
@@ -588,7 +635,7 @@ pub(super) fn lowest_augment_phrase(tokens: &[&str]) -> Option<usize> {
 fn number(token: &str) -> Option<u32> {
     token.parse().ok().filter(|n| (200..=999).contains(n))
 }
-fn augment(token: &str) -> bool {
+pub(super) fn augment(token: &str) -> bool {
     matches!(
         token,
         "augment"

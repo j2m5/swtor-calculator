@@ -17,16 +17,22 @@ pub(super) fn intent(tokens: &[&str]) -> bool {
 }
 
 pub(super) fn phrase(tokens: &[&str]) -> Result<Option<([u32; 2], usize)>, String> {
-    let parsed = halves(tokens).or_else(|| pair(tokens));
-    let Some((first, second, used)) = parsed else {
-        return Ok(None);
-    };
-    let resolve = |value| {
+    phrase_with(tokens, |value| {
         if value < 100 {
             series_rating(value, None)
         } else {
             Ok(value)
         }
+    })
+}
+
+pub(super) fn phrase_with(
+    tokens: &[&str],
+    resolve: impl Fn(u32) -> Result<u32, String>,
+) -> Result<Option<([u32; 2], usize)>, String> {
+    let parsed = halves(tokens).or_else(|| pair(tokens));
+    let Some((first, second, used)) = parsed else {
+        return Ok(None);
     };
     let mut grades = [resolve(first)?, resolve(second)?];
     grades.sort_unstable();

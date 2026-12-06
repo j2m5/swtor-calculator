@@ -15,6 +15,8 @@ use std::{
 use swtor_core::{Catalog, Character};
 #[path = "alfe/catalog_names.rs"]
 mod catalog_names;
+#[path = "alfe/build_choices.rs"]
+mod build_choices;
 #[path = "alfe/clarification.rs"]
 mod clarification;
 #[path = "alfe/topic.rs"]
