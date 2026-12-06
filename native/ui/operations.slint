@@ -105,11 +105,6 @@ component PylonLevel inherits Rectangle {
         width: 68px; height: 68px;
         color-index: column == 1 ? root.level.center : root.level.target;
     }
-    if root.level.left-steps == 0: ReadingText {
-        x: (parent.width - self.width) / 2; y: 73px; width: 120px; height: 18px;
-        text: "Совпадает"; color: #a4d8c0; font-size: 15px;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
 }
 
 component BoardHeading inherits ReadingText {

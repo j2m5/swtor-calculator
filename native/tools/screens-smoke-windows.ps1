@@ -216,7 +216,7 @@ try {
         [SwtorScreensPixels]::Digest($complete,938,350,6,6) -ne $plain -or
         [SwtorScreensPixels]::Digest($complete,468,450,6,6) -ne $accent -or
         [SwtorScreensPixels]::Digest($complete,938,450,6,6) -ne $accent) { throw 'Shorter turns and both equal three-turn routes must be highlighted.' }
-    if ([SwtorScreensPixels]::Digest($complete,690,593,120,11) -eq [SwtorScreensPixels]::Digest($complete,690,293,120,11)) { throw 'A matching row needs a visible match label.' }
+    if ([SwtorScreensPixels]::Digest($complete,690,593,120,11) -ne [SwtorScreensPixels]::Digest($complete,470,593,120,11)) { throw 'The area below three matching pylon symbols should be blank.' }
 
     Invoke-PointerClick $window 1075 261  # correct the first center to red: match
     $corrected = Save-ScreenCase 'pylons-corrected'
