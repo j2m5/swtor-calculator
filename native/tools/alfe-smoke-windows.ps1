@@ -360,9 +360,18 @@ try {
     $null = Set-AlfeDraft 'Build Vengeance with 286 augments, Fortune, red stim, no reserve, balance, raid mask swap'
     Invoke-PointerClick $window 1266 610
     $fullBuild = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.gear_catalog_ids | Where-Object { $_ -ge 0 }).Count -eq 14 } 'real full Vengeance build'
-    $wrongTier = @($fullBuild.gear_catalog_ids | Where-Object { $bundledCatalog[$_].rating -ne 380 })
-    if ($wrongTier.Count -ne 0 -or $fullBuild.accuracy -ne 2862) {
-        throw 'Default level-85 Vengeance must equip rating 380 and reach exactly 2862 Accuracy with the lowest augments.'
+    $pieces = @($fullBuild.gear_catalog_ids | ForEach-Object { $bundledCatalog[$_] })
+    $converted = @($pieces | Where-Object { $_.name -match '^Kalikoran .+ \((Accuracy|Critical|Alacrity|Shield|Absorb)\)$' })
+    if (@($pieces | Where-Object rating -ne 380).Count -ne 0 -or $converted.Count -ne 0) {
+        throw 'This balanced Vengeance build can meet both floors with stock rating-380 equipment.'
+    }
+    $details = @($fullBuild.pages.alfe.displayed_equipment)
+    $alacrity = 0
+    foreach ($piece in $details) {
+        if ($piece.detail -match '(?m)^Alacrity Rating: \+(\d+)') { $alacrity += [int]$Matches[1] }
+    }
+    if ($fullBuild.accuracy -lt 2862 -or $alacrity -lt 2182 -or $details[0].detail -match '(?m)^Accuracy Rating: \+[1-9]') {
+        throw "Balanced raid-mask Vengeance must reach both floors without helmet Accuracy. Got $($fullBuild.accuracy) Accuracy and $alacrity Alacrity."
     }
     if (@($fullBuild.pages.alfe.displayed_equipment | Where-Object { $_.detail -match '(?m)^Augment: .*Augment' }).Count -ne 14 -or
         @($fullBuild.bag_catalog_ids | Where-Object { $_ -ge 0 }).Count -ne 0) { throw 'Default Vengeance must equip all 14 slots with installed augments and leave no purchased leftovers.' }
