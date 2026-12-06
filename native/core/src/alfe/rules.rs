@@ -20,6 +20,66 @@ pub enum Stim {
     Proficient,
     Fortitude,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DpsPriority {
+    Accuracy,
+    Balanced,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlacrityReserve {
+    None,
+    Range150To200,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DpsFit {
+    Ready,
+    BelowFloor {
+        accuracy_missing: i64,
+        alacrity_missing: i64,
+    },
+    AboveReserve {
+        actual: i64,
+    },
+}
+
+/// Check the actual prepared character before applying a complete DPS build.
+pub fn dps_fit(
+    request: &BuildRequest,
+    character: &Character,
+    catalog: &Catalog,
+) -> Result<DpsFit, String> {
+    let profile = super::resolve_discipline(&request.discipline)?;
+    if profile.role != Role::Damage || !request.is_full_build() {
+        return Ok(DpsFit::Ready);
+    }
+    let goal = request.accuracy_target_with_buffs(&profile, &character.buffs);
+    goal.validate()?;
+    let accuracy_floor = match goal {
+        AccuracyGoal::Rating(rating) => rating,
+        AccuracyGoal::Percent(percent) => Stats::accuracy_rating_floor(percent, &character.buffs),
+    };
+    let base = request.base_gcd_floor(&character.buffs);
+    let requested = request.alacrity_goal.unwrap_or(0);
+    if !(0..=1_000_000).contains(&requested) {
+        return Err("Invalid stat target".into());
+    }
+    let stats = character.stats(catalog);
+    let accuracy_missing = accuracy_floor.saturating_sub(stats.buffed_accuracy).max(0);
+    let alacrity_missing = base.max(requested).saturating_sub(stats.alacrity).max(0);
+    if accuracy_missing > 0 || alacrity_missing > 0 {
+        return Ok(DpsFit::BelowFloor {
+            accuracy_missing,
+            alacrity_missing,
+        });
+    }
+    let actual = stats.alacrity.saturating_sub(base);
+    if request.alacrity_reserve == Some(AlacrityReserve::Range150To200) && actual > 220 {
+        return Ok(DpsFit::AboveReserve { actual });
+    }
+    Ok(DpsFit::Ready)
+}
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccuracyGoal {
@@ -72,6 +132,20 @@ pub enum GcdTarget {
 }
 
 impl BuildRequest {
+    pub(super) fn uses_dps_choices(&self, role: Role) -> bool {
+        role == Role::Damage
+            && self.is_full_build()
+            && (self.dps_priority.is_some() || self.alacrity_reserve.is_some())
+    }
+
+    pub(super) fn base_gcd_floor(&self, buffs: &crate::Buffs) -> i64 {
+        let seconds = match self.gcd.unwrap_or(GcdTarget::Standard) {
+            GcdTarget::Standard => 1.4,
+            GcdTarget::Fast => 1.3,
+        };
+        Stats::alacrity_rating_floor(seconds, buffs)
+    }
+
     pub fn is_full_build(&self) -> bool {
         self.slots.as_ref().is_none_or(|slots| {
             slots.len() == EQUIPMENT_SLOTS.len()

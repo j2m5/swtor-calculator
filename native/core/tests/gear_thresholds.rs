@@ -1,5 +1,38 @@
 use swtor_core::{alfe::*, Catalog, Character, EQUIPMENT_SLOTS};
 
+#[test]
+fn watchman_build_choices() {
+    let catalog = Catalog::load();
+    let mut request = BuildRequest::for_discipline("Watchman");
+    request.rating = Some(380);
+    request.guild = Some(GuildBonus::Fortune);
+    request.stim = Some(Stim::Versatile);
+    request.augments = Augments::Rating(318);
+    request.gcd = Some(GcdTarget::Standard);
+    request.alacrity_reserve = Some(AlacrityReserve::Range150To200);
+    for priority in [DpsPriority::Accuracy, DpsPriority::Balanced] {
+        request.dps_priority = Some(priority);
+        let character = assemble(&catalog, &request).unwrap();
+        let stats = character.stats(&catalog);
+        assert_eq!(
+            (stats.buffed_accuracy, stats.alacrity, stats.buffed_critical),
+            (2916, 2376, 6238)
+        );
+        assert_eq!(
+            dps_fit(&request, &character, &catalog).unwrap(),
+            DpsFit::Ready
+        );
+        assert_damage_sources(&catalog, &character);
+    }
+    request.alacrity_reserve = Some(AlacrityReserve::None);
+    let character = assemble(&catalog, &request).unwrap();
+    let stats = character.stats(&catalog);
+    assert_eq!(
+        (stats.buffed_accuracy, stats.alacrity, stats.buffed_critical),
+        (2916, 2214, 6400)
+    );
+}
+
 fn assert_damage_sources(catalog: &Catalog, character: &Character) {
     for (slot, owned) in character.equipment.iter().enumerate() {
         let owned = owned.expect("complete equipment");
@@ -314,11 +347,13 @@ fn all_discipline_reference_entries_match_the_character_rating_curve() {
         };
         assert_eq!(
             profile.stats_requirement.accuracy, expected_accuracy,
-            "{}", profile.name
+            "{}",
+            profile.name
         );
         assert_eq!(
             profile.stats_requirement.alacrity, expected_alacrity,
-            "{}", profile.name
+            "{}",
+            profile.name
         );
     }
 }
