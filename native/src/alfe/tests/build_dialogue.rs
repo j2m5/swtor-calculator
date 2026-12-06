@@ -337,8 +337,7 @@ fn build_choices_runtime_legacy_success_rebuild_keeps_discipline_and_asks_new_ch
         .is_none());
 }
 
-#[test]
-fn build_choices_runtime_above_220_reports_diagnostic_without_equipping() {
+fn watchman_with_fixed_ratings(accuracy: i64, alacrity: i64) -> Catalog {
     use swtor_core::alfe::{
         AlacrityReserve, Augments, BuildRequest, DpsPriority, GuildBonus, Stim,
     };
@@ -357,12 +356,79 @@ fn build_choices_runtime_above_220_reports_diagnostic_without_equipping() {
         item.components.clear();
         item.stats = swtor_core::RawStats::default();
         if slot == 3 {
-            item.stats.accuracy = 2862;
-            item.stats.alacrity = 2403;
+            item.stats.accuracy = accuracy;
+            item.stats.alacrity = alacrity;
         }
         items.push(item);
     }
-    let catalog = Catalog { items };
+    Catalog { items }
+}
+
+#[test]
+fn automatic_stim_compares_damage_builds_and_equips_the_winning_stim() {
+    for (accuracy, yellow, name) in [
+        (2862, false, "Versatile — red"),
+        (2598, true, "Proficient — yellow"),
+    ] {
+        let catalog = watchman_with_fixed_ratings(accuracy, 2182);
+        let mut d = Dialogue::new();
+        d.text("Build Watchman, no augments, no guild bonus", &catalog);
+        d.choose("Choose for me", &catalog);
+        d.db = BuildStore::open(&d.path).unwrap();
+        d.choose("No reserve", &catalog);
+        assert_eq!(d.current, Character::default());
+        let built = d.choose("Accuracy to 110%", &catalog);
+        let character = built.character.as_ref().unwrap();
+        assert_eq!(character.stats(&catalog).buffed_accuracy, 2862);
+        assert_eq!(character.buffs.stim_accuracy, yellow);
+        assert_eq!(character.buffs.stim_mastery, !yellow);
+        assert!(!character.buffs.stim_endurance);
+        assert!(built.text.contains(name), "{}", built.text);
+        if !yellow {
+            let rebuilt = d.text("rebuild with accuracy rating 3126", &catalog);
+            let revised = rebuilt.character.as_ref().unwrap();
+            assert_eq!(revised.stats(&catalog).buffed_accuracy, 3126);
+            assert!(revised.buffs.stim_accuracy && !revised.buffs.stim_mastery);
+            assert!(rebuilt.text.contains("Proficient — yellow"), "{}", rebuilt.text);
+        }
+        assert!(d.model.seen.is_empty());
+    }
+}
+
+#[test]
+fn automatic_stim_follows_the_healer_and_tank_roles_after_reconfirmation() {
+    let catalog = Catalog::load();
+    for (prompt, option, mastery, name) in [
+        (
+            "Собери сорка медика, без аугов, без гильдбафа",
+            "Подбери сам",
+            true,
+            "Versatile — красный",
+        ),
+        (
+            "Build Shield Tech, no augments, no guild bonus",
+            "Choose for me",
+            false,
+            "Fortitude — blue",
+        ),
+    ] {
+        let mut d = Dialogue::new();
+        d.text(prompt, &catalog);
+        d.current.buffs.stim_accuracy = true;
+        assert!(d.choose(option, &catalog).character.is_none());
+        let built = d.choose(option, &catalog);
+        assert!(built.character.is_some(), "{}", built.text);
+        assert!(built.text.contains(name), "{}", built.text);
+        assert_eq!(d.current.buffs.stim_mastery, mastery);
+        assert_eq!(d.current.buffs.stim_endurance, !mastery);
+        assert!(!d.current.buffs.stim_accuracy);
+        assert!(d.model.seen.is_empty());
+    }
+}
+
+#[test]
+fn build_choices_runtime_above_220_reports_diagnostic_without_equipping() {
+    let catalog = watchman_with_fixed_ratings(2862, 2403);
     let mut d = Dialogue::new();
     let question = d.text(
         "Build Watchman, no augments, no guild bonus, no stim, reserve 150–200",

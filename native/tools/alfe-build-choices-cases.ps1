@@ -186,4 +186,14 @@ function Invoke-BuildChoicesAcceptance {
     Save-AlfeCase 'build-choices-preview'
     $script:snapshots.build_choices_requests = [ordered]@{ before = $callsBefore; after_local_choices = $callsAfterChoices; local_delta = $callsAfterChoices - $callsBefore; after_explicit_preview = @((Get-FixtureState).requests).Count }
     $script:checks.Add('Watchman real label-bound pointer choices, pending restart, disabled historical tag, 2916/2376/+194/6238, fourteen installed rating-318 augments, unchanged gear until final strategy and during preview, zero local HTTP request delta')
+
+    $null = Set-AlfeDraft 'Собери сина танка, без аугов, без гильдбафа'
+    Invoke-PointerClick $window 1266 610
+    $tank = Click-BuildChoice 'Подбери сам'
+    $activeStims = @($tank.pages.buffs | Where-Object { $_.active -and $_.label -like '*Stim*' })
+    if ($activeStims.Count -ne 1 -or $activeStims[0].label -notlike '*Fortitude*' -or
+        (Read-StoredAnswer $chatId) -notmatch 'Стим: Fortitude — синий') {
+        throw 'The automatic stim choice did not equip and report the tank stim.'
+    }
+    $script:checks.Add('Automatic stim tag equips Fortitude for Darkness and reports the equipped stim in Russian')
 }

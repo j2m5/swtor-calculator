@@ -270,6 +270,7 @@ pub(super) fn route(
     let known = pending.options.iter().any(|o| o == text)
         || draft.request != pending.draft.request
         || draft.augments != pending.draft.augments
+        || draft.automatic_stim != pending.draft.automatic_stim
         || draft.mode != pending.draft.mode
         || draft.unresolved.len() < pending.draft.unresolved.len();
     if !known {
@@ -284,6 +285,7 @@ pub(super) fn route(
             } else {
                 // A fresh explicit parameter choice is needed after a shared-character change.
                 refreshed.request.stim = None;
+                refreshed.automatic_stim = false;
             }
             let mut reply = advance(refreshed, catalog, current, cancel, 0)?;
             prefix(

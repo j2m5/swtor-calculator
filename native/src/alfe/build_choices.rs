@@ -43,6 +43,9 @@ pub(super) struct BuildDraft {
     pub request: BuildRequest,
     /// BuildRequest defaults to Lowest, which is not an explicit player choice.
     pub augments: Option<Augments>,
+    /// With no fixed stim, distinguish a delegated choice from an unanswered question.
+    #[serde(default)]
+    pub automatic_stim: bool,
     pub mode: BuildMode,
     pub russian: bool,
     pub source_text: String,
@@ -102,6 +105,7 @@ impl BuildDraft {
         let mut draft = Self {
             request: BuildRequest::for_discipline(""),
             augments: None,
+            automatic_stim: false,
             mode: if advice.is_some() || game_tools::preview_only(&normalized) {
                 BuildMode::Preview
             } else {
@@ -123,6 +127,7 @@ impl BuildDraft {
     pub fn from_request(request: BuildRequest, mode: BuildMode, russian: bool) -> Self {
         Self {
             augments: Some(request.augments.clone()),
+            automatic_stim: false,
             request,
             mode,
             russian,
@@ -193,8 +198,17 @@ impl BuildDraft {
         text = text
             .replace("fortune на крит", "fortune")
             .replace("zeal на алакрити", "zeal");
+        let field = self.next_field();
+        if field == Some(BuildField::Stim)
+            && matches!(
+                text.trim(),
+                "подбери сам" | "выбери сам" | "choose for me" | "pick for me"
+            )
+        {
+            text = "auto stim".into();
+        }
         // A bare rating is meaningful only while answering the augment question.
-        if self.next_field() == Some(BuildField::Augments) {
+        if field == Some(BuildField::Augments) {
             let tiers = ratings::augment_tiers(catalog);
             let offered: Vec<_> = if self.augment_options.is_empty() {
                 tiers.iter().map(|&(rating, _)| rating).collect()
@@ -302,14 +316,22 @@ impl BuildDraft {
                 self.request.alacrity_reserve = None;
             }
         }
-        if let Some(stim) = choices.stim {
-            if self.role().is_some() && !allowed_stims(self.role()).contains(&stim) {
-                return Err(self.message(
-                    "Этот стим не подходит выбранной роли.",
-                    "That stim is not available for this role.",
-                ));
+        match choices.stim {
+            Some(StimChoice::Automatic) => {
+                self.request.stim = None;
+                self.automatic_stim = true;
             }
-            self.request.stim = Some(stim);
+            Some(StimChoice::Fixed(stim)) => {
+                if self.role().is_some() && !allowed_stims(self.role()).contains(&stim) {
+                    return Err(self.message(
+                        "Этот стим не подходит выбранной роли.",
+                        "That stim is not available for this role.",
+                    ));
+                }
+                self.request.stim = Some(stim);
+                self.automatic_stim = false;
+            }
+            None => {}
         }
         if let Some(guild) = modifiers.guild {
             self.request.guild = Some(guild);
@@ -383,7 +405,7 @@ impl BuildDraft {
         if self.request.guild.is_none() {
             return Some(BuildField::Guild);
         }
-        if self.request.stim.is_none() {
+        if self.request.stim.is_none() && !self.automatic_stim {
             return Some(BuildField::Stim);
         }
         let damage = self.role() == Some(Role::Damage);
@@ -449,6 +471,7 @@ impl BuildDraft {
                         Stim::Proficient => self.message("Жёлтый стим", "Yellow stim"),
                         Stim::Fortitude => self.message("Синий стим", "Blue stim"),
                     })
+                    .chain(std::iter::once(self.message("Подбери сам", "Choose for me")))
                     .collect(),
             ),
             BuildField::Reserve => (
@@ -518,10 +541,16 @@ fn allowed_stims(role: Option<Role>) -> Vec<Stim> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum StimChoice {
+    Fixed(Stim),
+    Automatic,
+}
+
 #[derive(Default)]
 struct Explicit {
     augments: Option<Augments>,
-    stim: Option<Stim>,
+    stim: Option<StimChoice>,
     reserve: Option<AlacrityReserve>,
     priority: Option<DpsPriority>,
     residual: String,
@@ -553,6 +582,12 @@ impl Explicit {
             ("синим стимом", 1, 3),
             ("blue stim", 1, 3),
             ("fortitude stim", 1, 3),
+            ("автоподбор стима", 1, 4),
+            ("подбери стим сам", 1, 4),
+            ("стим подбери сам", 1, 4),
+            ("auto stim", 1, 4),
+            ("choose the stim for me", 1, 4),
+            ("pick the stim for me", 1, 4),
             ("без запаса", 2, 0),
             ("no reserve", 2, 0),
             ("without reserve", 2, 0),
@@ -594,10 +629,11 @@ impl Explicit {
                     1 => set(
                         &mut result.stim,
                         [
-                            Stim::None,
-                            Stim::Versatile,
-                            Stim::Proficient,
-                            Stim::Fortitude,
+                            StimChoice::Fixed(Stim::None),
+                            StimChoice::Fixed(Stim::Versatile),
+                            StimChoice::Fixed(Stim::Proficient),
+                            StimChoice::Fixed(Stim::Fortitude),
+                            StimChoice::Automatic,
                         ][value],
                     )?,
                     2 => set(

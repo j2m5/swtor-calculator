@@ -105,15 +105,55 @@ fn build_choices_discipline_and_role_specific_sequence() {
             .unwrap();
         let question = draft.next_question(&catalog).unwrap();
         assert_eq!(question.field, BuildField::Stim, "{draft:?}");
-        assert_eq!(question.options.len(), 2);
-        assert!(
-            question.options.contains(&stim_option.into()),
-            "{question:?}"
-        );
+        let (none, automatic) = if draft.russian {
+            ("Без стима", "Подбери сам")
+        } else {
+            ("No stim", "Choose for me")
+        };
+        assert_eq!(question.options, [stim_option, none, automatic]);
         let draft = draft.answer("no stim", &catalog).unwrap();
         assert!(draft.next_question(&catalog).is_none(), "{draft:?}");
         assert!(draft.to_request().is_ok());
     }
+}
+
+#[test]
+fn automatic_stim_is_explicit_and_can_be_replaced_by_a_fixed_choice() {
+    let catalog = Catalog::load();
+    let pending = BuildDraft::start(
+        "Build Watchman, 318 augments, Fortune, no reserve, balance",
+        &catalog,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        pending.next_question(&catalog).unwrap().field,
+        BuildField::Stim
+    );
+    let mut previous_version = serde_json::to_value(&pending).unwrap();
+    previous_version.as_object_mut().unwrap().remove("automatic_stim");
+    let restored: BuildDraft = serde_json::from_value(previous_version).unwrap();
+    assert_eq!(restored, pending);
+    for choice in ["Choose for me", "подбери стим сам"] {
+        let automatic = pending.answer(choice, &catalog).unwrap();
+        assert_eq!(automatic.to_request().unwrap().stim, None);
+        let fixed = automatic.answer("no stim", &catalog).unwrap();
+        assert_eq!(fixed.to_request().unwrap().stim, Some(Stim::None));
+        let automatic = fixed.answer("rebuild with auto stim", &catalog).unwrap();
+        assert_eq!(automatic.to_request().unwrap().stim, None);
+    }
+    assert!(pending.answer("auto stim and yellow stim", &catalog).is_err());
+    let unspecified = BuildDraft::start("Build Watchman", &catalog, false)
+        .unwrap()
+        .answer("Choose for me", &catalog)
+        .unwrap();
+    let draft = unspecified
+        .answer("318 augments, Fortune, no reserve, balance", &catalog)
+        .unwrap();
+    assert_eq!(
+        draft.next_question(&catalog).unwrap().field,
+        BuildField::Stim
+    );
 }
 
 #[test]
