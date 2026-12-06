@@ -154,14 +154,57 @@ try {
     Invoke-PointerClick $window 715 53
     $operations = Save-ScreenCase 'operations-list'
     Invoke-PointerClick $window 160 108
-    $pylons = Save-ScreenCase 'pylons-calibration'
+    $pylons = Save-ScreenCase 'pylons-initial'
     if ([SwtorScreensPixels]::Digest($operations,30,85,1400,600) -eq [SwtorScreensPixels]::Digest($pylons,30,85,1400,600)) { throw 'Operations link did not open the pylon screen.' }
-    Invoke-PointerClick $window 1150 507
-    $rotation = Save-ScreenCase 'pylons-rotation'
-    if ([SwtorScreensPixels]::Digest($pylons,726,119,574,480) -eq [SwtorScreensPixels]::Digest($rotation,726,119,574,480)) { throw 'Pylon rotation mode did not change visible controls.' }
-    Invoke-PointerClick $window 1125 557
-    $turned = Save-ScreenCase 'pylons-turned'
-    if ([SwtorScreensPixels]::Digest($rotation,969,383,88,88) -eq [SwtorScreensPixels]::Digest($turned,969,383,88,88)) { throw 'Pylon right turn did not change current row center symbol.' }
+    foreach ($x in 247,456,926,1128) {
+        if ([SwtorScreensPixels]::Digest($pylons,$x,180,118,30) -eq [SwtorScreensPixels]::Digest($operations,$x,180,118,30)) { throw "Missing palette or direction heading above the pylon board at x=$x." }
+    }
+    Invoke-PointerClick $window 195 261
+    $partial = Save-ScreenCase 'pylons-one-color'
+    if ([SwtorScreensPixels]::Digest($partial,172,236,48,50) -eq [SwtorScreensPixels]::Digest($pylons,172,236,48,50)) { throw 'One click on the red edges button must visibly select it.' }
+    foreach ($x in 626,818) {
+        if ([SwtorScreensPixels]::Digest($partial,$x,228,56,56) -eq [SwtorScreensPixels]::Digest($pylons,$x,228,56,56)) { throw 'One edges selection must confirm both outer symbols.' }
+    }
+    if ([SwtorScreensPixels]::Digest($partial,722,228,56,56) -ne [SwtorScreensPixels]::Digest($pylons,722,228,56,56)) { throw 'Selecting the edges changed the center symbol.' }
+    foreach ($x in 456,926) {
+        if ([SwtorScreensPixels]::Digest($partial,$x,240,118,40) -ne [SwtorScreensPixels]::Digest($pylons,$x,240,118,40)) { throw 'Choosing edges alone revealed a turn hint.' }
+    }
+
+    # Seven more clicks finish four rows, mixing entry order and including a tie and a match.
+    Invoke-PointerClick $window 1305 261  # red edges, green center: right 1
+    Invoke-PointerClick $window 1259 561  # blue center first
+    Invoke-PointerClick $window 425 361   # green edges
+    Invoke-PointerClick $window 1305 461  # green center first
+    Invoke-PointerClick $window 379 561   # blue edges: match
+    Invoke-PointerClick $window 1075 361  # red center: left 1
+    Invoke-PointerClick $window 287 461   # white edges: either 3
+    $complete = Save-ScreenCase 'pylons-eight-clicks'
+    foreach ($y in 240,340,440,540) {
+        foreach ($x in 456,926) {
+            if ([SwtorScreensPixels]::Digest($complete,$x,$y,118,40) -eq [SwtorScreensPixels]::Digest($pylons,$x,$y,118,40)) { throw "Missing turn count after eight clicks at $x,$y." }
+        }
+    }
+    # Sample the interior of each count's background, away from text and borders.
+    $accent = [SwtorScreensPixels]::Digest($complete,938,250,6,6)
+    $plain = [SwtorScreensPixels]::Digest($complete,468,250,6,6)
+    if ($accent -eq $plain -or [SwtorScreensPixels]::Digest($complete,468,350,6,6) -ne $accent -or
+        [SwtorScreensPixels]::Digest($complete,938,350,6,6) -ne $plain -or
+        [SwtorScreensPixels]::Digest($complete,468,450,6,6) -ne $accent -or
+        [SwtorScreensPixels]::Digest($complete,938,450,6,6) -ne $accent) { throw 'Shorter turns and both equal three-turn routes must be highlighted.' }
+    if ([SwtorScreensPixels]::Digest($complete,690,588,120,18) -eq [SwtorScreensPixels]::Digest($pylons,690,588,120,18)) { throw 'A matching row needs a visible match label.' }
+
+    Invoke-PointerClick $window 1213 261  # correct the first center to yellow: either 3
+    $corrected = Save-ScreenCase 'pylons-corrected'
+    if ([SwtorScreensPixels]::Digest($corrected,468,250,6,6) -ne $accent -or
+        [SwtorScreensPixels]::Digest($corrected,926,240,118,40) -eq [SwtorScreensPixels]::Digest($complete,926,240,118,40) -or
+        [SwtorScreensPixels]::Digest($corrected,150,315,1200,300) -ne [SwtorScreensPixels]::Digest($complete,150,315,1200,300)) { throw 'A one-click correction must update only its row.' }
+    Invoke-PointerClick $window 750 642
+    $reset = Save-ScreenCase 'pylons-reset'
+    foreach ($y in 240,340,440,540) {
+        foreach ($x in 456,926) {
+            if ([SwtorScreensPixels]::Digest($reset,$x,$y,118,40) -ne [SwtorScreensPixels]::Digest($pylons,$x,$y,118,40)) { throw 'Reset must clear all turn hints.' }
+        }
+    }
     Invoke-PointerClick $window 90 101
     $back = Save-ScreenCase 'operations-back'
     if ([SwtorScreensPixels]::Digest($operations,30,85,1400,600) -ne [SwtorScreensPixels]::Digest($back,30,85,1400,600)) { throw 'Pylon back did not restore operations list.' }
@@ -178,7 +221,7 @@ try {
         measure_directory = $directory; isolated_data_directory = $dataDirectory
         ink = @{ initial_pie = $emptyPieInk; initial_bars = $emptyColumnInk; equipped_pie = $pieInk; equipped_bars = $columnInk }
         snapshots = @{ initial = $initial; equipped = $equipped; returned = $returned }
-        checks = @('Details pie at defaults', 'empty equipment zero columns', 'real purchase/equip Accuracy918', 'live pie and column refresh', 'pie legend selection', 'column legend selection', 'operations and pylons open', 'pylon rotation mode and right turn', 'pylon back', 'home retains bag, gear, stats and pixels')
+        checks = @('Details pie at defaults', 'empty equipment zero columns', 'real purchase/equip Accuracy918', 'live pie and column refresh', 'pie legend selection', 'column legend selection', 'operations and pylons open', 'four pylon rows in eight clicks', 'shortest turns, ties and color matches', 'one-click correction and reset', 'pylon back', 'home retains bag, gear, stats and pixels')
     }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath))
     [IO.File]::WriteAllText($OutputPath, (ConvertTo-Json $result -Depth 8))
