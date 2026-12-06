@@ -57,6 +57,34 @@ function Save-ScreenCase([string]$Name) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Screenshot was not captured: $Name" }
     return $path
 }
+function Assert-GeneratedPylon([string]$Picture, [string]$Phase) {
+    # Read the selected border above each icon before sending any input.
+    $colors = @()
+    $bitmap = [Drawing.Bitmap]::new($Picture)
+    try {
+        foreach ($row in 0..3) {
+            foreach ($firstX in 195,1075) {
+                $selected = @(foreach ($color in 0..5) {
+                    $x = [int][Math]::Floor(($firstX + 46 * $color) * $bitmap.Width / 1500)
+                    $y = [int][Math]::Floor((240 + 100 * $row) * $bitmap.Height / 745)
+                    $border = $bitmap.GetPixel($x,$y)
+                    if ($border.R -gt 190 -and $border.G -gt 150 -and $border.B -lt 165) { $color }
+                })
+                if ($selected.Count -ne 1) { throw "Expected one selected color at row $row, palette $firstX on $Phase." }
+                $colors += $selected[0]
+            }
+        }
+    } finally { $bitmap.Dispose() }
+    foreach ($row in 0..3) {
+        Invoke-PointerClick $window (195 + 46 * $colors[2*$row]) (261 + 100*$row)
+        Invoke-PointerClick $window (1075 + 46 * $colors[2*$row+1]) (261 + 100*$row)
+    }
+    $reselected = Save-ScreenCase ("pylons-$Phase-reselected")
+    if ([SwtorScreensPixels]::Digest($Picture,150,215,1200,392) -ne [SwtorScreensPixels]::Digest($reselected,150,215,1200,392)) {
+        throw "The generated symbols, selections or turn counts on $Phase needed extra clicks."
+    }
+    $colors
+}
 function Assert-SameInventory($Before, $After, [string]$Phase) {
     if (($Before.bag_catalog_ids -join ',') -ne ($After.bag_catalog_ids -join ',') -or
         ($Before.gear_catalog_ids -join ',') -ne ($After.gear_catalog_ids -join ',') -or
@@ -159,18 +187,20 @@ try {
     foreach ($x in 247,456,926,1128) {
         if ([SwtorScreensPixels]::Digest($pylons,$x,180,118,30) -eq [SwtorScreensPixels]::Digest($operations,$x,180,118,30)) { throw "Missing palette or direction heading above the pylon board at x=$x." }
     }
-    Invoke-PointerClick $window 195 261
+    $initialColors = @(Assert-GeneratedPylon $pylons 'open')
+    $differentEdge = ($initialColors[0] + 1) % 6
+    Invoke-PointerClick $window (195 + 46 * $differentEdge) 261
     $partial = Save-ScreenCase 'pylons-one-color'
-    if ([SwtorScreensPixels]::Digest($partial,172,236,48,50) -eq [SwtorScreensPixels]::Digest($pylons,172,236,48,50)) { throw 'One click on the red edges button must visibly select it.' }
     foreach ($x in 626,818) {
-        if ([SwtorScreensPixels]::Digest($partial,$x,228,56,56) -eq [SwtorScreensPixels]::Digest($pylons,$x,228,56,56)) { throw 'One edges selection must confirm both outer symbols.' }
+        if ([SwtorScreensPixels]::Digest($partial,$x,228,56,56) -eq [SwtorScreensPixels]::Digest($pylons,$x,228,56,56)) { throw 'One edges selection must change both outer symbols.' }
     }
     if ([SwtorScreensPixels]::Digest($partial,722,228,56,56) -ne [SwtorScreensPixels]::Digest($pylons,722,228,56,56)) { throw 'Selecting the edges changed the center symbol.' }
     foreach ($x in 456,926) {
-        if ([SwtorScreensPixels]::Digest($partial,$x,240,118,40) -ne [SwtorScreensPixels]::Digest($pylons,$x,240,118,40)) { throw 'Choosing edges alone revealed a turn hint.' }
+        if ([SwtorScreensPixels]::Digest($partial,$x,240,118,40) -eq [SwtorScreensPixels]::Digest($pylons,$x,240,118,40)) { throw 'Changing just the edges must update both counts using the generated center.' }
     }
 
-    # Seven more clicks finish four rows, mixing entry order and including a tie and a match.
+    # Enter a known board in eight clicks to check the visible directions, tie and match.
+    Invoke-PointerClick $window 195 261   # red edges
     Invoke-PointerClick $window 1305 261  # red edges, green center: right 1
     Invoke-PointerClick $window 1259 561  # blue center first
     Invoke-PointerClick $window 425 361   # green edges
@@ -179,11 +209,6 @@ try {
     Invoke-PointerClick $window 1075 361  # red center: left 1
     Invoke-PointerClick $window 287 461   # white edges: either 3
     $complete = Save-ScreenCase 'pylons-eight-clicks'
-    foreach ($y in 240,340,440,540) {
-        foreach ($x in 456,926) {
-            if ([SwtorScreensPixels]::Digest($complete,$x,$y,118,40) -eq [SwtorScreensPixels]::Digest($pylons,$x,$y,118,40)) { throw "Missing turn count after eight clicks at $x,$y." }
-        }
-    }
     # Sample the interior of each count's background, away from text and borders.
     $accent = [SwtorScreensPixels]::Digest($complete,938,250,6,6)
     $plain = [SwtorScreensPixels]::Digest($complete,468,250,6,6)
@@ -191,20 +216,18 @@ try {
         [SwtorScreensPixels]::Digest($complete,938,350,6,6) -ne $plain -or
         [SwtorScreensPixels]::Digest($complete,468,450,6,6) -ne $accent -or
         [SwtorScreensPixels]::Digest($complete,938,450,6,6) -ne $accent) { throw 'Shorter turns and both equal three-turn routes must be highlighted.' }
-    if ([SwtorScreensPixels]::Digest($complete,690,588,120,18) -eq [SwtorScreensPixels]::Digest($pylons,690,588,120,18)) { throw 'A matching row needs a visible match label.' }
+    if ([SwtorScreensPixels]::Digest($complete,690,593,120,11) -eq [SwtorScreensPixels]::Digest($complete,690,293,120,11)) { throw 'A matching row needs a visible match label.' }
 
-    Invoke-PointerClick $window 1213 261  # correct the first center to yellow: either 3
+    Invoke-PointerClick $window 1075 261  # correct the first center to red: match
     $corrected = Save-ScreenCase 'pylons-corrected'
-    if ([SwtorScreensPixels]::Digest($corrected,468,250,6,6) -ne $accent -or
-        [SwtorScreensPixels]::Digest($corrected,926,240,118,40) -eq [SwtorScreensPixels]::Digest($complete,926,240,118,40) -or
+    if ([SwtorScreensPixels]::Digest($corrected,456,240,118,40) -ne [SwtorScreensPixels]::Digest($complete,456,540,118,40) -or
+        [SwtorScreensPixels]::Digest($corrected,926,240,118,40) -ne [SwtorScreensPixels]::Digest($complete,926,540,118,40) -or
         [SwtorScreensPixels]::Digest($corrected,150,315,1200,300) -ne [SwtorScreensPixels]::Digest($complete,150,315,1200,300)) { throw 'A one-click correction must update only its row.' }
     Invoke-PointerClick $window 750 642
     $reset = Save-ScreenCase 'pylons-reset'
-    foreach ($y in 240,340,440,540) {
-        foreach ($x in 456,926) {
-            if ([SwtorScreensPixels]::Digest($reset,$x,$y,118,40) -ne [SwtorScreensPixels]::Digest($pylons,$x,$y,118,40)) { throw 'Reset must clear all turn hints.' }
-        }
-    }
+    $null = Assert-GeneratedPylon $reset 'reset'
+    # The edited board has two red centers. A freshly shuffled board has unique centers.
+    if ([SwtorScreensPixels]::Digest($reset,150,215,1200,392) -eq [SwtorScreensPixels]::Digest($corrected,150,215,1200,392)) { throw 'Reset kept the edited board.' }
     Invoke-PointerClick $window 90 101
     $back = Save-ScreenCase 'operations-back'
     if ([SwtorScreensPixels]::Digest($operations,30,85,1400,600) -ne [SwtorScreensPixels]::Digest($back,30,85,1400,600)) { throw 'Pylon back did not restore operations list.' }
@@ -221,7 +244,7 @@ try {
         measure_directory = $directory; isolated_data_directory = $dataDirectory
         ink = @{ initial_pie = $emptyPieInk; initial_bars = $emptyColumnInk; equipped_pie = $pieInk; equipped_bars = $columnInk }
         snapshots = @{ initial = $initial; equipped = $equipped; returned = $returned }
-        checks = @('Details pie at defaults', 'empty equipment zero columns', 'real purchase/equip Accuracy918', 'live pie and column refresh', 'pie legend selection', 'column legend selection', 'operations and pylons open', 'four pylon rows in eight clicks', 'shortest turns, ties and color matches', 'one-click correction and reset', 'pylon back', 'home retains bag, gear, stats and pixels')
+        checks = @('Details pie at defaults', 'empty equipment zero columns', 'real purchase/equip Accuracy918', 'live pie and column refresh', 'pie legend selection', 'column legend selection', 'generated pylon selections and hints on open and reset', 'shortest turns, ties and color matches', 'one-click correction', 'pylon back', 'home retains bag, gear, stats and pixels')
     }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath))
     [IO.File]::WriteAllText($OutputPath, (ConvertTo-Json $result -Depth 8))

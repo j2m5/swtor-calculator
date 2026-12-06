@@ -4,7 +4,7 @@ import { GameTouchArea } from "cursors.slint";
 import { BrowserBoldText, ReadingText } from "typography.slint";
 
 export struct PylonRow {
-    target: int, center: int, target-chosen: bool, center-chosen: bool,
+    target: int, center: int,
     left-steps: int, right-steps: int,
 }
 
@@ -68,8 +68,8 @@ component TurnCount inherits Rectangle {
     border-color: #42798c; border-radius: 5px;
     BrowserBoldText {
         width: parent.width; height: parent.height;
-        text: root.steps < 0 ? "—" : root.left ? "← " + root.steps : root.steps + " →";
-        color: root.shortest ? #f6d589 : root.steps < 0 ? #748c98 : #b4c3ca;
+        text: root.left ? "← " + root.steps : root.steps + " →";
+        color: root.shortest ? #f6d589 : #b4c3ca;
         font-size: 19px; horizontal-alignment: center; vertical-alignment: center;
     }
 }
@@ -83,12 +83,12 @@ component PylonLevel inherits Rectangle {
 
     edge-palette := ColorPalette {
         x: 24px; y: (parent.height - self.height) / 2; label: "Края";
-        selected: root.level.target-chosen ? root.level.target : -1;
+        selected: root.level.target;
         picked(color) => { root.select-color(false, color); }
     }
     center-palette := ColorPalette {
         x: parent.width - self.width - edge-palette.x; y: edge-palette.y; label: "Центр";
-        selected: root.level.center-chosen ? root.level.center : -1;
+        selected: root.level.center;
         picked(color) => { root.select-color(true, color); }
     }
 
@@ -104,7 +104,6 @@ component PylonLevel inherits Rectangle {
         x: (root.width - self.width) / 2 + (column - 1) * 96px; y: 7px;
         width: 68px; height: 68px;
         color-index: column == 1 ? root.level.center : root.level.target;
-        opacity: (column == 1 ? root.level.center-chosen : root.level.target-chosen) ? 1 : 0.4;
     }
     if root.level.left-steps == 0: ReadingText {
         x: (parent.width - self.width) / 2; y: 73px; width: 120px; height: 18px;
@@ -142,7 +141,7 @@ export component OperationsPage inherits Rectangle {
         }
         ReadingText {
             y: 43px; width: parent.width; height: 26px;
-            text: "Выберите цвет краёв и цвет центра на каждом ярусе.";
+            text: "Сверьте раскладку с пилоном в игре. Если цвет отличается, выберите нужный символ в палитре.";
             font-size: 16px; color: #b4c3ca; horizontal-alignment: center; vertical-alignment: center;
         }
 
