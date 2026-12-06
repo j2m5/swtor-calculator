@@ -1,4 +1,38 @@
 //! Player-facing diagnostics in the language of the active chat turn.
+use super::{game_tools, installed_augment_counts, installed_augments_summary, ratings, ChatMessage};
+use swtor_core::{Catalog, Character};
+
+pub(super) fn augment_install_failure(
+    error: &str,
+    scope: &game_tools::Scope,
+    conversation: &[ChatMessage],
+    catalog: &Catalog,
+    character: &Character,
+) -> Option<String> {
+    if !(error.starts_with("Stale or ambiguous owned item ID ")
+        || error == "Modification is not in inventory")
+        || scope.allowed.len() != 1
+        || !scope.allowed.contains("install")
+        || scope.save
+    {
+        return None;
+    }
+    let order = game_tools::request_text(conversation);
+    if !order.split(|c: char| !c.is_alphanumeric()).any(ratings::augment)
+        || character.inventory.iter().flatten().any(|owned| {
+            catalog.items.get(owned.item).is_some_and(|item| item.category == "augment")
+        })
+    {
+        return None;
+    }
+    let installed = installed_augments_summary(&installed_augment_counts(catalog, character), scope.russian);
+    Some(if scope.russian {
+        format!("В сумке нет свободных аугментов для установки. {installed} Все чаты используют персонажа с главного экрана.")
+    } else {
+        format!("There are no loose augments in your inventory to install. {installed} All chats use the character on the main screen.")
+    })
+}
+
 pub(super) fn missed_floor(error: &str, russian: bool) -> Option<String> {
     let (reason, values) = error.split_once(" (").unwrap_or((error, ""));
     let (message, hint) = match (reason, russian) {

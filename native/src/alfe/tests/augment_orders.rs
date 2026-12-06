@@ -335,6 +335,37 @@ fn engineering_augment_orders_apply_to_new_and_completed_builds() {
 }
 
 #[test]
+fn failed_augment_install_reports_the_equipped_ratings_and_the_empty_bag() {
+    use swtor_core::alfe::{assemble, Augments, BuildRequest};
+
+    let catalog = Catalog::load();
+    let searched_item = catalog.items.iter()
+        .position(|item| item.name == "Superior Accuracy Augment 86").unwrap();
+    for (prompt, augments, expected, bag_message) in [
+        ("новые ауги не появились в вещах, вставь их", Augments::Lowest, "286 × 14", "сумке"),
+        ("Install the new augs", Augments::Rating(318), "318 × 14", "inventory"),
+    ] {
+        let mut history = last_augmented_build();
+        history.extend(chat(prompt));
+        let mut active = BuildRequest::for_discipline("Focus");
+        active.augments = augments;
+        let player = assemble(&catalog, &active).unwrap();
+        let parent = player.equipment[0].unwrap();
+        let mut model = super::Script {
+            replies: vec![call("sockets", "prepare_actions", json!({"actions":[{
+                "type":"install","parent_id":parent.id,"modification_id":searched_item
+            }]}))],
+            seen: vec![],
+        };
+        let reply = super::run_with_backend(
+            &mut model, &catalog, &player, &history, &AtomicBool::new(false), |_| {},
+        ).unwrap();
+        assert!(reply.character.is_none());
+        assert!(reply.text.contains(expected) && reply.text.contains(bag_message), "{}", reply.text);
+    }
+}
+
+#[test]
 fn every_catalog_augment_grade_equips_by_rating_and_series() {
     let catalog = Catalog::load();
     let mut grades = BTreeMap::<u32, BTreeSet<u32>>::new();

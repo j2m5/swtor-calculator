@@ -1516,17 +1516,13 @@ fn run_with_backend_inner(
                 name.as_str(),
                 "prepare_actions" | "buy_items" | "save_build"
             ) {
-                if let Some(question) = result["error"]
-                    .as_str()
-                    .and_then(|error| clarification_for_error(error, &scope, conversation))
-                {
-                    return Ok(TurnResult {
-                        text: question,
-                        character: None,
-                        save_name: None,
-                        ask_save_name: false,
-                        reports,
-                    });
+                if let Some(error) = result["error"].as_str() {
+                    let message = diagnostics::augment_install_failure(
+                        error, &scope, conversation, catalog, character,
+                    ).or_else(|| clarification_for_error(error, &scope, conversation));
+                    if let Some(text) = message {
+                        return Ok(TurnResult { reports, ..TurnResult::answer(text) });
+                    }
                 }
             }
             if name == "clarify" {
@@ -1948,6 +1944,21 @@ fn installed_augment_counts(catalog: &Catalog, character: &Character) -> BTreeMa
     counts
 }
 
+fn installed_augments_summary(counts: &BTreeMap<u32, usize>, russian: bool) -> String {
+    if counts.is_empty() {
+        return if russian { "Аугменты не установлены." } else { "No augments are installed." }.into();
+    }
+    let distribution = counts.iter()
+        .map(|(rating, count)| format!("{rating} × {count}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if russian {
+        format!("Установлены аугменты {distribution}.")
+    } else {
+        format!("Installed augment ratings are {distribution}.")
+    }
+}
+
 fn build_summary(
     catalog: &Catalog,
     character: &Character,
@@ -1999,27 +2010,8 @@ fn build_summary(
         });
     }
     if mixed {
-        let distribution = augment_counts
-            .iter()
-            .map(|(rating, count)| format!("{rating} × {count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        if distribution.is_empty() {
-            text.push_str(if russian {
-                "Аугменты не установлены.\n"
-            } else {
-                "No augments are installed.\n"
-            });
-        } else {
-            text.push_str(&format!(
-                "{} {distribution}.\n",
-                if russian {
-                    "Установлены аугменты"
-                } else {
-                    "Installed augment ratings are"
-                },
-            ));
-        }
+        text.push_str(&installed_augments_summary(&augment_counts, russian));
+        text.push('\n');
     }
     let accuracy = request.accuracy_target_with_buffs(&profile, &character.buffs);
     match accuracy {
