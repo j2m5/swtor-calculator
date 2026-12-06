@@ -1,10 +1,11 @@
-# Real Windows pointer/Unicode keyboard coverage. Build the actual preview first.
+﻿# Real Windows pointer/Unicode keyboard coverage. Build the actual preview first.
 # Uses a deterministic loopback server and isolated SQLite data; never user data.
 # Run serially in a free desktop session at -ScaleFactor 1 and -ScaleFactor 1.5.
 [CmdletBinding()]
 param(
     [string]$Executable = '',
     [string]$OutputPath = '',
+    [switch]$BuildChoicesOnly,
     [ValidateScript({ $_ -eq 1 -or $_ -eq 1.5 })][double]$ScaleFactor = 1,
     [ValidateRange(1,120)][int]$TimeoutSeconds = 30
 )
@@ -14,6 +15,15 @@ if (-not $Executable) { $Executable = Join-Path $PSScriptRoot '../target/release
 if (-not $OutputPath) { $OutputPath = Join-Path $PSScriptRoot ('../target/alfe-smoke-' + $ScaleFactor.ToString([Globalization.CultureInfo]::InvariantCulture) + '.json') }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 . "$PSScriptRoot/builds-smoke-windows.ps1" -Executable $Executable -OutputPath $OutputPath -TimeoutSeconds $TimeoutSeconds -HelpersOnly
+if (-not ('SwtorAlfePlacement' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class SwtorAlfePlacement {
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
+}
+'@
+}
 
 function Read-AlfeInspection {
     $snapshot = Read-Inspection $process $directory
@@ -107,6 +117,9 @@ function Start-AlfeSession {
     $script:window = $process.MainWindowHandle
     if ($window -eq [IntPtr]::Zero) { throw 'Alfe smoke app has no native window.' }
     [void][SwtorMeasureWindow]::ShowWindow($window,9)
+    # A previous desktop run may leave Windows placing the large 150% window on
+    # the smaller secondary monitor. Keep real pointer targets on the main screen.
+    if (-not [SwtorAlfePlacement]::SetWindowPos($window,[IntPtr]::Zero,0,0,0,0,5)) { throw 'Cannot place smoke window on the main desktop.' }
     [SwtorMeasureWindow]::Activate($window)
     Start-Sleep -Milliseconds 300
     $client = New-Object 'SwtorMeasureWindow+Rect'
@@ -144,6 +157,7 @@ try {
     $fixture = Get-Content -Raw -Encoding UTF8 -LiteralPath $fixtureReady | ConvertFrom-Json
     Start-AlfeSession
     $initial = Read-AlfeInspection
+    if (-not $BuildChoicesOnly) {
     $memory.before_open = Measure-AlfeMemory 'calculator before opening Alfe'
     Invoke-PointerClick $window 145 705
     $empty = Wait-Alfe { param($s) $s.pages.alfe.opened } 'open empty chat'
@@ -178,7 +192,7 @@ try {
     Invoke-WindowKey $window 0x10
     Press-AlfeKey 0x0D
     Invoke-WindowKey $window 0x10 -Up
-    $constraint = 'with' + [char]0x00A0 + 'Zeal'
+    $constraint = 'with' + [char]0x00A0 + 'Zeal, 286 augments, red stim, no reserve, balance'
     Invoke-UnicodeText $window $constraint
     $draft = Read-AlfeInspection
     $expectedDraft = "Recommend a Vengeance build`n" + $constraint
@@ -343,7 +357,7 @@ try {
 
     # Full Vengeance build, actual save confirmation, reset and real library restore.
     Invoke-PointerClick $window 255 169
-    $null = Set-AlfeDraft 'Build Vengeance'
+    $null = Set-AlfeDraft 'Build Vengeance with 286 augments, Fortune, red stim, no reserve, balance'
     Invoke-PointerClick $window 1266 610
     $fullBuild = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.gear_catalog_ids | Where-Object { $_ -ge 0 }).Count -eq 14 } 'real full Vengeance build'
     $wrongTier = @($fullBuild.gear_catalog_ids | Where-Object { $bundledCatalog[$_].rating -ne 380 })
@@ -386,7 +400,7 @@ try {
 
     # Build empty augment sockets, then purchase two distinct copies and install one.
     Invoke-PointerClick $window 145 705
-    $null = Set-AlfeDraft 'Build Vengeance without augments with Zeal'
+    $null = Set-AlfeDraft 'Build Vengeance without augments with Zeal, red stim, no reserve, balance'
     Invoke-PointerClick $window 1266 610
     $withoutAugments = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.gear_catalog_ids | Where-Object { $_ -ge 0 }).Count -eq 14 -and
         @($s.pages.alfe.displayed_equipment | Where-Object { $_.detail -match '(?m)^Augment: .*Augment' }).Count -eq 0 } 'full build without augments'
@@ -436,7 +450,7 @@ try {
     Assert-AlfeCharacter $restored $help 'local capabilities'
     $checks.Add('help button explains capabilities and combat DPS limit locally')
 
-    $null = Set-AlfeDraft 'Build Vengeance'
+    $null = Set-AlfeDraft 'Build Vengeance with 286 augments, Fortune, red stim, no reserve, balance'
     Invoke-PointerClick $window 1266 610
     $built = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and $s.pages.alfe.undo_id -ne '' } 'applied build has undo'
     Press-AlfeKey 0x1B
@@ -474,6 +488,10 @@ try {
         throw 'Undo did not restore the equipped items and installed modifications.'
     }
     $checks.Add('manual changes invalidate undo; refit locks implants, previews free bag gear, applies on click and rolls back on click')
+    }
+
+    . "$PSScriptRoot/alfe-build-choices-cases.ps1"
+    Invoke-BuildChoicesAcceptance
 
     $result = [ordered]@{
         passed = $true; mode = 'real Windows pointer and Unicode keyboard with deterministic local HTTP model'
@@ -489,6 +507,9 @@ try {
     Write-Output "Alfe smoke passed: $OutputPath"
 } catch {
     Save-SmokeScreenshot $process '-failed'
+    $failure = [ordered]@{ passed = $false; error = $_.Exception.Message; executable = $Executable; executable_sha256 = $ExecutableSha256; scale_factor = $ScaleFactor; isolated_data_directory = $dataDirectory; measure_directory = $directory; checks = @($checks); snapshots = $snapshots }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath))
+    [IO.File]::WriteAllText($OutputPath,(ConvertTo-Json $failure -Depth 14))
     throw
 } finally {
     if ($null -ne $process) { Stop-LaunchedTree $process; $process.Dispose() }

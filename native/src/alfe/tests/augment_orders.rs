@@ -331,7 +331,7 @@ fn augment_fixture(discipline: &str, rating: Option<u32>) -> ProviderConfig {
 
 #[test]
 fn engineering_augment_orders_apply_to_new_and_completed_builds() {
-    check_engineering_augment_orders(engineering_fixture);
+    check_engineering_augment_orders();
 }
 
 #[test]
