@@ -1,6 +1,8 @@
 //! Verified, bounded alternatives for the actual equipped character.
 use super::*;
+mod augments;
 use crate::{Buffs, Catalog, Character, OwnedItem, RawStats, Stats};
+pub use augments::*;
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Ordering,
@@ -233,7 +235,11 @@ fn score(search: &refit::Search<'_>, c: &refit::Candidate) -> build::Score {
     )
 }
 
-fn compare(search: &refit::Search<'_>, a: &refit::Candidate, b: &refit::Candidate) -> Ordering {
+fn compare_stats(
+    search: &refit::Search<'_>,
+    a: &refit::Candidate,
+    b: &refit::Candidate,
+) -> Ordering {
     b.reached()
         .cmp(&a.reached())
         .then_with(|| a.violations.cmp(&b.violations))
@@ -255,6 +261,10 @@ fn compare(search: &refit::Search<'_>, a: &refit::Candidate, b: &refit::Candidat
                 b.buffed_critical.cmp(&a.buffed_critical)
             }
         })
+}
+
+fn compare(search: &refit::Search<'_>, a: &refit::Candidate, b: &refit::Candidate) -> Ordering {
+    compare_stats(search, a, b)
         .then_with(|| a.cost.cmp(&b.cost))
         .then_with(|| a.touched.len().cmp(&b.touched.len()))
         .then_with(|| a.key.cmp(&b.key))

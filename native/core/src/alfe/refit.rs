@@ -156,6 +156,7 @@ fn identity(c: &Character) -> Vec<u64> {
         key.push(sockets.len() as u64);
         for socket in sockets {
             key.push(socket.map_or(0, |o| o.id));
+            key.push(socket.map_or(0, |o| o.item as u64 + 1));
         }
     }
     key.push(u64::MAX);
