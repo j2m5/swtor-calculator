@@ -1,5 +1,8 @@
-//! Opt-in synthetic provider evaluation. Never publishes a character or opens chat storage.
+//! Opt-in synthetic provider evaluation. Never publishes a user character.
 use super::*;
+
+#[path = "skill_live_tests/gear_advice.rs"]
+mod gear_advice;
 
 struct Counted {
     backend: Option<HttpBackend>,
