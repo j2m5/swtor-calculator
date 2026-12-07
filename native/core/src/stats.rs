@@ -263,13 +263,22 @@ impl Stats {
     }
 
     pub fn alacrity_rating_floor(gcd_seconds: f64, buffs: &Buffs) -> i64 {
+        Self::alacrity_rating_floor_with_bonus(gcd_seconds, buffs, 0.0)
+    }
+
+    pub(crate) fn alacrity_rating_floor_with_bonus(
+        gcd_seconds: f64,
+        buffs: &Buffs,
+        combat_bonus: f64,
+    ) -> i64 {
         if !gcd_seconds.is_finite() || gcd_seconds <= 0.0 {
             return i64::MAX;
         }
         Self::rating_for_percent(
             (1.5 / gcd_seconds - 1.0) * 100.0
                 - enabled(buffs.discipline_alacrity, 3.0)
-                - enabled(buffs.guild_alacrity, 5.0),
+                - enabled(buffs.guild_alacrity, 5.0)
+                - combat_bonus,
             0.3,
             3.2,
         )

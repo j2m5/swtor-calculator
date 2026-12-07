@@ -1,10 +1,11 @@
 //! Explicit GCD and guild modifiers. Unrecognized text remains available to
 //! the conservative build parser and the model's clarification loop.
-use swtor_core::alfe::{GcdTarget, GuildBonus};
+use swtor_core::alfe::{GcdTarget, GuildBonus, LightningAlacrity};
 
 pub(crate) struct Constraints {
     pub gcd: Option<GcdTarget>,
     pub guild: Option<GuildBonus>,
+    pub lightning_alacrity: Option<LightningAlacrity>,
     pub residual: String,
 }
 
@@ -36,6 +37,7 @@ impl Constraints {
                 GcdTarget::Standard => " GCD 1.4",
             });
         }
+        append_lightning(&mut order, self.lightning_alacrity.or(previous.lightning_alacrity));
         Some(order)
     }
 }
@@ -77,15 +79,17 @@ fn parse_tokens(tokens: &[&str]) -> Result<Constraints, String> {
     let mut result = Constraints {
         gcd: None,
         guild: None,
+        lightning_alacrity: None,
         residual: String::new(),
     };
     let mut removed = vec![false; tokens.len()];
+    result.lightning_alacrity = lightning_choice(tokens, &mut removed)?;
     for (i, token) in tokens.iter().enumerate() {
         if !matches!(*token, "gcd" | "гкд") {
             continue;
         }
         let next = gcd_number_index(tokens, i);
-        let after = tokens.get(next).and_then(|v| gcd_value(v));
+        let after = tokens.get(next).and_then(|v| window_gcd_value(v, result.lightning_alacrity));
         let before = i
             .checked_sub(1)
             .and_then(|j| {
@@ -95,7 +99,7 @@ fn parse_tokens(tokens: &[&str]) -> Result<Constraints, String> {
                     Some(j)
                 }
             })
-            .and_then(|j| gcd_value(tokens[j]).map(|v| (j, v)));
+            .and_then(|j| window_gcd_value(tokens[j], result.lightning_alacrity).map(|v| (j, v)));
         let (begin, mut end, value) = match (after, before) {
             (Some(value), None) => (i, next + 1, value),
             (None, Some((begin, value))) => (begin, i + 1, value),
@@ -118,6 +122,30 @@ fn parse_tokens(tokens: &[&str]) -> Result<Constraints, String> {
         }
         result.gcd = Some(value);
         consume(&tokens, &mut removed, begin, end);
+    }
+    // A unit makes "for 1.3s" an explicit time target, even without the GCD label.
+    for (i, token) in tokens.iter().enumerate() {
+        if removed[i] { continue; }
+        let split = token.find(|c: char| c.is_alphabetic()).unwrap_or(token.len());
+        let suffix_unit = split < token.len() && unit(&token[split..]);
+        let separate_unit = tokens.get(i + 1).is_some_and(|next| unit(next));
+        let numeric = token[..split].replace(',', ".").parse::<f64>().ok();
+        if !(suffix_unit || separate_unit) || !numeric.is_some_and(|value| (1.0..=1.5).contains(&value)) {
+            continue;
+        }
+        let value = window_gcd_value(token, result.lightning_alacrity)
+            .ok_or("Clarify the GCD: supported values are 1.4 and 1.3 seconds")?;
+        let end = i + 1 + usize::from(separate_unit);
+        if tokens.get(end).is_some_and(|next| matches!(*next, "%" | "-" | "/" | "or" | "или"))
+            || i.checked_sub(1).is_some_and(|previous| matches!(tokens[previous], "-" | "−" | "–" | "—" | "/" | "or" | "или"))
+            || negation_start(tokens, i).is_some() {
+            return Err("Clarify the exact GCD: choose 1.4 or 1.3 seconds".into());
+        }
+        if result.gcd.is_some_and(|previous| previous != value) {
+            return Err("Clarify conflicting GCD targets: choose 1.4 or 1.3 seconds".into());
+        }
+        result.gcd = Some(value);
+        consume(tokens, &mut removed, i, end);
     }
     let mut excludes_zeal = false;
     let mut i = 0;
@@ -172,6 +200,9 @@ fn parse_tokens(tokens: &[&str]) -> Result<Constraints, String> {
             } else if let Some(detail_end) = alacrity_detail(tokens, end) {
                 bonus = Some(GuildBonus::Alacrity);
                 end = detail_end;
+            } else if result.gcd == Some(GcdTarget::Fast)
+                && fast_guild_suffix(tokens, &removed, i) {
+                bonus = Some(GuildBonus::Alacrity);
             }
         } else if let Some(detail_end) = alacrity_detail(tokens, i) {
             if tokens.get(detail_end).is_some_and(|v| guild_word(v)) {
@@ -221,6 +252,97 @@ fn parse_tokens(tokens: &[&str]) -> Result<Constraints, String> {
     Ok(result)
 }
 
+fn append_lightning(text: &mut String, choice: Option<LightningAlacrity>) {
+    if let Some(choice) = choice {
+        text.push_str(match choice {
+            LightningAlacrity::Unbuffed => " no combat buffs",
+            LightningAlacrity::FullStacks => " 5 discipline stacks",
+            LightningAlacrity::PolarityShift => " 5 stacks with Polarity Shift",
+        });
+    }
+}
+
+fn fast_guild_suffix(tokens: &[&str], removed: &[bool], start: usize) -> bool {
+    for offset in 1..=4 {
+        let Some(index) = start.checked_sub(offset) else { return false; };
+        if removed[index] && gcd_value(tokens[index]) == Some(GcdTarget::Fast) {
+            return true;
+        }
+        if !matches!(tokens[index], "with" | "the" | "a" | "с" | "со" | "+" | "s" | "sec" | "seconds") {
+            return false;
+        }
+    }
+    false
+}
+
+fn lightning_choice(tokens: &[&str], removed: &mut [bool]) -> Result<Option<LightningAlacrity>, String> {
+    let mut unbuffed = false;
+    let mut full_stacks = false;
+    let mut burst = false;
+    let named_context = swtor_core::alfe::resolve_build_terms(&tokens.join(" "))
+        .is_some_and(|(profile, _)| profile.supports_lightning_alacrity());
+    let mut i = 0;
+    while i < tokens.len() {
+        let rest = &tokens[i..];
+        let mut length = 0;
+        if rest.starts_with(&["no", "combat", "buffs"])
+            || rest.starts_with(&["without", "combat", "buffs"])
+            || rest.starts_with(&["без", "боевых", "бафов"])
+            || rest.starts_with(&["без", "боевых", "баффов"]) {
+            unbuffed = true;
+            length = 3;
+        } else if tokens[i] == "unbuffed" {
+            unbuffed = true;
+            length = 1;
+        } else if rest.starts_with(&["5", "discipline", "stacks"])
+            || rest.starts_with(&["5", "стаков", "спека"])
+            || rest.starts_with(&["5", "стаками", "спека"])
+            || rest.starts_with(&["пятью", "стаками", "спека"]) {
+            full_stacks = true;
+            length = 3;
+        } else if rest.starts_with(&["5", "stacks"])
+            || rest.starts_with(&["five", "stacks"])
+            || rest.starts_with(&["full", "stacks"])
+            || rest.starts_with(&["5", "стаков"])
+            || rest.starts_with(&["5", "стаками"])
+            || rest.starts_with(&["пять", "стаков"])
+            || rest.starts_with(&["пятью", "стаками"])
+            || rest.starts_with(&["полные", "стаки"])
+            || rest.starts_with(&["focal", "lightning"]) {
+            full_stacks = true;
+            length = 2;
+        } else if rest.starts_with(&["telekinetic", "focal", "point"]) {
+            full_stacks = true;
+            length = 3;
+        } else if rest.starts_with(&["polarity", "shift"])
+            || rest.starts_with(&["mental", "alacrity"])
+            || rest.starts_with(&["полярити", "шифт"])
+            || rest.starts_with(&["ментал", "алакрити"]) {
+            burst = true;
+            length = 2;
+        } else if named_context && matches!(tokens[i], "ps" | "ma") {
+            burst = true;
+            length = 1;
+        }
+        if length == 0 {
+            i += 1;
+            continue;
+        }
+        if negation_start(tokens, i).is_some() {
+            return Err("Clarify the negated Lightning alacrity effect".into());
+        }
+        consume(tokens, removed, i, i + length);
+        i += length;
+    }
+    if unbuffed && (full_stacks || burst) {
+        return Err("Clarify conflicting Lightning alacrity effects".into());
+    }
+    Ok(if burst { Some(LightningAlacrity::PolarityShift) }
+        else if full_stacks { Some(LightningAlacrity::FullStacks) }
+        else if unbuffed { Some(LightningAlacrity::Unbuffed) }
+        else { None })
+}
+
 fn gcd_value(token: &str) -> Option<GcdTarget> {
     let split = token
         .find(|c: char| c.is_alphabetic())
@@ -234,6 +356,19 @@ fn gcd_value(token: &str) -> Option<GcdTarget> {
         "1.3" | "1,3" => Some(GcdTarget::Fast),
         _ => None,
     }
+}
+
+fn window_gcd_value(token: &str, lightning: Option<LightningAlacrity>) -> Option<GcdTarget> {
+    gcd_value(token).or_else(|| {
+        if lightning != Some(LightningAlacrity::PolarityShift) { return None; }
+        let split = token.find(|c: char| c.is_alphabetic()).unwrap_or(token.len());
+        if split < token.len() && !unit(&token[split..]) { return None; }
+        match &token[..split] {
+            "1.1" | "1,1" => Some(GcdTarget::Fast),
+            "1.2" | "1,2" => Some(GcdTarget::Standard),
+            _ => None,
+        }
+    })
 }
 
 /// A short answer to our GCD question may replace only the requested GCD.
@@ -258,17 +393,19 @@ pub(crate) fn gcd_reply(original: &str, reply: &str) -> Option<String> {
             let normalized = updated.to_lowercase();
             let previous = parse_partial(&normalized).ok()?;
             let guild = choice.guild.or(previous.guild);
-            return Some(format!("{} GCD {value}{}", previous.residual, match guild {
+            let mut answer = format!("{} GCD {value}{}", previous.residual, match guild {
                 Some(GuildBonus::Alacrity) => " with Zeal",
                 Some(GuildBonus::Fortune) => " with Fortune",
                 Some(GuildBonus::None) => " with no guild bonus",
                 None => "",
-            }));
+            });
+            append_lightning(&mut answer, choice.lightning_alacrity.or(previous.lightning_alacrity));
+            return Some(answer);
         }
         if let Some(guild) = choice.guild.filter(|_| choice.residual.trim().is_empty()) {
             let previous = parse_partial(original).ok()?;
             let gcd = previous.gcd?;
-            return Some(format!(
+            let mut answer = format!(
                 "{} GCD {} with {}",
                 previous.residual,
                 if gcd == GcdTarget::Fast { "1.3" } else { "1.4" },
@@ -277,7 +414,9 @@ pub(crate) fn gcd_reply(original: &str, reply: &str) -> Option<String> {
                     GuildBonus::Fortune => "Fortune",
                     GuildBonus::None => "no guild bonus",
                 }
-            ));
+            );
+            append_lightning(&mut answer, choice.lightning_alacrity.or(previous.lightning_alacrity));
+            return Some(answer);
         }
     }
     let answer = tokenize(reply);
@@ -290,7 +429,8 @@ pub(crate) fn gcd_reply(original: &str, reply: &str) -> Option<String> {
         [value, suffix] if unit(suffix) => gcd_value(value)?,
         _ => return None,
     };
-    let original_tokens = tokenize(original);
+    let normalized_original = original.to_lowercase().replace('ё', "е");
+    let original_tokens = tokenize(&normalized_original);
     let mut removed = vec![false; original_tokens.len()];
     for (i, token) in original_tokens.iter().enumerate() {
         if !matches!(*token, "gcd" | "гкд") {
@@ -462,6 +602,82 @@ fn consume(tokens: &[&str], removed: &mut [bool], begin: usize, end: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_gcd_or_guild_preserves_the_explicit_lightning_strategy() {
+        let original = "Build Lightning with GCD 1.3, Fortune, 5 stacks with Polarity Shift";
+        for answer in ["GCD 1.4", "Zeal", "1.4 with Zeal"] {
+            let updated = gcd_reply(original, answer).unwrap();
+            let parsed = parse(&updated).unwrap();
+            assert_eq!(parsed.lightning_alacrity, Some(LightningAlacrity::PolarityShift), "{answer}: {updated}");
+            assert!(parsed.residual.contains("lightning"));
+        }
+        let changed = parse("with Zeal").unwrap().replace_on(original).unwrap();
+        let parsed = parse(&changed).unwrap();
+        assert_eq!(parsed.lightning_alacrity, Some(LightningAlacrity::PolarityShift));
+        assert_eq!(parsed.guild, Some(GuildBonus::Alacrity));
+    }
+
+    #[test]
+    fn ambiguous_or_negated_lightning_effects_are_not_guessed() {
+        for text in [
+            "Build Lightning without Polarity Shift",
+            "Build Lightning no combat buffs with 5 stacks",
+            "Build Lightning without five stacks",
+            "Build Lightning with 5 stacks or Polarity Shift",
+        ] {
+            let parsed = parse(text);
+            assert!(parsed.is_err() || parsed.unwrap().residual.contains("or"), "{text}");
+        }
+    }
+
+    #[test]
+    fn natural_stack_forms_and_combined_gcd_guild_descriptions_keep_the_modifiers() {
+        for wording in ["с 5 стаками", "с пятью стаками", "с 5 стаками спека"] {
+            let parsed = parse(&format!("Lightning {wording} и Zeal на ГКД 1,3")).unwrap();
+            assert_eq!(parsed.lightning_alacrity, Some(LightningAlacrity::FullStacks), "{wording}");
+            assert_eq!(parsed.guild, Some(GuildBonus::Alacrity));
+        }
+        let parsed = parse("Lightning с 5 стаками и Polarity Shift, ГКД 1,3").unwrap();
+        assert_eq!(parsed.lightning_alacrity, Some(LightningAlacrity::PolarityShift));
+        for wording in ["ГКД 1,3 с гильдбафом", "GCD 1.3 with guild buff", "GCD 1.3s + guild bonus"] {
+            let parsed = parse(wording).unwrap();
+            assert_eq!(parsed.guild, Some(GuildBonus::Alacrity), "{wording}");
+            assert_eq!(parsed.gcd, Some(GcdTarget::Fast));
+        }
+        assert!(parse("ГКД 1,3 с гильдбафом и Fortune").is_err());
+        for wording in ["лайт с PS", "телекинез с MA", "Lightning with PS"] {
+            assert_eq!(parse(wording).unwrap().lightning_alacrity, Some(LightningAlacrity::PolarityShift), "{wording}");
+        }
+        assert_eq!(parse("MA").unwrap().lightning_alacrity, None);
+    }
+
+    #[test]
+    fn seconds_targets_validate_both_polarity_windows_and_never_accept_unstated_modes() {
+        for (text, gcd) in [
+            ("Build Lightning for 1.1s with Polarity Shift", GcdTarget::Fast),
+            ("Build Lightning for GCD 1.2 with Mental Alacrity", GcdTarget::Standard),
+            ("Build Lightning for 1.3s, 1.1s with Polarity Shift", GcdTarget::Fast),
+            ("Build Lightning for 1.4s, 1.2s with Polarity Shift", GcdTarget::Standard),
+        ] {
+            assert_eq!(parse(text).unwrap().gcd, Some(gcd), "{text}");
+        }
+        for text in [
+            "Build Lightning for 1.1s",
+            "Build Arsenal for 1.2s",
+            "Build Lightning for GCD 1.4, 1.1s with Polarity Shift",
+            "Build Lightning for 1.3s, 1.2s with Polarity Shift",
+            "Build Arsenal for 1.3s or 1.4s",
+            "Build Arsenal for 1.3s%",
+            "Build Arsenal not 1.3s",
+            "Build Arsenal for -1.3s",
+            "Build Arsenal for 1.3 or 1.4s",
+            "Build Arsenal for 1.3–1.4s",
+            "Build Arsenal for 1.3s with guild buff and Fortune",
+        ] {
+            assert!(parse(text).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn explicit_fast_gcd_supports_excluded_zeal() {

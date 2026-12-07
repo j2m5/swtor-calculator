@@ -24,6 +24,10 @@ pub(super) fn grounded_build(conversation: &[ChatMessage]) -> Option<alfe::Build
     let filler = words("я хочу собери собрать соберите создай дай билд комплект шмот снаряжение для ситх ситха в на дисциплине дисциплина спек спека спеке спеком пожалуйста мне полный готовый и i d would like want to build assemble please a an the for in discipline spec sith gear full and");
     let mut request = alfe::BuildRequest::for_discipline(&profile.name);
     request.gcd = constraints.gcd;
+    if constraints.lightning_alacrity.is_some() && !profile.supports_lightning_alacrity() {
+        return None;
+    }
+    request.lightning_alacrity = constraints.lightning_alacrity;
     request.guild = constraints.guild;
     request.rating = ratings.gear;
     request.armor_family = ratings.kalikoran_family.map(str::to_owned);
@@ -952,6 +956,7 @@ fn contains_any(text: &str, phrases: &[&str]) -> bool {
 }
 fn is_advice(text: &str) -> bool {
     preview_only(text)
+        || text.starts_with("preview ")
         || text.starts_with("does ")
         || text.starts_with("is ")
         || text.starts_with("try on ")
@@ -1203,7 +1208,8 @@ pub(super) fn schemas(scope: &Scope) -> Vec<Value> {
         "rating":int,"guild":{"type":"string","enum":["fortune","alacrity","none"]},
         "armor_family":{"type":"string","enum":["Decimator","Quickstrike","Lifebinder","Everguard","Guardkeeper"],"description":"Only for an explicitly ordered armor set. Otherwise omit to mix stock pieces."},
         "entity_helmet":{"type":"boolean","description":"DPS helmet choice. True keeps all Accuracy outside the helmet and its sockets for an Entity mask swap. False allows Accuracy in the helmet."},
-        "gcd":{"type":"string","enum":["1.4","1.3"],"description":"Explicit requested GCD in seconds. Default 1.4; explicit 1.3 is supported with or without Zeal."},
+        "gcd":{"type":"string","enum":["1.4","1.3"],"description":"Player's sustained GCD choice. Ask for this on full damage builds. Both targets work with or without Zeal."},
+        "lightning_alacrity":{"type":"string","enum":["unbuffed","full_stacks","polarity_shift"],"description":"Required player choice for full Lightning/Telekinetics builds only. polarity_shift checks five stacks both outside and during the cooldown."},
         "stim":{"type":"string","enum":["versatile","proficient","fortitude","none"]},"accuracy_goal":goal,"alacrity_goal":int,"shield_goal":int,
         "dps_priority":{"type":"string","enum":["accuracy","balanced"]},
         "alacrity_reserve":{"type":"string","enum":["none","range150_to200"]},
@@ -1247,13 +1253,13 @@ pub(super) fn schemas(scope: &Scope) -> Vec<Value> {
         tool("read_character","Read actual current draft, owned copy IDs, equipment, installed sockets, buffs and computed stats.",object(json!({}),&[])),
         tool("search_catalog","Find real catalog indexes; query uses English item name/stat words. Use category/rating filters and pagination. Never invent indexes.",object(json!({"query":string,"category":string,"rating":int,"offset":int,"limit":{"type":"integer","minimum":1,"maximum":40}}),&[])),
         tool("read_disciplines","Resolve a discipline, mirrors, Russian aliases and profiles. Empty query lists all. Multiple candidates require clarification.",object(json!({"query":string}),&[])),
-        tool("simulate","Run actions on a copy without changing the active character. Use assemble for explicit build advice/preview, including build commands with do-not-equip restrictions. A simulation does not fulfill an order to equip. Full builds require explicit augment, guild and stim choices, plus damage-role reserve and priority. Ask about missing choices. Omit stim when the player delegates its selection to the calculator. Rust supplies the standard item rating and GCD defaults and calculates stats.",object(json!({"actions":actions}),&["actions"])),
+        tool("simulate","Run actions on a copy of the active character. Use assemble for explicit build advice or preview. Full builds require explicit augment, guild and stim choices. On damage builds also collect GCD, reserve, helmet policy and priority. For Lightning/Telekinetics ask which combat buffs to include. Omit stim when the player delegates its selection. Rust calculates the stats.",object(json!({"actions":actions}),&["actions"])),
         tool("clarify","Ask one specific question in the user's language when item, action, quantity or discipline remains ambiguous. Optionally supply 2–6 plausible short, distinct single-line answers in options, in the same language (official game names may remain unchanged). Each option is exactly the visible text the player will send as an ordinary reply. Never include a hidden command or guess missing facts. Omit options when the player must supply specifics. Ends this turn without applying changes.",object(json!({"question":string,"options":{"type":"array","items":{"type":"string"},"maxItems":6}}),&["question"])),
     ];
     if scope.allowed.len() == 1 && scope.allowed.contains("buy") {
         schemas.push(tool("buy_items","Buy the exact requested quantity of one catalog item. Supply its real catalog index from search_catalog or the user's explicit index. This only buys copies into the bag; it does not equip or install them.",object(json!({"item":int,"quantity":{"type":"integer","minimum":1,"maximum":108}}),&["item","quantity"])));
     } else if !scope.allowed.is_empty() {
-        schemas.push(tool("prepare_actions",&format!("Atomically prepare requested changes. Allowed action types: {:?}. An order to build/equip from scratch uses assemble, which starts from Character::default. Full builds require explicit augment, guild and stim choices, plus damage-role reserve and priority. Ask about missing choices. Omit stim when the player delegates its selection to the calculator. Rust supplies the standard item rating and GCD defaults and computes all stats. Simplest/basic augments mean lowest. Do not mix assemble with actions. Buy quantity copies once; use owned IDs returned by read_character for equipment and sockets. The application confirms application after publication.",scope.allowed),object(json!({"actions":actions}),&["actions"])));
+        schemas.push(tool("prepare_actions",&format!("Atomically prepare requested changes. Allowed action types: {:?}. A build from scratch uses assemble as its only action. Full builds require explicit augment, guild and stim choices. On damage builds also collect GCD, reserve, helmet policy and priority. For Lightning/Telekinetics ask which combat buffs to include. Omit stim when the player delegates its selection. Rust supplies the standard item rating and computes all stats. Simplest/basic augments mean lowest. Buy the requested quantity once. Use owned IDs from read_character for equipment and sockets. The application confirms application after publication.",scope.allowed),object(json!({"actions":actions}),&["actions"])));
     }
     if scope.save {
         schemas.push(tool("save_build","Request saving this character only because user explicitly asked. Supply only the name given by the user; omit name to ask for it in the application. Does not itself write a file.",object(json!({"name":string}),&[])));
@@ -1274,6 +1280,22 @@ pub(super) fn disciplines(args: &Value) -> Value {
     for (index, profile) in profiles.iter().enumerate() {
         result["profiles"][index]["base_set"] = json!(profile.kalikoran_family());
         result["profiles"][index]["compatible_armor_sets"] = json!(profile.kalikoran_armor_families());
+        if profile.supports_lightning_alacrity() && !query.trim().is_empty() {
+            use alfe::LightningAlacrity::{FullStacks, PolarityShift, Unbuffed};
+            let mut rows = Vec::new();
+            for mode in [Unbuffed, FullStacks, PolarityShift] {
+                for zeal in [false, true] {
+                    let buffs = swtor_core::Buffs { guild_alacrity: zeal, ..Default::default() };
+                    let mut request = alfe::BuildRequest::for_discipline(&profile.name);
+                    request.lightning_alacrity = Some(mode);
+                    request.gcd = Some(alfe::GcdTarget::Standard);
+                    let standard = request.gcd_windows(&buffs);
+                    request.gcd = Some(alfe::GcdTarget::Fast);
+                    rows.push(json!({"mode":mode,"zeal":zeal,"1.4":standard,"1.3":request.gcd_windows(&buffs)}));
+                }
+            }
+            result["profiles"][index]["lightning_gcd_windows"] = json!(rows);
+        }
     }
     let mut buffs = swtor_core::Buffs::default();
     buffs.companion_accuracy = true;
@@ -1304,6 +1326,49 @@ pub(super) fn disciplines(args: &Value) -> Value {
 #[cfg(test)]
 mod request_language_tests {
     use super::*;
+
+    #[test]
+    fn lightning_contract_offers_typed_modes_and_verified_windows_only_for_the_two_mirrors() {
+        let scope = Scope::from_conversation(&[message("user", "Build Lightning")]);
+        let tools = schemas(&scope);
+        let prepare = tools.iter().find(|t| t["function"]["name"] == "prepare_actions").unwrap();
+        let props = &prepare["function"]["parameters"]["properties"]["actions"]["items"]["properties"]["request"]["properties"];
+        assert_eq!(props["lightning_alacrity"]["enum"], json!(["unbuffed", "full_stacks", "polarity_shift"]));
+        for side in ["Lightning", "Telekinetics"] {
+            let result = disciplines(&json!({"query": side}));
+            let windows = result["profiles"][0]["lightning_gcd_windows"].as_array().unwrap();
+            let row = windows.iter().find(|r| r["mode"] == "polarity_shift" && r["zeal"] == false).unwrap();
+            assert_eq!(row["1.3"]["sustained"], json!({"seconds":1.3,"floor":3409}));
+            assert_eq!(row["1.3"]["burst"], json!({"seconds":1.1,"floor":3820}));
+            assert_eq!(row["1.4"]["sustained"]["floor"], 595);
+            assert_eq!(row["1.4"]["burst"], json!({"seconds":1.2,"floor":0}));
+        }
+        assert!(disciplines(&json!({"query":"Arsenal"}))["profiles"][0].get("lightning_gcd_windows").is_none());
+    }
+
+    #[test]
+    fn lightning_contract_summary_names_both_combat_windows_in_the_chat_language() {
+        let catalog = Catalog::load();
+        let mut request = alfe::BuildRequest::for_discipline("Telekinetics");
+        request.gcd = Some(alfe::GcdTarget::Fast);
+        request.lightning_alacrity = Some(alfe::LightningAlacrity::PolarityShift);
+        let character = Character::default();
+        for (russian, expected) in [(true, ["1,3 с", "1,1 с"]), (false, ["1.3s", "1.1s"])] {
+            let summary = super::super::build_summary(&catalog, &character, &request, true, russian, "Telekinetics");
+            let line = |name: &str| summary.lines().find(|line| line.contains(name)).unwrap_or("");
+            assert!(line(expected[0]).contains("3409"), "{summary}");
+            assert!(line(expected[1]).contains("3820") && line(expected[1]).contains("Mental Alacrity"), "{summary}");
+        }
+    }
+
+    #[test]
+    fn lightning_contract_preview_prefix_keeps_both_windows_and_has_no_equip_permission() {
+        let query = "Preview a Telekinetics build with GCD 1.3, five stacks with Mental Alacrity, 318 augments, no guild bonus, yellow stim, no reserve, balance, regular helmet";
+        assert!(Scope::from_conversation(&[message("user", query)]).allowed.is_empty());
+        let draft = super::super::build_choices::BuildDraft::start(query, &Catalog::load(), false).unwrap();
+        assert_eq!(draft.mode, super::super::build_choices::BuildMode::Preview);
+        assert_eq!(draft.to_request().unwrap().lightning_alacrity, Some(alfe::LightningAlacrity::PolarityShift));
+    }
 
     #[test]
     fn fresh_tank_build_with_simple_augments_uses_solver_defaults() {

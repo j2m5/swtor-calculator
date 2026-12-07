@@ -192,7 +192,7 @@ try {
     Invoke-WindowKey $window 0x10
     Press-AlfeKey 0x0D
     Invoke-WindowKey $window 0x10 -Up
-    $constraint = 'with' + [char]0x00A0 + 'Zeal, 286 augments, red stim, no reserve, balance, raid mask swap'
+    $constraint = 'with' + [char]0x00A0 + 'Zeal, GCD 1.4, 286 augments, red stim, no reserve, balance, raid mask swap'
     Invoke-UnicodeText $window $constraint
     $draft = Read-AlfeInspection
     $expectedDraft = "Recommend a Vengeance build`n" + $constraint
@@ -357,7 +357,7 @@ try {
 
     # Full Vengeance build, actual save confirmation, reset and real library restore.
     Invoke-PointerClick $window 255 169
-    $null = Set-AlfeDraft 'Build Vengeance with 286 augments, Fortune, red stim, no reserve, balance, raid mask swap'
+    $null = Set-AlfeDraft 'Build Vengeance with GCD 1.4, 286 augments, Fortune, red stim, no reserve, balance, raid mask swap'
     Invoke-PointerClick $window 1266 610
     $fullBuild = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.gear_catalog_ids | Where-Object { $_ -ge 0 }).Count -eq 14 } 'real full Vengeance build'
     $pieces = @($fullBuild.gear_catalog_ids | ForEach-Object { $bundledCatalog[$_] })
@@ -409,7 +409,7 @@ try {
 
     # Build empty augment sockets, then purchase two distinct copies and install one.
     Invoke-PointerClick $window 145 705
-    $null = Set-AlfeDraft 'Build Vengeance without augments with Zeal, red stim, no reserve, balance, raid mask swap'
+    $null = Set-AlfeDraft 'Build Vengeance without augments with Zeal, GCD 1.4, red stim, no reserve, balance, raid mask swap'
     Invoke-PointerClick $window 1266 610
     $withoutAugments = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.gear_catalog_ids | Where-Object { $_ -ge 0 }).Count -eq 14 -and
         @($s.pages.alfe.displayed_equipment | Where-Object { $_.detail -match '(?m)^Augment: .*Augment' }).Count -eq 0 } 'full build without augments'
@@ -459,7 +459,7 @@ try {
     Assert-AlfeCharacter $restored $help 'local capabilities'
     $checks.Add('help button explains capabilities and combat DPS limit locally')
 
-    $null = Set-AlfeDraft 'Build Vengeance with 286 augments, Fortune, red stim, no reserve, balance, raid mask swap'
+    $null = Set-AlfeDraft 'Build Vengeance with GCD 1.4, 286 augments, Fortune, red stim, no reserve, balance, raid mask swap'
     Invoke-PointerClick $window 1266 610
     $built = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and $s.pages.alfe.undo_id -ne '' } 'applied build has undo'
     Press-AlfeKey 0x1B

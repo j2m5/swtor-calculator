@@ -302,6 +302,13 @@ fn alacrity_fact(
     };
     let guild = constraints.guild.unwrap_or_else(|| active_guild(character));
     let gcd = constraints.gcd.unwrap_or(GcdTarget::Standard);
+    if constraints.lightning_alacrity.is_some() && !profile.is_some_and(Discipline::supports_lightning_alacrity) {
+        return Some(if russian {
+            "Эти боевые бонусы алакрити учитываются для Lightning и Telekinetics. Для какой дисциплины посчитать порог?".into()
+        } else {
+            "These combat alacrity bonuses apply to Lightning and Telekinetics. Which discipline should I calculate the threshold for?".into()
+        });
+    }
     let seconds = match (gcd, russian) {
         (GcdTarget::Standard, true) => "1,4",
         (GcdTarget::Fast, true) => "1,3",
@@ -335,6 +342,14 @@ fn alacrity_fact(
     for (profile, label) in candidates {
         let mut request = BuildRequest::for_discipline(&profile.name);
         request.gcd = Some(gcd);
+        if profile.supports_lightning_alacrity() {
+            request.lightning_alacrity = Some(constraints.lightning_alacrity.unwrap_or(alfe::LightningAlacrity::Unbuffed));
+            let buffs = swtor_core::Buffs { guild_alacrity: guild == GuildBonus::Alacrity, ..Default::default() };
+            if let Some(windows) = super::reply_text::lightning_windows(&request, &buffs, russian) {
+                lines.push(format!("{label} — {}", windows.trim_end_matches('.')));
+                continue;
+            }
+        }
         let rating = request.alacrity_target(profile, guild).ok()?;
         lines.push(if russian {
             format!("{label}: {rating} рейтинга скорости")
@@ -743,6 +758,16 @@ mod tests {
             text.contains("3409") && !text.contains("Lightning"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn lightning_theory_uses_both_windows_and_keeps_guild_separate() {
+        let text = ask("How much alacrity for Telekinetics with Mental Alacrity, no guild bonus and GCD 1.3?").unwrap();
+        for expected in ["3409", "3820", "1.1s", "Mental Alacrity"] {
+            assert!(text.contains(expected), "{text}");
+        }
+        let text = ask("Сколько алакрити для Lightning с 5 стаками и Zeal на ГКД 1,3?").unwrap();
+        assert!(text.contains("1588") && !text.contains("Polarity Shift"), "{text}");
     }
 
     #[test]

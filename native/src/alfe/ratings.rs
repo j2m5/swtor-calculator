@@ -61,7 +61,7 @@ impl BuildUpdate {
     pub fn from_prompt(followup: &str) -> Option<Self> {
         let modifiers = constraints::parse_partial(followup).ok()?;
         let ratings = parse(&modifiers.residual).ok()?;
-        let guild_or_gcd = if modifiers.gcd.is_some() || modifiers.guild.is_some() {
+        let guild_or_gcd = if modifiers.gcd.is_some() || modifiers.guild.is_some() || modifiers.lightning_alacrity.is_some() {
             if !rebuild_command(&ratings.residual) {
                 return None;
             }

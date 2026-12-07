@@ -153,7 +153,7 @@ pub(crate) fn refit_choice(
         }
         cancelled(cancel)?;
         let text = describe(catalog, current, &offer.order, &result, russian);
-        let report = report(&offer.order, &result, false, json!("confirmed_preview"));
+        let report = report(catalog, &offer.order, &result, false, json!("confirmed_preview"));
         Ok(TurnResult {
             character: Some(result.character),
             reports: vec![report],
@@ -203,7 +203,7 @@ pub(super) fn run(
     cancelled(cancel)?;
     let forecast = describe(catalog, current, &order, &result, ru);
     let change = result.reached && result.character != *current;
-    let mut report = report(&order, &result, !apply || !change, json!(source));
+    let mut report = report(catalog, &order, &result, !apply || !result.reached, json!(source));
     if matches!(source, super::GroundedSource::ModelToolCall) {
         report.arguments["tool_arguments"] = args;
     }
@@ -234,14 +234,18 @@ pub(super) fn run(
     Ok(reply)
 }
 
-fn report(order: &Order, result: &RefitResult, simulation: bool, source: Value) -> ToolReport {
-    ToolReport {
+fn report(catalog: &Catalog, order: &Order, result: &RefitResult, simulation: bool, source: Value) -> ToolReport {
+    let mut report = ToolReport {
         tool: if simulation { PREVIEW } else { APPLY }.into(),
         arguments: json!({"request":order.request,"locked_slots":order.locked,"cheapest":order.cheapest}),
         result: json!({"source":source,"simulation":simulation,"reached":result.reached,"cost":result.cost,
             "search_complete":result.search_complete,"search_scope":result.search_scope,"inspected_states":result.inspected_states,
             "diagnostics":result.diagnostics, "facts":[{"action":"refit","detail":order.request.discipline}]}),
+    };
+    if !simulation && result.reached {
+        report.result["character"] = super::game_tools::snapshot(catalog, &result.character);
     }
+    report
 }
 
 fn describe(
@@ -544,7 +548,12 @@ fn append_stats(
     let target = full
         .alacrity_target(&profile, guild)
         .expect("refit validated the target");
-    if let Some(gcd) = full.gcd_target(&profile) {
+    if let Some(windows) = super::reply_text::lightning_windows(&full, &after.buffs, ru) {
+        lines.push(windows);
+        if target > full.base_gcd_floor(&after.buffs) {
+            lines.push(format!("{} · {target}", choose("Цель алакрити", "Alacrity target")));
+        }
+    } else if let Some(gcd) = full.gcd_target(&profile) {
         let seconds = match gcd {
             GcdTarget::Standard => choose("1,4 с", "1.4s"),
             GcdTarget::Fast => choose("1,3 с", "1.3s"),

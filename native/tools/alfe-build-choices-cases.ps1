@@ -108,10 +108,14 @@ function Invoke-BuildChoicesAcceptance {
     $augments = @($question.pages.alfe.messages | Where-Object choices_active)[0]
     if (@($augments.options) -cnotcontains '318 (86)') { throw 'Build choices must ask for catalog augment tier 318 before equipping.' }
     $null = Click-BuildChoice '318 (86)'
-    $guild = Get-ActiveBuildQuestion
-    Assert-BuildGearUnchanged $baseline $guild 'augment choice'
+    $gcd = Get-ActiveBuildQuestion
+    Assert-BuildGearUnchanged $baseline $gcd 'augment choice'
+    $gcdOptions = @($gcd.pages.alfe.messages | Where-Object choices_active)[0].options
+    foreach ($option in @('1,4 с', '1,3 с', '1,3 с + Zeal')) {
+        if (@($gcdOptions) -cnotcontains $option) { throw "Missing GCD choice $option." }
+    }
     # Restart while a question is pending; normal history selection restores its tags.
-    $chatId = $guild.pages.alfe.selected_id
+    $chatId = $gcd.pages.alfe.selected_id
     Stop-LaunchedTree $process
     $process.Dispose()
     Start-AlfeSession
@@ -120,6 +124,7 @@ function Invoke-BuildChoicesAcceptance {
     if ($history.pages.alfe.selected_id -ne $chatId) { Invoke-PointerClick $window 250 282 }
     $restored = Get-ActiveBuildQuestion
     Assert-BuildGearUnchanged $baseline $restored 'pending build after restart'
+    $null = Click-BuildChoice '1,4 с'
     $null = Click-BuildChoice 'Fortune на крит'
     $null = Click-BuildChoice 'Красный стим'
     $reserve = Get-ActiveBuildQuestion
@@ -178,7 +183,7 @@ function Invoke-BuildChoicesAcceptance {
     Invoke-PointerClick $window 145 705
     # Deliberately forecast different equipment/buffs so an accidental apply cannot
     # pass just because the forecast matches the already-equipped character.
-    $null = Set-AlfeDraft 'Только посмотреть Watchman, без аугов, Zeal, жёлтый стим, без запаса, баланс, обычный шлем'
+    $null = Set-AlfeDraft 'Только посмотреть Watchman, ГКД 1,4, без аугов, Zeal, жёлтый стим, без запаса, баланс, обычный шлем'
     Invoke-PointerClick $window 1266 610
     $preview = Wait-Alfe { param($s) -not $s.pages.alfe.pending -and @($s.pages.alfe.messages | Where-Object role -eq 'user')[-1].text -match 'Только посмотреть' -and @($s.pages.alfe.messages)[-1].role -ne 'user' } 'explicit complete preview'
     Assert-BuildGearUnchanged $applied $preview 'preview only'
@@ -199,4 +204,25 @@ function Invoke-BuildChoicesAcceptance {
         throw 'The automatic stim choice did not equip and report the tank stim.'
     }
     $script:checks.Add('Automatic stim tag equips Fortitude for Darkness and reports the equipped stim in Russian')
+
+    $null = Set-AlfeDraft 'Собери Lightning, ГКД 1,3, 318 ауги, без гильдбафа, жёлтый стим, без запаса, обычный шлем'
+    Invoke-PointerClick $window 1266 610
+    $lightning = Get-ActiveBuildQuestion
+    Assert-BuildGearUnchanged $tank $lightning 'unanswered Lightning combat state'
+    $combatOptions = @($lightning.pages.alfe.messages | Where-Object choices_active)[0].options
+    foreach ($option in @('Без боевых бафов', '5 стаков спека', '5 стаков + Polarity Shift/Mental Alacrity')) {
+        if (@($combatOptions) -cnotcontains $option) { throw "Missing Lightning combat choice $option." }
+    }
+    $lightningComparison = Click-BuildChoice '5 стаков + Polarity Shift/Mental Alacrity'
+    Assert-BuildGearUnchanged $tank $lightningComparison 'Lightning combat comparison'
+    $lightningApplied = Click-BuildChoice 'Баланс'
+    $lightningAnswer = Read-StoredAnswer $chatId
+    if ($lightningApplied.accuracy -ne 2910 -or $lightningAnswer -notmatch '3834' -or
+        $lightningAnswer -notmatch '5159' -or $lightningAnswer -notmatch '1,1') {
+        throw 'Lightning must meet its sustained and burst GCD floors using the equipped 3834-alacrity build.'
+    }
+    $script:snapshots.lightning_choices_applied = $lightningApplied
+    Show-EndOfReply $lightningApplied
+    Save-AlfeCase 'lightning-choices-applied'
+    $script:checks.Add('Lightning combat-state tags choose five stacks plus Polarity Shift, preserve gear until final strategy, and equip 2910/3834/5159 without Zeal')
 }

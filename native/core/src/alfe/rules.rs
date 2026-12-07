@@ -52,6 +52,7 @@ pub fn dps_fit(
     catalog: &Catalog,
 ) -> Result<DpsFit, String> {
     let profile = super::resolve_discipline(&request.discipline)?;
+    request.validate_lightning_alacrity(&profile)?;
     if profile.role != Role::Damage || !request.is_full_build() {
         return Ok(DpsFit::Ready);
     }
@@ -140,6 +141,26 @@ pub enum GcdTarget {
     Fast,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LightningAlacrity {
+    Unbuffed,
+    FullStacks,
+    PolarityShift,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GcdWindow {
+    pub seconds: f64,
+    pub floor: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GcdWindows {
+    pub sustained: GcdWindow,
+    pub burst: Option<GcdWindow>,
+}
+
 impl BuildRequest {
     pub(super) fn uses_dps_choices(&self, role: Role) -> bool {
         role == Role::Damage
@@ -147,12 +168,49 @@ impl BuildRequest {
             && (self.dps_priority.is_some() || self.alacrity_reserve.is_some())
     }
 
-    pub(super) fn base_gcd_floor(&self, buffs: &crate::Buffs) -> i64 {
+    pub fn gcd_windows(&self, buffs: &crate::Buffs) -> GcdWindows {
         let seconds = match self.gcd.unwrap_or(GcdTarget::Standard) {
             GcdTarget::Standard => 1.4,
             GcdTarget::Fast => 1.3,
         };
-        Stats::alacrity_rating_floor(seconds, buffs)
+        // Core entry points validate discipline-specific modes before evaluating gear.
+        let mode = self.lightning_alacrity;
+        let combat_bonus = match mode {
+            Some(LightningAlacrity::FullStacks | LightningAlacrity::PolarityShift) => 5.0,
+            _ => 0.0,
+        };
+        let sustained = GcdWindow {
+            seconds,
+            floor: Stats::alacrity_rating_floor_with_bonus(seconds, buffs, combat_bonus),
+        };
+        let burst = (mode == Some(LightningAlacrity::PolarityShift)).then(|| {
+            let seconds = match self.gcd.unwrap_or(GcdTarget::Standard) {
+                GcdTarget::Standard => 1.2,
+                GcdTarget::Fast => 1.1,
+            };
+            GcdWindow {
+                seconds,
+                floor: Stats::alacrity_rating_floor_with_bonus(seconds, buffs, 25.0),
+            }
+        });
+        GcdWindows { sustained, burst }
+    }
+
+    pub fn base_gcd_floor(&self, buffs: &crate::Buffs) -> i64 {
+        let windows = self.gcd_windows(buffs);
+        windows
+            .sustained
+            .floor
+            .max(windows.burst.map_or(0, |window| window.floor))
+    }
+
+    fn validate_lightning_alacrity(&self, profile: &Discipline) -> Result<(), String> {
+        if self.lightning_alacrity.is_some() && !profile.supports_lightning_alacrity() {
+            return Err(
+                "Lightning alacrity windows are available only for Lightning/Telekinetics".into(),
+            );
+        }
+        Ok(())
     }
 
     pub fn is_full_build(&self) -> bool {
@@ -204,23 +262,20 @@ impl BuildRequest {
     }
 
     pub fn alacrity_target(&self, profile: &Discipline, guild: GuildBonus) -> Result<i64, String> {
+        self.validate_lightning_alacrity(profile)?;
         let requested = self.alacrity_goal.unwrap_or(0);
         if !(0..=1_000_000).contains(&requested) {
             return Err("Invalid stat target".into());
         }
-        let Some(gcd) = self.gcd_target(profile) else {
+        if self.gcd_target(profile).is_none() {
             return Ok(requested);
-        };
+        }
         let buffs = crate::Buffs {
             discipline_alacrity: profile.passive == Passive::Alacrity,
             guild_alacrity: guild == GuildBonus::Alacrity,
             ..crate::Buffs::default()
         };
-        let seconds = match gcd {
-            GcdTarget::Standard => 1.4,
-            GcdTarget::Fast => 1.3,
-        };
-        let floor = Stats::alacrity_rating_floor(seconds, &buffs);
+        let floor = self.base_gcd_floor(&buffs);
         Ok(floor.max(requested))
     }
 }
@@ -252,6 +307,10 @@ pub struct Discipline {
     pub passive: Passive,
 }
 impl Discipline {
+    pub fn supports_lightning_alacrity(&self) -> bool {
+        self.name == "Lightning/Telekinetics"
+    }
+
     pub fn kalikoran_armor_families(&self) -> &'static [&'static str] {
         match self.role {
             Role::Tank => &["Everguard", "Guardkeeper"],

@@ -71,7 +71,8 @@ fn live_skill_synthetic_matrix() {
     };
     let cases: &[(&str, &[(&str, &str)])] = &[
         ("ru_healer", &[("user", "собери билд на сорка медика")]),
-        ("en_preview", &[("user", "Try on an Arsenal build with 318 augments, Fortune, no stim, no reserve, balance, raid mask swap")]),
+        ("en_preview", &[("user", "Try on an Arsenal build with GCD 1.4, 318 augments, Fortune, no stim, no reserve, balance, raid mask swap")]),
+        ("en_lightning", &[("user", "Preview a Telekinetics build with GCD 1.3, five stacks with Mental Alacrity, 318 augments, no guild bonus, yellow stim, no reserve, balance, regular helmet")]),
         ("ru_continue", &[("user", "пересобери на 318 ауги")]),
         ("en_buy", &[("user", "Buy two copies of catalog item 0, do not equip them")]),
         ("en_named_buy", &[("user", "buy two Advanced Accuracy Augment 74")]),
@@ -144,6 +145,16 @@ fn live_skill_synthetic_matrix() {
                                         && build_profile(report, "Arsenal/Gunnery")
                                         && report.arguments["request"]["augments"]
                                             == json!({"rating":318})
+                                        && preview_augment_ratings(report) == vec![318; 14]
+                                })
+                        }
+                        "en_lightning" => {
+                            r.character.is_none()
+                                && ["1.3s", "3409", "1.1s", "3820", "3834"].iter().all(|value| r.text.contains(value))
+                                && r.reports.iter().any(|report| {
+                                    report.tool == "simulate_requested_build"
+                                        && report.arguments["request"]["lightning_alacrity"] == "polarity_shift"
+                                        && report.result["simulation"] == true
                                         && preview_augment_ratings(report) == vec![318; 14]
                                 })
                         }
@@ -227,6 +238,7 @@ fn confirmed_context(catalog: &Catalog) -> (Character, BuildContext) {
     let mut request = BuildRequest::for_discipline("Annihilation/Watchman");
     request.augments = Augments::Rating(300);
     request.guild = Some(GuildBonus::Fortune);
+    request.gcd = Some(swtor_core::alfe::GcdTarget::Standard);
     request.stim = Some(Stim::None);
     request.alacrity_reserve = Some(AlacrityReserve::None);
     request.dps_priority = Some(DpsPriority::Balanced);

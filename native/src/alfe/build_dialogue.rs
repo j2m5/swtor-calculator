@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::atomic::AtomicBool;
 use swtor_core::{
-    alfe::{self, BuildRequest, DpsFit, DpsPriority, GameAction, GcdTarget},
+    alfe::{self, BuildRequest, DpsFit, DpsPriority, GameAction},
     saves::{StoredTurn, TurnStatus},
     Catalog, Character, Stats,
 };
@@ -42,6 +42,7 @@ impl BuildContext {
             return Self::default();
         }
         let mut restored = Self::default();
+        let mut applied_refit = None;
         for (position, turn) in turns[..index].iter().enumerate().rev() {
             if turn.status != TurnStatus::Done {
                 continue;
@@ -55,12 +56,24 @@ impl BuildContext {
                     .and_then(|r| serde_json::from_value::<Pending>(r.result.clone()).ok())
                     .filter(|state| state.question == turn.answer && state.options == turn.reply_options());
             }
+            if restored.applied.is_none() {
+                if let Some((request, snapshot)) = successful_refit(&reports) {
+                    applied_refit = Some(request.clone());
+                    restored.applied = Some((request, snapshot));
+                }
+            }
             if let Some((draft, snapshot)) = successful_assemble(turn, &reports) {
                 if restored.applied.is_none() && draft.mode == BuildMode::Apply {
                     restored.applied = Some((draft.request.clone(), snapshot));
                 }
                 if restored.completed.is_none() {
-                    restored.completed = Some(draft);
+                    restored.completed = Some(match applied_refit.as_ref() {
+                        Some(request) if draft.mode == BuildMode::Apply
+                            && request.discipline == draft.request.discipline => {
+                            merge_applied_refit(draft, request)
+                        }
+                        _ => draft,
+                    });
                 }
             }
             if restored.completed.is_some() && restored.applied.is_some() {
@@ -102,6 +115,28 @@ impl BuildContext {
     }
 }
 
+fn successful_refit(reports: &[ToolReport]) -> Option<(BuildRequest, Option<serde_json::Value>)> {
+    if reports.iter().any(|r| r.result.get("error").is_some()) {
+        return None;
+    }
+    let report = reports.iter().find(|r| {
+        r.tool == "apply_current_refit" && r.result["simulation"] == false
+            && r.result["reached"] == true
+            && r.result["facts"].as_array().is_some_and(|facts| facts.iter().any(|f| f["action"] == "refit"))
+    })?;
+    let request = serde_json::from_value::<BuildRequest>(report.arguments["request"].clone()).ok()?;
+    let profile = alfe::resolve_discipline(&request.discipline).ok()?;
+    request.alacrity_target(&profile, request.guild.unwrap_or(alfe::GuildBonus::None)).ok()?;
+    Some((request, report.result.get("character").cloned()))
+}
+
+fn merge_applied_refit(mut draft: BuildDraft, request: &BuildRequest) -> BuildDraft {
+    let old = &mut draft.request;
+    old.gcd = request.gcd.or(old.gcd);
+    old.lightning_alacrity = request.lightning_alacrity.or(old.lightning_alacrity);
+    draft
+}
+
 /// A partially rejected turn proves neither a completed variant nor an applied build.
 fn successful_assemble(
     turn: &StoredTurn,
@@ -119,7 +154,7 @@ fn successful_assemble(
         .iter()
         .find(|r| r.tool == COMPLETE)
         .and_then(|r| serde_json::from_value::<BuildDraft>(r.result.clone()).ok())
-        .filter(|draft| matches!(draft.next_field(), None | Some(BuildField::EntityHelmet)));
+        .filter(|draft| matches!(draft.next_field(), None | Some(BuildField::EntityHelmet | BuildField::Gcd | BuildField::LightningAlacrity)));
     reports
         .iter()
         .filter(|r| {
@@ -177,6 +212,273 @@ fn successful_assemble(
 #[cfg(test)]
 mod restore_tests {
     use super::*;
+
+    struct ExactRefitTool;
+    impl super::super::ModelBackend for ExactRefitTool {
+        fn next(
+            &mut self,
+            _: &[serde_json::Value],
+            tools: &[serde_json::Value],
+            _: &AtomicBool,
+        ) -> Result<serde_json::Value, String> {
+            let function = &tools[0]["function"];
+            Ok(
+                json!({"role":"assistant","tool_calls":[{"id":"refit","type":"function","function":{"name":function["name"],"arguments":function["parameters"]["enum"][0].to_string()}}]}),
+            )
+        }
+    }
+
+    fn finished(id: &str, result: &TurnResult) -> StoredTurn {
+        let mut stored = turn(id, TurnStatus::Done, result.reports.clone());
+        stored.answer = result.text.clone();
+        stored
+    }
+
+    #[test]
+    fn successful_refits_keep_verified_gcd_choices_after_multiple_changes() {
+        use super::super::{pending_refit, refit, refit_choice};
+        use alfe::{Augments, GcdTarget, GuildBonus, LightningAlacrity, Stim};
+        let catalog = Catalog::load();
+        let cancel = AtomicBool::new(false);
+        for preview_first in [false, true] {
+            let mut request = BuildRequest::for_discipline("Lightning/Telekinetics");
+            request.gcd = Some(GcdTarget::Fast);
+            request.lightning_alacrity = Some(LightningAlacrity::PolarityShift);
+            request.augments = Augments::Rating(318);
+            request.guild = Some(GuildBonus::None);
+            request.stim = Some(Stim::Proficient);
+            request.entity_helmet = Some(false);
+            request.alacrity_reserve = Some(alfe::AlacrityReserve::None);
+            request.dps_priority = Some(DpsPriority::Balanced);
+            let original = alfe::assemble(&catalog, &request).unwrap();
+            let mut receipt = assembled(&request, false);
+            receipt.result["character"] = game_tools::snapshot(&catalog, &original);
+            let mut history = vec![turn("assemble", TurnStatus::Done, vec![receipt])];
+            let mut updated = request.clone();
+            updated.alacrity_goal = Some(4000);
+            let result = refit::run(
+                &mut ExactRefitTool,
+                &catalog,
+                &original,
+                &[ChatMessage {
+                    role: "user".into(),
+                    content: "Improve my current Lightning build, alacrity 4000, apply changes"
+                        .into(),
+                }],
+                refit::Order {
+                    request: updated.clone(),
+                    locked: vec![],
+                    cheapest: false,
+                },
+                !preview_first,
+                &cancel,
+                |_| {},
+            )
+            .unwrap();
+            let applied = if preview_first {
+                history.push(finished("preview", &result));
+                history.push(turn("accept", TurnStatus::Pending, vec![]));
+                history.last_mut().unwrap().prompt = "Apply changes".into();
+                let offer = pending_refit(&history, "accept").unwrap();
+                let result = refit_choice(
+                    Some(&offer),
+                    &catalog,
+                    &original,
+                    &[ChatMessage {
+                        role: "user".into(),
+                        content: "Apply changes".into(),
+                    }],
+                    &cancel,
+                )
+                .unwrap()
+                .unwrap();
+                history.pop();
+                result
+            } else {
+                result
+            };
+            let current = applied.character.as_ref().unwrap();
+            assert!(
+                current.equipment != original.equipment
+                    || current.modifications != original.modifications
+            );
+            history.push(finished("applied", &applied));
+            history.push(turn("next", TurnStatus::Pending, vec![]));
+            let context = BuildContext::restore(&history, "next");
+            let restored = context
+                .active_request(&catalog, current)
+                .expect("successful refit must prove the current build");
+            assert_eq!(restored.gcd, request.gcd);
+            assert_eq!(restored.lightning_alacrity, request.lightning_alacrity);
+            assert_eq!(
+                context.completed.as_ref().unwrap().request.alacrity_goal,
+                request.alacrity_goal
+            );
+            assert_eq!(
+                context.completed.as_ref().unwrap().request.augments,
+                request.augments
+            );
+            let next = super::super::run_with_backend_context(
+                &mut ExactRefitTool,
+                &catalog,
+                current,
+                &[ChatMessage {
+                    role: "user".into(),
+                    content: "Improve my current Lightning build, alacrity 4200, apply changes"
+                        .into(),
+                }],
+                &context,
+                &cancel,
+                |_| {},
+            )
+            .unwrap();
+            let actual = next
+                .reports
+                .iter()
+                .find(|r| r.tool == "apply_current_refit")
+                .unwrap();
+            assert_eq!(actual.arguments["request"]["gcd"], "1.3");
+            assert_eq!(
+                actual.arguments["request"]["lightning_alacrity"],
+                "polarity_shift"
+            );
+            history.pop();
+            history.push(finished("second", &next));
+            history.push(turn("third", TurnStatus::Pending, vec![]));
+            let context = BuildContext::restore(&history, "third");
+            let latest_character = next.character.as_ref().unwrap_or(current);
+            assert_eq!(
+                context
+                    .active_request(&catalog, latest_character)
+                    .unwrap()
+                    .gcd,
+                Some(GcdTarget::Fast)
+            );
+            let mut manually_changed = latest_character.clone();
+            manually_changed.buffs.guild_alacrity = true;
+            assert!(context
+                .active_request(&catalog, &manually_changed)
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn no_op_apply_retains_a_new_lightning_policy_and_preview_or_invalid_refits_do_not() {
+        use super::super::refit;
+        use alfe::{Augments, GcdTarget, GuildBonus, LightningAlacrity, Stim};
+        let catalog = Catalog::load();
+        let cancel = AtomicBool::new(false);
+        let mut request = BuildRequest::for_discipline("Lightning/Telekinetics");
+        request.gcd = Some(GcdTarget::Fast);
+        request.lightning_alacrity = Some(LightningAlacrity::PolarityShift);
+        request.guild = Some(GuildBonus::None);
+        request.stim = Some(Stim::Proficient);
+        request.augments = Augments::Rating(318);
+        request.dps_priority = Some(DpsPriority::Balanced);
+        request.alacrity_reserve = Some(alfe::AlacrityReserve::None);
+        request.entity_helmet = Some(false);
+        let character = alfe::assemble(&catalog, &request).unwrap();
+        let mut assembly = assembled(&request, false);
+        assembly.result["character"] = game_tools::snapshot(&catalog, &character);
+        let mut updated = request.clone();
+        updated.lightning_alacrity = Some(LightningAlacrity::FullStacks);
+        let apply = refit::run(
+            &mut ExactRefitTool,
+            &catalog,
+            &character,
+            &[ChatMessage {
+                role: "user".into(),
+                content: "Improve current Lightning with full stacks, apply changes".into(),
+            }],
+            refit::Order {
+                request: updated.clone(),
+                locked: vec![],
+                cheapest: false,
+            },
+            true,
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        assert!(
+            apply.character.is_none(),
+            "already equipped gear should remain in place"
+        );
+        let mut history = vec![
+            turn("assemble", TurnStatus::Done, vec![assembly.clone()]),
+            finished("apply", &apply),
+            turn("next", TurnStatus::Pending, vec![]),
+        ];
+        let restored = BuildContext::restore(&history, "next");
+        assert_eq!(
+            restored
+                .active_request(&catalog, &character)
+                .unwrap()
+                .lightning_alacrity,
+            updated.lightning_alacrity
+        );
+        assert_eq!(
+            restored.completed.unwrap().request.lightning_alacrity,
+            updated.lightning_alacrity
+        );
+        let mut preview_request = request.clone();
+        preview_request.gcd = Some(GcdTarget::Standard);
+        preview_request.lightning_alacrity = Some(LightningAlacrity::Unbuffed);
+        let mut preview = assembled(&preview_request, false);
+        preview.tool = "simulate_requested_build".into();
+        preview.result["simulation"] = json!(true);
+        history.insert(1, turn("another_variant", TurnStatus::Done, vec![preview]));
+        let restored = BuildContext::restore(&history, "next");
+        assert_eq!(
+            restored.completed.as_ref().unwrap().mode,
+            BuildMode::Preview
+        );
+        assert_eq!(
+            restored.completed.as_ref().unwrap().request,
+            preview_request
+        );
+        assert_eq!(
+            restored
+                .active_request(&catalog, &character)
+                .unwrap()
+                .lightning_alacrity,
+            updated.lightning_alacrity
+        );
+        history.remove(1);
+        for invalid in ["preview", "error", "not_reached", "legacy"] {
+            let mut receipt = apply.reports[0].clone();
+            match invalid {
+                "preview" => {
+                    receipt.tool = "preview_current_refit".into();
+                    receipt.result["simulation"] = json!(true);
+                }
+                "error" => {
+                    receipt.result["error"] = json!("Rejected");
+                }
+                "not_reached" => {
+                    receipt.result["reached"] = json!(false);
+                }
+                "legacy" => {
+                    receipt.result.as_object_mut().unwrap().remove("character");
+                }
+                _ => unreachable!(),
+            }
+            history[1] = turn("apply", TurnStatus::Done, vec![receipt]);
+            let restored = BuildContext::restore(&history, "next");
+            if invalid == "legacy" {
+                assert!(restored.active_request(&catalog, &character).is_none());
+            } else {
+                assert_eq!(
+                    restored
+                        .active_request(&catalog, &character)
+                        .unwrap()
+                        .lightning_alacrity,
+                    request.lightning_alacrity,
+                    "{invalid}"
+                );
+            }
+        }
+    }
 
     fn turn(id: &str, status: TurnStatus, reports: Vec<ToolReport>) -> StoredTurn {
         StoredTurn {
@@ -277,7 +579,11 @@ mod restore_tests {
         let first = BuildRequest::for_discipline("Watchman");
         let latest = BuildRequest::for_discipline("Fury");
         let mut legacy_receipt = assembled(&latest, false);
-        legacy_receipt.result.as_object_mut().unwrap().remove("character");
+        legacy_receipt
+            .result
+            .as_object_mut()
+            .unwrap()
+            .remove("character");
         let turns = vec![
             turn("first", TurnStatus::Done, vec![assembled(&first, false)]),
             turn("second", TurnStatus::Done, vec![legacy_receipt]),
@@ -399,7 +705,15 @@ pub(super) fn route(
             }
         }
     }
-    let changed = pending.draft.answer(text, catalog);
+    // A previous app version could leave the stim question open before GCD was collected.
+    let offered_choice = pending.options.iter().any(|o| o == text);
+    let selected = if offered_choice
+        && matches!(normalized.as_str(), "подбери сам" | "choose for me") {
+        "auto stim"
+    } else {
+        text
+    };
+    let changed = pending.draft.answer(selected, catalog);
     let mut draft = match changed {
         Ok(draft) => draft,
         Err(error) => {
@@ -416,9 +730,10 @@ pub(super) fn route(
             })())
         }
     };
-    draft.russian = reply_language(&pending.draft, text);
+    // An offered tag belongs to the language of its question, even when it contains game names.
+    draft.russian = if offered_choice { pending.draft.russian } else { reply_language(&pending.draft, text) };
     // Free text which specifies no parameter is a different request, not consent.
-    let known = pending.options.iter().any(|o| o == text)
+    let known = offered_choice
         || draft.request != pending.draft.request
         || draft.augments != pending.draft.augments
         || draft.automatic_stim != pending.draft.automatic_stim
@@ -526,6 +841,7 @@ fn question(
     }
     if question.field == BuildField::Priority {
         let mut lines = Vec::new();
+        let mut combat_windows = None;
         for (priority, label) in [DpsPriority::Accuracy, DpsPriority::Balanced]
             .into_iter()
             .zip(&question.options)
@@ -536,7 +852,8 @@ fn question(
             let line = match alfe::assemble(catalog, &request) {
                 Ok(character) => {
                     let stats = character.stats(catalog);
-                    let floor = gcd_floor(&request, &character);
+                    let floor = request.base_gcd_floor(&character.buffs);
+                    combat_windows = super::reply_text::lightning_windows(&request, &character.buffs, draft.russian);
                     let profile = alfe::resolve_discipline(&request.discipline)?;
                     let accuracy_floor =
                         match request.accuracy_target_with_buffs(&profile, &character.buffs) {
@@ -563,6 +880,10 @@ fn question(
             };
             lines.push(line);
             cancelled(cancel)?;
+        }
+        if let Some(windows) = combat_windows {
+            question.text.push('\n');
+            question.text.push_str(&windows);
         }
         question.text = format!("{}\n\n{}", question.text, lines.join("\n"));
     }
@@ -615,17 +936,6 @@ fn split_question(
         }
     }
     Ok(reply)
-}
-
-fn gcd_floor(request: &BuildRequest, character: &Character) -> i64 {
-    Stats::alacrity_rating_floor(
-        if request.gcd == Some(GcdTarget::Fast) {
-            1.3
-        } else {
-            1.4
-        },
-        &character.buffs,
-    )
 }
 
 pub(super) fn fit_message(fit: DpsFit, russian: bool) -> Option<String> {
@@ -683,7 +993,7 @@ pub(super) fn fit_diagnostic(
                 Stats::accuracy_rating_floor(value, &character.buffs)
             }
         };
-        let alacrity = gcd_floor(request, character).max(request.alacrity_goal.unwrap_or_default());
+        let alacrity = request.base_gcd_floor(&character.buffs).max(request.alacrity_goal.unwrap_or_default());
         message.push_str(&if russian {
             format!(" Пороги в рейтинге: точность {accuracy}, алакрити {alacrity}.")
         } else {
@@ -774,10 +1084,11 @@ pub(super) fn validate_model(
         return Err("Clarify the explicit full-build request and choices before assembling".into());
     };
     let expected = draft.to_request()?;
-    if expected.gcd != request.gcd && request.gcd.is_some() {
+    if expected.gcd != request.gcd {
         return Err("The GCD target differs from the player's request".into());
     }
-    if expected.augments != request.augments
+    if expected.lightning_alacrity != request.lightning_alacrity
+        || expected.augments != request.augments
         || expected.guild != request.guild
         || expected.stim != request.stim
         || expected.dps_priority != request.dps_priority

@@ -5,7 +5,7 @@ use super::{
 };
 use serde_json::json;
 use swtor_core::{
-    alfe::{self, AccuracyGoal, BuildRequest, GcdTarget, GuildBonus, Stim},
+    alfe::{self, AccuracyGoal, BuildRequest, GcdTarget, GuildBonus, LightningAlacrity, Stim},
     Catalog, Character, Stats,
 };
 
@@ -272,6 +272,7 @@ struct Intent<'a> {
     history: &'a [ChatMessage],
     guild: Option<GuildBonus>,
     gcd: Option<GcdTarget>,
+    lightning: Option<LightningAlacrity>,
     clarify_changes: bool,
 }
 fn intent(conversation: &[ChatMessage]) -> Option<Intent<'_>> {
@@ -332,6 +333,7 @@ fn intent(conversation: &[ChatMessage]) -> Option<Intent<'_>> {
                 history: original.history,
                 guild: original.guild,
                 gcd: original.gcd,
+                lightning: original.lightning,
                 clarify_changes: original.clarify_changes,
             });
         }
@@ -348,6 +350,7 @@ fn intent(conversation: &[ChatMessage]) -> Option<Intent<'_>> {
             history: &conversation[start..=end],
             guild: original.guild,
             gcd: original.gcd,
+            lightning: original.lightning,
             clarify_changes: original.clarify_changes,
         });
     }
@@ -442,13 +445,14 @@ fn intent(conversation: &[ChatMessage]) -> Option<Intent<'_>> {
         return None;
     }
     let modifiers = super::game_tools::constraints::parse(&latest);
-    let (guild, target_gcd, clarify_changes) = match modifiers {
+    let (guild, target_gcd, lightning, clarify_changes) = match modifiers {
         Ok(modifiers) => (
             modifiers.guild,
             modifiers.gcd,
+            modifiers.lightning_alacrity,
             selected.is_none() || !closed_preview(&modifiers.residual),
         ),
-        Err(_) => (None, None, true),
+        Err(_) => (None, None, None, true),
     };
     Some(Intent {
         stim,
@@ -457,6 +461,7 @@ fn intent(conversation: &[ChatMessage]) -> Option<Intent<'_>> {
         history: &conversation[start..=end],
         guild,
         gcd: target_gcd,
+        lightning,
         clarify_changes,
     })
 }
@@ -531,6 +536,14 @@ pub(super) fn answer(
     );
     request.gcd = intent.gcd.or(request.gcd);
     let profile = alfe::resolve_discipline(&request.discipline).ok();
+    if intent.lightning.is_some() && !profile.as_ref().is_some_and(|p| p.supports_lightning_alacrity()) {
+        return Some(super::clarification::builtin(if ru {
+            "Для какого билда учитывать боевые бафы алакрити?"
+        } else {
+            "Which build should I use for the combat alacrity bonuses?"
+        }.into(), vec!["Lightning".into(), "Telekinetics".into()]));
+    }
+    request.lightning_alacrity = intent.lightning.or(request.lightning_alacrity);
     let mut target: Option<i64> = None;
     let mut target_label = String::new();
     let mut value = stats.buffed_accuracy;
@@ -600,16 +613,18 @@ pub(super) fn answer(
             .gcd
             .or_else(|| profile.as_ref().and_then(|p| request.gcd_target(p)))
         {
-            let seconds = if gcd == GcdTarget::Fast { 1.3 } else { 1.4 };
-            target = Some(
-                Stats::alacrity_rating_floor(seconds, &preview.buffs)
-                    .max(request.alacrity_goal.unwrap_or_default()),
-            );
-            target_label = if ru {
-                format!(" для ГКД {} с", seconds.to_string().replace('.', ","))
+            request.gcd = Some(gcd);
+            target = Some(request.base_gcd_floor(&preview.buffs).max(request.alacrity_goal.unwrap_or_default()));
+            if let Some(windows) = super::reply_text::lightning_windows(&request, &preview.buffs, ru) {
+                lines.push(windows);
             } else {
-                format!(" for a {seconds}s GCD")
-            };
+                let seconds = request.gcd_windows(&preview.buffs).sustained.seconds;
+                target_label = if ru {
+                    format!(" для ГКД {} с", seconds.to_string().replace('.', ","))
+                } else {
+                    format!(" for a {seconds}s GCD")
+                };
+            }
         } else if let Some(rating) = request.alacrity_goal {
             target = Some(rating);
         } else {

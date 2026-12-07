@@ -182,6 +182,7 @@ fn split_rebuild_through_prepare_actions_reports_the_actual_accuracy_shortfall()
     let mut args = split_arguments();
     args["accuracy_goal"] = json!({"rating":10000});
     args["guild"] = json!("fortune");
+    args["gcd"] = json!("1.4");
     args["stim"] = json!("none");
     args["alacrity_reserve"] = json!("none");
     args["dps_priority"] = json!("balanced");
@@ -189,7 +190,7 @@ fn split_rebuild_through_prepare_actions_reports_the_actual_accuracy_shortfall()
     let catalog = Catalog::load();
     for with_buff in [false, true] {
         let mut prompt =
-            "Собери билд для Arsenal с аугментами 300 и 318 пополам, точность 10000, Fortune, no stim, no reserve, balance, raid mask swap".to_owned();
+            "Собери билд для Arsenal, ГКД 1,4, с аугментами 300 и 318 пополам, точность 10000, Fortune, no stim, no reserve, balance, raid mask swap".to_owned();
         let mut actions = vec![json!({"type":"assemble","request":args})];
         if with_buff {
             prompt.push_str(", включи Mark of Power");
@@ -244,7 +245,7 @@ fn mixed_receipt_explains_a_fast_gcd_if_a_later_action_disabled_zeal() {
 #[ignore = "one synthetic mixed Arsenal rebuild via the configured gateway"]
 fn live_gateway_arsenal_split_augments() {
     let catalog = Catalog::load();
-    let result = run(&ProviderConfig::default(), &catalog, &Character::default(), &chat("Build Arsenal with 300 and 318 augments half each, Fortune, no stim, no reserve, balance, raid mask swap"), &AtomicBool::new(false), |_| {}).unwrap();
+    let result = run(&ProviderConfig::default(), &catalog, &Character::default(), &chat("Build Arsenal with GCD 1.4, 300 and 318 augments half each, Fortune, no stim, no reserve, balance, raid mask swap"), &AtomicBool::new(false), |_| {}).unwrap();
     let character = result.character.as_ref().expect(&result.text);
     assert_eq!(crate::alfe::installed_augment_counts(&catalog, character), BTreeMap::from([(300, 7), (318, 7)]));
 }

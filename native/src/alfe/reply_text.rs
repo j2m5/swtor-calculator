@@ -1,7 +1,37 @@
 use super::{cancelled, language, ModelBackend};
 use serde_json::json;
 use std::sync::{atomic::AtomicBool, LazyLock};
-use swtor_core::Catalog;
+use swtor_core::{alfe::{BuildRequest, GcdWindow, LightningAlacrity}, Buffs, Catalog};
+
+pub(super) fn lightning_windows(request: &BuildRequest, buffs: &Buffs, russian: bool) -> Option<String> {
+    let mode = request.lightning_alacrity?;
+    let windows = request.gcd_windows(buffs);
+    let describe = |label: &str, window: GcdWindow| {
+        if russian {
+            let seconds = window.seconds.to_string().replace('.', ",");
+            format!("{label} — ГКД {seconds} с от {} алакрити.", window.floor)
+        } else {
+            format!("{label} — {}s GCD from {} alacrity rating.", window.seconds, window.floor)
+        }
+    };
+    let sustained = match (mode, russian) {
+        (LightningAlacrity::Unbuffed, true) => "Без боевых бафов",
+        (LightningAlacrity::Unbuffed, false) => "Without combat buffs",
+        (_, true) => "С 5 стаками дисциплины",
+        (_, false) => "With 5 discipline stacks",
+    };
+    let mut text = describe(sustained, windows.sustained);
+    if let Some(burst) = windows.burst {
+        text.push('\n');
+        let label = if russian {
+            "С 5 стаками во время Polarity Shift / Mental Alacrity"
+        } else {
+            "With 5 stacks during Polarity Shift / Mental Alacrity"
+        };
+        text.push_str(&describe(label, burst));
+    }
+    Some(text)
+}
 
 pub(super) fn verified(
     backend: &mut impl ModelBackend,

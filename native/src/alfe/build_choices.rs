@@ -7,7 +7,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use swtor_core::{
-    alfe::{self, AlacrityReserve, Augments, BuildRequest, DpsPriority, Role, Stim},
+    alfe::{self, AlacrityReserve, Augments, BuildRequest, DpsPriority, GcdTarget, Role, Stim},
     Catalog,
 };
 
@@ -23,6 +23,8 @@ pub(super) enum BuildMode {
 pub(super) enum BuildField {
     Discipline,
     Augments,
+    Gcd,
+    LightningAlacrity,
     Guild,
     Stim,
     Reserve,
@@ -201,6 +203,19 @@ impl BuildDraft {
             .replace("fortune на крит", "fortune")
             .replace("zeal на алакрити", "zeal");
         let field = self.next_field();
+        if field == Some(BuildField::Gcd) {
+            text = match text.trim() {
+                "1,3 с гильдбафом" | "1,3с гильдбафом" | "1.3s with guild buff"
+                | "1.3 s with guild buff" => "GCD 1.3 with Zeal".into(),
+                _ if text.starts_with("1.3") || text.starts_with("1,3")
+                    || text.starts_with("1.4") || text.starts_with("1,4") => format!("GCD {text}"),
+                _ => text,
+            };
+        }
+        if field == Some(BuildField::LightningAlacrity)
+            && matches!(text.trim(), "ps" | "ma") {
+            text = "Polarity Shift".into();
+        }
         let short_helmet = (field == Some(BuildField::EntityHelmet))
             .then(|| super::entity_helmet::short_answer(&text)).flatten();
         let (helmet, remaining) = super::entity_helmet::parse(&text).map_err(|_| self.message(
@@ -266,9 +281,13 @@ impl BuildDraft {
             Err(_) if tolerate_incomplete => constraints::Constraints {
                 gcd: None,
                 guild: None,
+                lightning_alacrity: None,
                 residual: remaining,
             },
-            Err(error) => return Err(error),
+            Err(_) => return Err(self.message(
+                "Уточни ГКД и бафы. Выбери один совместимый вариант.",
+                "Clarify the GCD and buffs. Choose one compatible combination.",
+            )),
         };
         let parsed = match ratings::parse_choices(&modifiers.residual, catalog) {
             Ok(value) => value,
@@ -301,6 +320,7 @@ impl BuildDraft {
         let mut residual = parsed.residual.clone();
         let profiles = alfe::search_disciplines(&residual);
         let prior_role = self.role();
+        let prior_discipline = self.request.discipline.clone();
         if let Some((profile, remaining)) = alfe::resolve_build_terms(&residual) {
             let named = parsed.kalikoran_family.or(self.request.armor_family.as_deref());
             if let Some(note) = ratings::incompatible_family(named, &profile, self.russian) {
@@ -312,6 +332,20 @@ impl BuildDraft {
         } else if !profiles.is_empty() {
             self.discipline_options = profiles.iter().map(|p| p.name.clone()).collect();
             self.request.discipline.clear();
+        }
+        if !prior_discipline.is_empty() && prior_discipline != self.request.discipline
+            && !alfe::resolve_discipline(&self.request.discipline)
+                .is_ok_and(|profile| profile.supports_lightning_alacrity()) {
+            self.request.lightning_alacrity = None;
+        }
+        self.request.lightning_alacrity = modifiers.lightning_alacrity.or(self.request.lightning_alacrity);
+        if self.request.lightning_alacrity.is_some() && !self.request.discipline.is_empty()
+            && !alfe::resolve_discipline(&self.request.discipline)
+                .is_ok_and(|profile| profile.supports_lightning_alacrity()) {
+                return Err(self.message(
+                    "Эти боевые бафы доступны только Lightning/Telekinetics.",
+                    "These combat buffs are available only for Lightning/Telekinetics.",
+                ));
         }
         if prior_role != self.role() {
             if self
@@ -325,6 +359,9 @@ impl BuildDraft {
                 self.request.dps_priority = None;
                 self.request.alacrity_reserve = None;
                 self.request.entity_helmet = None;
+                if modifiers.gcd.is_none() {
+                    self.request.gcd = None;
+                }
             }
         }
         if let Some(named) = parsed.kalikoran_family {
@@ -424,13 +461,22 @@ impl BuildDraft {
         if self.augments.is_none() {
             return Some(BuildField::Augments);
         }
+        let damage = self.role() == Some(Role::Damage);
+        if damage && self.request.is_full_build() && self.request.gcd.is_none() {
+            return Some(BuildField::Gcd);
+        }
+        if alfe::resolve_discipline(&self.request.discipline)
+            .is_ok_and(|profile| profile.supports_lightning_alacrity())
+            && self.request.is_full_build()
+            && self.request.lightning_alacrity.is_none() {
+            return Some(BuildField::LightningAlacrity);
+        }
         if self.request.guild.is_none() {
             return Some(BuildField::Guild);
         }
         if self.request.stim.is_none() && !self.automatic_stim {
             return Some(BuildField::Stim);
         }
-        let damage = self.role() == Some(Role::Damage);
         if damage && self.request.alacrity_reserve.is_none() {
             return Some(BuildField::Reserve);
         }
@@ -470,6 +516,34 @@ impl BuildDraft {
                 (
                     self.message("Какие аугменты поставить?", "Which augments should I use?"),
                     options,
+                )
+            }
+            BuildField::Gcd => {
+                let mut options = vec![self.message("1,4 с", "1.4s"), self.message("1,3 с", "1.3s")];
+                if self.request.guild.is_none() {
+                    options.push(self.message("1,3 с + Zeal", "1.3s + Zeal"));
+                }
+                (
+                    self.message("Какой ГКД выбрать для сборки?", "Which GCD should I target for the build?"),
+                    options,
+                )
+            }
+            BuildField::LightningAlacrity => {
+                let windows = if self.request.gcd == Some(GcdTarget::Fast) {
+                    self.message("1,3 с обычно и 1,1 с в окне усиления", "1.3s normally and 1.1s during the boost")
+                } else {
+                    self.message("1,4 с обычно и 1,2 с в окне усиления", "1.4s normally and 1.2s during the boost")
+                };
+                (
+                    self.message(
+                        &format!("Какие боевые бафы Lightning/Telekinetics учитывать? Для Polarity Shift/Mental Alacrity проверю {windows}."),
+                        &format!("Which Lightning/Telekinetics combat buffs should I include? For Polarity Shift/Mental Alacrity I will check {windows}."),
+                    ),
+                    vec![
+                        self.message("Без боевых бафов", "No combat buffs"),
+                        self.message("5 стаков спека", "5 discipline stacks"),
+                        self.message("5 стаков + Polarity Shift/Mental Alacrity", "5 stacks + Polarity Shift/Mental Alacrity"),
+                    ],
                 )
             }
             BuildField::Guild => (

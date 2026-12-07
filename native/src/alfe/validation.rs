@@ -271,6 +271,9 @@ impl OrderValidation {
         self.discipline(&request.discipline)?;
         let profile = alfe::resolve_discipline(&request.discipline)?;
         let constraints = game_tools::constraints::parse(&self.text)?;
+        if request.lightning_alacrity != constraints.lightning_alacrity {
+            return Err("The Lightning alacrity choice differs from the player's request".into());
+        }
         if constraints.gcd.is_some() && request.gcd != constraints.gcd {
             return Err("The GCD target differs from the player's request".into());
         }

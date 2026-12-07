@@ -357,9 +357,9 @@ fn watchman_helmet_choice_is_reflected_in_the_equipped_gear_and_conversion_recei
         (false, true, "for Hateful Entity", "requires a paid stat change"),
     ] {
         let prompt = if russian {
-            format!("Собери Watchman, 318 ауги, Fortune, красный стим, запас 150–200, баланс, {label}")
+            format!("Собери Watchman, ГКД 1,4, 318 ауги, Fortune, красный стим, запас 150–200, баланс, {label}")
         } else {
-            format!("Build Watchman, 318 augments, Fortune, red stim, reserve 150–200, balance, {label}")
+            format!("Build Watchman, GCD 1.4, 318 augments, Fortune, red stim, reserve 150–200, balance, {label}")
         };
         let draft = build_choices::BuildDraft::start(&prompt, &catalog, russian).unwrap();
         let request = draft.to_request().unwrap();

@@ -337,6 +337,10 @@ fn scoped_turn(
         refit_intent::Intent::Clarify { question, options } => clarification::builtin(question, options),
         refit_intent::Intent::Plan { mut request, locked, cheapest, apply } => {
             request.entity_helmet = request.entity_helmet.or_else(|| context.refit_helmet(&request.discipline));
+            if let Some(active) = context.active_request(catalog, character).filter(|r| r.discipline == request.discipline) {
+                request.gcd = request.gcd.or(active.gcd);
+                request.lightning_alacrity = request.lightning_alacrity.or(active.lightning_alacrity);
+            }
             let order = refit::Order { request, locked, cheapest };
             execute(messages, Some((order, apply)))?
         }
@@ -654,6 +658,7 @@ fn normalized_build_advice(conversation: &[ChatMessage]) -> Option<String> {
     }
     let rest = text.strip_prefix("recommend ")
         .or_else(|| text.strip_prefix("advise "))
+        .or_else(|| text.strip_prefix("preview "))
         .or_else(|| text.strip_prefix("try on "))?;
     rest.split(|c: char| !c.is_alphanumeric())
         .any(|word| word == "build")
@@ -2068,7 +2073,10 @@ fn build_summary(
         _ => {}
     }
     let gcd = request.gcd_target(&profile);
-    if let Some(target) = gcd {
+    if let Some(windows) = reply_text::lightning_windows(request, &character.buffs, russian) {
+        text.push_str(&windows);
+        text.push('\n');
+    } else if let Some(target) = gcd {
         text.push_str(match (russian, target) {
             (true, GcdTarget::Standard) => "Цель ГКД 1,4 с\n",
             (true, GcdTarget::Fast) => "Цель ГКД 1,3 с\n",
@@ -2140,6 +2148,7 @@ fn build_summary(
             let actual = stats.alacrity;
             let deficit = alacrity - actual;
             let gcd_note = match (russian, effective_gcd) {
+                (_, _) if request.lightning_alacrity == Some(swtor_core::alfe::LightningAlacrity::PolarityShift) => "",
                 (true, Some(GcdTarget::Standard)) => " для цели ГКД 1,4 с",
                 (true, Some(GcdTarget::Fast)) => " для цели ГКД 1,3 с",
                 (false, Some(GcdTarget::Standard)) => " for target GCD 1.4s",

@@ -649,7 +649,7 @@ fn advice_simulates_real_build_without_changing_character() {
             call(
                 "s",
                 "simulate",
-                json!({"actions":[{"type":"assemble","request":{"discipline":"Vengeance","augments":"none","guild":"alacrity","stim":"none","entity_helmet":true,"alacrity_reserve":"none","dps_priority":"balanced"}}]}),
+                json!({"actions":[{"type":"assemble","request":{"discipline":"Vengeance","augments":"none","guild":"alacrity","gcd":"1.4","stim":"none","entity_helmet":true,"alacrity_reserve":"none","dps_priority":"balanced"}}]}),
             ),
             json!({"role":"assistant","content":"I have applied this build to your character."}),
         ],
@@ -659,7 +659,7 @@ fn advice_simulates_real_build_without_changing_character() {
         &mut model,
         &Catalog::load(),
         &Character::default(),
-        &chat("Recommend a Vengeance build without augments with Zeal, no stim, no reserve, balance, raid mask swap"),
+        &chat("Recommend a Vengeance build without augments with Zeal, GCD 1.4, no stim, no reserve, balance, raid mask swap"),
         &AtomicBool::new(false),
         |_| {},
     )
@@ -1266,8 +1266,8 @@ fn gear_skill_reads_the_requested_implant_and_recovers_known_facts_from_an_empty
 fn trying_on_a_build_uses_the_preview_tool_with_the_player_choices() {
     let catalog = Catalog::load();
     for prompt in [
-        "Try on an Arsenal build with 318 augments, Fortune, no stim, no reserve, balance, raid mask swap",
-        "Примерь билд на арсенала, 318 ауги, Fortune, без стима, без запаса, баланс, под рейдовую маску",
+        "Try on an Arsenal build with GCD 1.4, 318 augments, Fortune, no stim, no reserve, balance, raid mask swap",
+        "Примерь билд на арсенала, ГКД 1,4, 318 ауги, Fortune, без стима, без запаса, баланс, под рейдовую маску",
     ] {
         let mut model = Script { replies: vec![json!({"role":"assistant","content":""})], seen: vec![] };
         let result = run_with_backend(&mut model, &catalog, &Character::default(), &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();

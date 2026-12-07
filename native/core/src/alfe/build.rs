@@ -35,6 +35,9 @@ pub struct BuildRequest {
     pub alacrity_goal: Option<i64>,
     #[serde(default)]
     pub gcd: Option<GcdTarget>,
+    /// Combat windows used to size Lightning/Telekinetics equipment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lightning_alacrity: Option<LightningAlacrity>,
     #[serde(default)]
     pub shield_goal: Option<i64>,
     /// Explicit shell catalog indexes, keyed by destination equipment slot.
@@ -84,6 +87,7 @@ impl BuildRequest {
             accuracy_goal: None,
             alacrity_goal: None,
             gcd: None,
+            lightning_alacrity: None,
             shield_goal: None,
             modular: BTreeMap::new(),
         }

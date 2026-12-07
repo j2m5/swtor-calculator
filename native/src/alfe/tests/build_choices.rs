@@ -1,15 +1,141 @@
 use crate::alfe::build_choices::{BuildDraft, BuildField, BuildMode};
 use swtor_core::{
-    alfe::{AlacrityReserve, Augments, DpsPriority, GcdTarget, GuildBonus, Stim},
+    alfe::{AlacrityReserve, Augments, DpsPriority, GcdTarget, GuildBonus, LightningAlacrity, Stim},
     Catalog,
 };
+
+#[test]
+fn gcd_choices_precede_guild_and_preserve_explicit_modifiers() {
+    let catalog = Catalog::load();
+    for (prompt, russian, choices) in [
+        ("Build Vengeance with 318 augments", false, vec!["1.4s", "1.3s", "1.3s + Zeal"]),
+        ("Собери венгу с 318 аугами", true, vec!["1,4 с", "1,3 с", "1,3 с + Zeal"]),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, russian).unwrap();
+        let question = draft.next_question(&catalog).unwrap();
+        assert_eq!(question.options, choices);
+        let answered = draft.answer(choices[2], &catalog).unwrap();
+        assert_eq!(answered.request.gcd, Some(GcdTarget::Fast));
+        assert_eq!(answered.request.guild, Some(GuildBonus::Alacrity));
+        assert_eq!(answered.next_question(&catalog).unwrap().field, BuildField::Stim);
+        let plain = draft.answer(choices[1], &catalog).unwrap();
+        assert_eq!(plain.request.gcd, Some(GcdTarget::Fast));
+        assert_eq!(plain.request.guild, None);
+        assert_eq!(plain.next_question(&catalog).unwrap().field, BuildField::Guild);
+    }
+}
+
+#[test]
+fn explicit_guild_has_only_two_gcd_choices_and_short_replies_keep_it() {
+    let catalog = Catalog::load();
+    for (prompt, guild) in [
+        ("Build Arsenal, 318 augments, Fortune", GuildBonus::Fortune),
+        ("Build Carnage, 318 augments, Zeal", GuildBonus::Alacrity),
+        ("Build Innovative Ordnance, 318 augments, no guild bonus", GuildBonus::None),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, false).unwrap();
+        assert_eq!(draft.next_question(&catalog).unwrap().options, vec!["1.4s", "1.3s"]);
+        for answer in ["1.3s", "1,3с", "1,3 с", "GCD 1.3"] {
+            let selected = draft.answer(answer, &catalog).unwrap();
+            assert_eq!(selected.request.gcd, Some(GcdTarget::Fast), "{answer}");
+            assert_eq!(selected.request.guild, Some(guild));
+            assert_eq!(selected.next_question(&catalog).unwrap().field, BuildField::Stim);
+        }
+    }
+}
+
+#[test]
+fn contextual_gcd_guild_reply_consumes_the_whole_answer() {
+    let catalog = Catalog::load();
+    let draft = BuildDraft::start("Собери венгу с 318 аугами", &catalog, true).unwrap();
+    let selected = draft.answer("1,3 с гильдбафом", &catalog).unwrap();
+    assert_eq!(selected.request.gcd, Some(GcdTarget::Fast));
+    assert_eq!(selected.request.guild, Some(GuildBonus::Alacrity));
+    assert!(selected.unresolved.is_empty());
+    let ambiguous = draft.answer("1,3 с или 1,4 с", &catalog);
+    assert!(ambiguous.is_err() || !ambiguous.unwrap().unresolved.is_empty());
+}
+
+#[test]
+fn explicit_seconds_in_full_orders_skip_the_gcd_question_and_tank_switch_clears_the_goal() {
+    let catalog = Catalog::load();
+    for (prompt, guild) in [
+        ("Build Arsenal for 1.3s with 318 augments, Fortune", GuildBonus::Fortune),
+        ("Собери венгу на 1,3 с гильдбафом с 318 аугами", GuildBonus::Alacrity),
+        ("Build Carnage for 1.3 seconds, 318 augments, no guild bonus", GuildBonus::None),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, true).unwrap();
+        assert_eq!(draft.request.gcd, Some(GcdTarget::Fast), "{draft:?}");
+        assert_eq!(draft.request.guild, Some(guild));
+        assert_eq!(draft.next_question(&catalog).unwrap().field, BuildField::Stim, "{draft:?}");
+    }
+    let draft = BuildDraft::start("Build Lightning for 1.3s with five stacks, 318 augments, no guild bonus, yellow stim, no reserve, balance, standard helmet", &catalog, false).unwrap();
+    assert!(draft.to_request().is_ok(), "{draft:?}");
+    assert_eq!(draft.answer("rebuild Darkness", &catalog).unwrap().request.gcd, None);
+    assert_eq!(draft.answer("rebuild Darkness GCD 1.4", &catalog).unwrap().request.gcd, Some(GcdTarget::Standard));
+}
+
+#[test]
+fn lightning_choices_are_explicit_serialized_and_removed_after_discipline_change() {
+    let catalog = Catalog::load();
+    for (prompt, russian) in [
+        ("Build Lightning, 318 augments, GCD 1.3, Fortune, yellow stim, no reserve, balance, standard helmet", false),
+        ("Собери телекинез, 318 ауги, ГКД 1,4, Fortune, жёлтый стим, без запаса, баланс, обычный шлем", true),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, russian).unwrap();
+        let question = draft.next_question(&catalog).unwrap();
+        assert_eq!(question.field, BuildField::LightningAlacrity);
+        assert_eq!(question.options.len(), 3);
+        assert!(question.text.contains(if russian { "1,2" } else { "1.1" }));
+        for (option, mode) in question.options.iter().zip([
+            LightningAlacrity::Unbuffed, LightningAlacrity::FullStacks, LightningAlacrity::PolarityShift,
+        ]) {
+            let answered = draft.answer(option, &catalog).unwrap();
+            let request = answered.to_request().unwrap();
+            assert_eq!(request.lightning_alacrity, Some(mode), "{option}");
+            let restored: BuildDraft = serde_json::from_str(&serde_json::to_string(&answered).unwrap()).unwrap();
+            assert_eq!(restored, answered);
+            assert_eq!(restored.answer("rebuild with 300 augments", &catalog).unwrap().request.lightning_alacrity, Some(mode));
+            let changed = restored.answer("rebuild Watchman", &catalog).unwrap();
+            assert_eq!(changed.request.lightning_alacrity, None);
+        }
+    }
+}
+
+#[test]
+fn lightning_effects_in_explicit_orders_skip_the_question_and_other_specs_reject_them() {
+    let catalog = Catalog::load();
+    for effects in ["Polarity Shift", "Mental Alacrity", "PS", "5 stacks with Polarity Shift", "5 стаков + Polarity Shift/Mental Alacrity"] {
+        let prompt = format!("Build Lightning, 318 augments, GCD 1.3, no guild bonus, yellow stim, no reserve, balance, standard helmet, {effects}");
+        let draft = BuildDraft::start(&prompt, &catalog, false).unwrap();
+        assert_eq!(draft.request.lightning_alacrity, Some(LightningAlacrity::PolarityShift), "{effects}: {draft:?}");
+        assert!(draft.to_request().is_ok(), "{effects}: {draft:?}");
+    }
+    let draft = BuildDraft::start("Build Innovative Ordnance, 318 augments, GCD 1.3", &catalog, false).unwrap();
+    assert_eq!(draft.next_question(&catalog).unwrap().field, BuildField::Guild);
+    assert!(draft.answer("5 stacks with Polarity Shift", &catalog).is_err());
+}
+
+#[test]
+fn contradictory_russian_gcd_and_lightning_choices_request_clarification_in_russian() {
+    let catalog = Catalog::load();
+    for (prompt, answer) in [
+        ("Собери венгу с 318 аугами", "1,3 с или 1,4 с"),
+        ("Собери Lightning с 318 аугами, ГКД 1,3", "без боевых бафов с Polarity Shift"),
+    ] {
+        let draft = BuildDraft::start(prompt, &catalog, true).unwrap();
+        let error = draft.answer(answer, &catalog).unwrap_err();
+        assert!(error.contains("Уточни ГКД и бафы"), "{error}");
+        assert!(!error.contains("Clarify"), "{error}");
+    }
+}
 
 #[test]
 fn damage_build_asks_about_entity_masks_and_keeps_the_answer_on_rebuild() {
     let catalog = Catalog::load();
     for (prompt, ru) in [
-        ("Build Watchman, no augments, Fortune, red stim, no reserve, balance", false),
-        ("Собери венгу, без аугов, Fortune, красный стим, без запаса, баланс", true),
+        ("Build Watchman, GCD 1.4, no augments, Fortune, red stim, no reserve, balance", false),
+        ("Собери венгу, ГКД 1,4, без аугов, Fortune, красный стим, без запаса, баланс", true),
     ] {
         let draft = BuildDraft::start(prompt, &catalog, ru).unwrap();
         let question = draft.next_question(&catalog).expect("missing Entity choice");
@@ -55,7 +181,7 @@ fn build_choices_catalog_tiers_are_supplied_not_hardcoded() {
 fn build_choices_ambiguous_series_and_multifield_slang_preserve_zeal() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Собери анни под бафф на алакрити с 86-ми аугами",
+        "Собери анни под бафф на алакрити с 86-ми аугами, ГКД 1,4",
         &catalog,
         true,
     )
@@ -80,7 +206,7 @@ fn build_choices_ambiguous_series_and_multifield_slang_preserve_zeal() {
 fn build_choices_complete_prompt_and_serialization() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Собери Watchman, 318 ауги, Fortune, красный стим, запас 150–200, баланс, для Hateful Entity",
+        "Собери Watchman, ГКД 1,4, 318 ауги, Fortune, красный стим, запас 150–200, баланс, для Hateful Entity",
         &catalog,
         true,
     )
@@ -95,7 +221,7 @@ fn build_choices_complete_prompt_and_serialization() {
     );
     assert_eq!(request.dps_priority, Some(DpsPriority::Balanced));
     assert_eq!(request.rating, None);
-    assert_eq!(request.gcd, None);
+    assert_eq!(request.gcd, Some(GcdTarget::Standard));
     assert_eq!(swtor_core::alfe::build_defaults().target_rating, 380);
     assert_eq!(
         request.gcd_target(&swtor_core::alfe::resolve_discipline("Watchman").unwrap()),
@@ -145,7 +271,7 @@ fn build_choices_discipline_and_role_specific_sequence() {
 fn automatic_stim_is_explicit_and_can_be_replaced_by_a_fixed_choice() {
     let catalog = Catalog::load();
     let pending = BuildDraft::start(
-        "Build Watchman, 318 augments, Fortune, no reserve, balance, standard helmet",
+        "Build Watchman, GCD 1.4, 318 augments, Fortune, no reserve, balance, standard helmet",
         &catalog,
         false,
     )
@@ -172,7 +298,7 @@ fn automatic_stim_is_explicit_and_can_be_replaced_by_a_fixed_choice() {
         .answer("Choose for me", &catalog)
         .unwrap();
     let draft = unspecified
-        .answer("318 augments, Fortune, no reserve, balance", &catalog)
+        .answer("GCD 1.4, 318 augments, Fortune, no reserve, balance", &catalog)
         .unwrap();
     assert_eq!(
         draft.next_question(&catalog).unwrap().field,
@@ -204,7 +330,7 @@ fn build_choices_preview_revisions_and_unknown_constraints_are_retained() {
 fn unknown_equipment_condition_is_resolved_before_comparing_builds() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Build Watchman with 318 augments, Fortune, red stim, standard helmet, keep my helmet",
+        "Build Watchman with GCD 1.4, 318 augments, Fortune, red stim, standard helmet, keep my helmet",
         &catalog,
         false,
     )
@@ -233,6 +359,7 @@ fn build_choices_every_offered_label_round_trips_in_order() {
         let mut draft = BuildDraft::start(prompt, &catalog, russian).unwrap();
         for field in [
             BuildField::Augments,
+            BuildField::Gcd,
             BuildField::Guild,
             BuildField::Stim,
             BuildField::Reserve,
@@ -257,7 +384,7 @@ fn build_choices_every_offered_label_round_trips_in_order() {
 fn build_choices_series_qualifiers_numeric_binding_and_conflicts() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Build Watchman with 86 augments (318), item rating 344, Zeal",
+        "Build Watchman with GCD 1.4, 86 augments (318), item rating 344, Zeal",
         &catalog,
         false,
     )
@@ -286,7 +413,7 @@ fn build_choices_series_qualifiers_numeric_binding_and_conflicts() {
 fn build_choices_revision_retains_request_constraints_and_changes_role_safely() {
     let catalog = Catalog::load();
     let complete = BuildDraft::start(
-        "Build Watchman 318 augments, Zeal, yellow stim, no reserve, balance, for Dreadful Entity",
+        "Build Watchman GCD 1.4, 318 augments, Zeal, yellow stim, no reserve, balance, for Dreadful Entity",
         &catalog,
         false,
     )
@@ -337,7 +464,7 @@ fn build_choices_absent_tier_and_gcd_keep_role_defaults() {
 fn build_choices_incomplete_and_unknown_requirements_allow_explicit_correction() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Build Watchman with augment rating, Zeal, red stim, no reserve, balance, standard helmet",
+        "Build Watchman with GCD 1.4, augment rating, Zeal, red stim, no reserve, balance, standard helmet",
         &catalog,
         false,
     )
@@ -364,7 +491,7 @@ fn build_choices_incomplete_and_unknown_requirements_allow_explicit_correction()
 fn build_choices_ambiguous_discipline_keeps_preselected_damage_fields() {
     let catalog = Catalog::load();
     let draft = BuildDraft::start(
-        "Собери джагу, 318 ауги, Fortune, красный стим, запас 150–200, баланс, под рейдовую маску",
+        "Собери джагу, ГКД 1,4, 318 ауги, Fortune, красный стим, запас 150–200, баланс, под рейдовую маску",
         &catalog,
         true,
     )
@@ -386,8 +513,8 @@ fn build_choices_ambiguous_discipline_keeps_preselected_damage_fields() {
 fn build_choices_explicit_preview_can_omit_build_verb() {
     let catalog = Catalog::load();
     for text in [
-        "Только посмотреть Watchman, 318 ауги, Fortune, красный стим, без запаса, баланс, обычный шлем",
-        "Only preview Watchman, 318 augments, Fortune, red stim, no reserve, balance, standard helmet",
+        "Только посмотреть Watchman, ГКД 1,4, 318 ауги, Fortune, красный стим, без запаса, баланс, обычный шлем",
+        "Only preview Watchman, GCD 1.4, 318 augments, Fortune, red stim, no reserve, balance, standard helmet",
     ] {
         let draft = BuildDraft::start(text, &catalog, text.starts_with('Т')).unwrap();
         assert_eq!(draft.mode, BuildMode::Preview);
@@ -420,7 +547,7 @@ fn build_choices_explicit_lowest_and_ambiguous_mixed_series() {
         assert!(draft.unresolved.is_empty(), "{draft:?}");
         assert_eq!(
             draft.next_question(&catalog).unwrap().field,
-            BuildField::Guild
+            BuildField::Gcd
         );
     }
     let draft = BuildDraft::start(
@@ -456,7 +583,7 @@ fn named_shell_and_rating_targets_survive_later_choices() {
         let draft = BuildDraft::start(prompt, &catalog, true).unwrap();
         let draft = draft
             .answer(
-                "318 ауги, Fortune, красный стим, запас 150–200, баланс, под рейдовую маску",
+                "ГКД 1,4, 318 ауги, Fortune, красный стим, запас 150–200, баланс, под рейдовую маску",
                 &catalog,
             )
             .unwrap();

@@ -687,6 +687,13 @@ pub(super) fn parse(
     }
     let mut request = BuildRequest::for_discipline(&profile.name);
     request.gcd = constraints.gcd;
+    if constraints.lightning_alacrity.is_some() && !profile.supports_lightning_alacrity() {
+        return clarify(
+            "Эти боевые бонусы алакрити доступны для Lightning и Telekinetics. Какую дисциплину использовать?",
+            "These combat alacrity bonuses are available for Lightning and Telekinetics. Which discipline should I use?",
+        );
+    }
+    request.lightning_alacrity = constraints.lightning_alacrity;
     request.guild = constraints.guild;
     request.rating = ratings.gear;
     request.armor_family = ratings.kalikoran_family.map(str::to_owned);
