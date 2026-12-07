@@ -16,6 +16,45 @@ pub(super) struct Selection {
 fn stats(s: &Stats) -> Value {
     json!({"accuracy":s.buffed_accuracy,"accuracy_percent":s.accuracy_yellow_percent,"alacrity":s.alacrity,"critical":s.buffed_critical})
 }
+fn contribution(s: &swtor_core::RawStats) -> Value {
+    [
+        ("accuracy", s.accuracy),
+        ("alacrity", s.alacrity),
+        ("critical", s.critical),
+    ]
+    .into_iter()
+    .filter(|(_, value)| *value != 0)
+    .map(|(name, value)| (name.to_owned(), json!(value)))
+    .collect::<serde_json::Map<_, _>>()
+    .into()
+}
+fn changes(before: &Character, after: &Character, slot: usize, catalog: &Catalog) -> Value {
+    let b = before.equipment[slot];
+    let a = after.equipment[slot];
+    let describe = |item: usize| json!({"item":item,"name":catalog.items[item].name,"rating":catalog.items[item].rating});
+    let bm = b
+        .and_then(|o| before.modifications.get(&o.id))
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let am = a
+        .and_then(|o| after.modifications.get(&o.id))
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let modules: Vec<_> = (0..bm.len().max(am.len()))
+        .filter_map(|socket| {
+            let b = bm.get(socket).and_then(|o| *o).map(|o| o.item);
+            let a = am.get(socket).and_then(|o| *o).map(|o| o.item);
+            (a != b)
+                .then(|| json!({"socket":socket,"before":b.map(describe),"after":a.map(describe)}))
+        })
+        .collect();
+    let mut change = json!({"slot":slot,"modules":modules});
+    if b.map(|o| o.item) != a.map(|o| o.item) {
+        change["before"] = json!(b.map(|o| describe(o.item)));
+        change["after"] = json!(a.map(|o| describe(o.item)));
+    }
+    change
+}
 fn base(r: &AdviceReceipt) -> (&Stats, &AdviceGoals, bool, &str, &[String]) {
     match &r.analysis {
         AdviceAnalysis::Gear(a) => (
@@ -49,13 +88,7 @@ pub(super) fn facts(r: &AdviceReceipt, catalog: &Catalog) -> Value {
             let previous = n.checked_sub(1).map(|p| &o.stages[p].stats).unwrap_or(baseline);
             json!({"stage":n+1,"slots":s.changed_slots,"stats":stats(&s.stats),"marginal_critical":s.stats.buffed_critical-previous.buffed_critical,"cost":s.cost,"purchases":s.purchases})
         }).collect();
-        let changes: Vec<_> = o.changed_slots.iter().map(|&slot| {
-            let describe = |c: &Character| c.equipment[slot].map(|owned| {
-                let modules: Vec<_> = c.modifications.get(&owned.id).into_iter().flatten().enumerate().filter_map(|(socket,m)| m.map(|m|json!({"socket":socket,"item":m.item,"name":catalog.items[m.item].name,"rating":catalog.items[m.item].rating}))).collect();
-                json!({"item":owned.item,"name":catalog.items[owned.item].name,"modules":modules})
-            });
-            json!({"slot":slot,"before":describe(&r.baseline),"after":describe(&o.character)})
-        }).collect();
+        let changes: Vec<_> = o.changed_slots.iter().map(|&slot| changes(&r.baseline, &o.character, slot, catalog)).collect();
         let mut f = json!({"option_id":format!("option-{}",i+1),"kind":o.kind,"stats":stats(&o.stats),"critical_gain":o.stats.buffed_critical-baseline.buffed_critical,
             "changed_slots":o.changed_slots,"changes":changes,"cost":o.cost,"purchases":o.purchases,"stat_changes":o.stat_changes,"reached":o.reached,
             "accuracy_shortfall":o.accuracy_shortfall,"alacrity_shortfall":o.alacrity_shortfall,"shield_shortfall":o.shield_shortfall,"stages":stages});
@@ -76,7 +109,11 @@ pub(super) fn facts(r: &AdviceReceipt, catalog: &Catalog) -> Value {
     }
     facts["assumptions"] = Value::Object(assumptions);
     if let AdviceAnalysis::Gear(a) = &r.analysis {
-        facts["contributions"] = json!(a.contributions.iter().map(|c|json!({"slot":c.slot,"name":catalog.items[c.owned.item].name,"item":c.item_stats,"sockets":c.sockets.iter().map(|m|json!({"socket":m.socket,"category":m.category,"stats":m.stats})).collect::<Vec<_>>(),"total":c.total})).collect::<Vec<_>>());
+        facts["contribution_stats"] = json!(["accuracy", "alacrity", "critical"]);
+        facts["contributions"] = json!(a.contributions.iter().map(|c|json!({"slot":c.slot,"name":catalog.items[c.owned.item].name,"item":contribution(&c.item_stats),"sockets":c.sockets.iter().filter_map(|m| {
+            let stats = contribution(&m.stats);
+            (!stats.as_object().unwrap().is_empty()).then(|| json!({"socket":m.socket,"category":m.category,"stats":stats}))
+        }).collect::<Vec<_>>(),"total":contribution(&c.total)})).collect::<Vec<_>>());
     }
     if let AdviceOrder::Augments(a) = &r.request {
         facts["quantity"] = json!(a.quantity);
@@ -133,6 +170,119 @@ fn option<'a>(r: &'a AdviceReceipt, id: Option<&str>) -> Result<(usize, &'a Advi
             }
         }
     }
+}
+/// A new partial plan must be reviewable even when the model selects only an
+/// ordering explanation. Session decides whether this schedule was already shown.
+pub(super) fn schedule(
+    r: &AdviceReceipt,
+    id: Option<&str>,
+    catalog: &Catalog,
+    ru: bool,
+) -> Result<String, String> {
+    let AdviceAnalysis::Augments(analysis) = &r.analysis else {
+        return Ok(String::new());
+    };
+    let (i, o) = match id {
+        Some(id) => r.option(id)?,
+        None => match r.options().iter().position(|o| !o.changed_slots.is_empty()) {
+            Some(i) => (i, &analysis.options[i].option),
+            None if !analysis.options.is_empty() => (0, &analysis.options[0].option),
+            None => return Ok(String::new()),
+        },
+    };
+    let upgrade = &analysis.options[i];
+    let labels = super::super::summary_slot_labels(ru);
+    let mut lines = vec![if ru {
+        format!("План замен — вариант {}:", i + 1)
+    } else {
+        format!("Replacement plan — option {}:", i + 1)
+    }];
+    let mut previous = &analysis.baseline_stats;
+    let mut previous_cost = 0;
+    for (n, stage) in o.stages.iter().enumerate() {
+        let mut changes = Vec::new();
+        for action in &stage.actions {
+            let AdviceAction::ReplaceModule {
+                parent,
+                socket,
+                source,
+            } = action
+            else {
+                return Err("Partial augment schedule contains an unsupported operation".into());
+            };
+            let slot = r
+                .baseline
+                .equipment
+                .iter()
+                .position(|p| p.as_ref() == Some(parent))
+                .ok_or("Augment parent is not equipped in this analysis")?;
+            // Read the exact installed item from the checked result; no model-supplied names.
+            let installed = o
+                .character
+                .modifications
+                .get(&parent.id)
+                .and_then(|m| m.get(*socket))
+                .and_then(|m| *m)
+                .ok_or("Augment result is missing its checked installation")?;
+            let item = &catalog.items[installed.item];
+            let source = match (source, ru) {
+                (AdviceSource::Buy(_), true) => "покупка",
+                (AdviceSource::Buy(_), false) => "purchase",
+                (AdviceSource::Bag(id), true)
+                    if r.baseline.inventory.iter().flatten().any(|o| o.id == *id) =>
+                {
+                    "из сумки"
+                }
+                (AdviceSource::Bag(id), false)
+                    if r.baseline.inventory.iter().flatten().any(|o| o.id == *id) =>
+                {
+                    "from bag"
+                }
+                (_, true) => "имеющийся экземпляр",
+                (_, false) => "owned copy",
+            };
+            changes.push(format!(
+                "{}: {} ({}, {source})",
+                labels[slot], item.name, item.rating
+            ));
+        }
+        let group = if changes.len() > 1 {
+            if ru {
+                " — выполнить группу целиком"
+            } else {
+                " — complete the whole group"
+            }
+        } else {
+            ""
+        };
+        lines.push(if ru {
+            format!("Этап {}{group}. {}. Дополнительно: крит {:+}, алакрити {:+}, точность {:+}; {} кредитов.", n+1, changes.join("; "), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
+        } else {
+            format!("Stage {}{group}. {}. Adds critical {:+}, alacrity {:+}, accuracy {:+}; {} credits.", n+1, changes.join("; "), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
+        });
+        previous = &stage.stats;
+        previous_cost = stage.cost;
+    }
+    lines.push(if ru {
+        format!("Всего: {} замен, {} покупок, {} имеющихся экземпляров; {} кредитов. Крит {:+}, алакрити {:+}, точность {:+}.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
+    } else {
+        format!("Total: {} replacements, {} purchases, {} owned copies; {} credits. Critical {:+}, alacrity {:+}, accuracy {:+}.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
+    });
+    lines.push(if o.reached && upgrade.replacements > 0 {
+        if ru {
+            format!("Можно остановиться после {} замен. Внутри группы не останавливаться. Персонаж не изменён.", upgrade.safe_prefix_replacements.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+        } else {
+            format!("You can stop after {} replacements. Do not stop inside a group. The character is unchanged.", upgrade.safe_prefix_replacements.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+        }
+    } else if o.reached {
+        if ru { "Замены не требуются. Персонаж не изменён.".into() }
+        else { "No replacements are needed. The character is unchanged.".into() }
+    } else if ru {
+        "Обязательные пороги не достигнуты; этот вариант не предлагается к применению. Персонаж не изменён.".into()
+    } else {
+        "Required floors are unmet; this option is not offered for application. The character is unchanged.".into()
+    });
+    Ok(lines.join("\n"))
 }
 pub(super) fn explain(
     r: &AdviceReceipt,

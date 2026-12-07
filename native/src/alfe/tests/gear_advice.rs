@@ -98,6 +98,118 @@ fn augment_discussion_distinguishes_purchase_budget_from_exact_installations() {
 }
 
 #[test]
+fn new_partial_plan_order_reply_shows_actions_but_later_why_stays_focused() {
+    let (catalog, character) = fixture();
+    for (prompt, ru) in [
+        ("У меня хватает денег купить только четыре ауга 318 для моего Watchman. ГКД 1,4. Покажи, какие менять первыми.", true),
+        ("I can afford only four 318 augments for my equipped Watchman at 1.4s GCD. Show which to change first.", false),
+    ] {
+        let mut model = Script { replies: vec![
+            call("a", "plan_augments", json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"new_purchases":4}})),
+            call("b", "explain_gear", json!({"view":"order","option_id":"option-1"})),
+            json!({"role":"assistant","content":"Done"}),
+        ], seen: vec![] };
+        let reply = run_with_backend(&mut model, &catalog, &character, &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();
+        let report = reply.reports.iter().find(|r| r.tool == "plan_augments").unwrap();
+        let receipt: crate::alfe::advice::AdviceReceipt = serde_json::from_value(report.result["offer"].clone()).unwrap();
+        let (_, option) = receipt.option("option-1").unwrap();
+        assert!(option.purchases > 0 && option.purchases <= 4);
+        assert!(reply.character.is_none());
+        for stage in &option.stages {
+            for action in &stage.actions {
+                if let AdviceAction::ReplaceModule { source: AdviceSource::Buy(item), .. } = action {
+                    assert!(reply.text.contains(&catalog.items[*item].name), "{}", reply.text);
+                }
+            }
+        }
+        for slot in &option.changed_slots {
+            assert!(reply.text.contains(crate::alfe::summary_slot_labels(ru)[*slot]), "{}", reply.text);
+        }
+        for expected in ["318", &option.cost.to_string(), if ru {"Этап 1"} else {"Stage 1"}, if ru {"покупка"} else {"purchase"}, if ru {"проверены на копии"} else {"checked on a copy"}] {
+            assert!(reply.text.contains(expected), "missing {expected}: {}", reply.text);
+        }
+        let mut context = crate::alfe::advice::AdviceContext::default();
+        context.receipts.push(receipt);
+        let mut later = crate::alfe::advice::Session::new(&context);
+        later.execute("explain_gear", &json!({"view":"order","option_id":"option-1"}), &catalog, &character, &Default::default(), &chat(if ru {"Почему такой порядок?"} else {"Why this order?"}), &AtomicBool::new(false)).unwrap();
+        assert!(!later.answer.unwrap().contains(if ru {"Этап 1"} else {"Stage 1"}));
+    }
+}
+
+#[test]
+fn partial_plan_schedule_distinguishes_owned_copies_from_new_purchases() {
+    let (catalog, mut character) = fixture();
+    let target = catalog
+        .items
+        .iter()
+        .position(|i| i.category == "augment" && i.rating == 318 && i.stats.critical == 162)
+        .unwrap();
+    character.buy(&catalog, target).unwrap();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"new_purchases":0}}),
+    );
+    let answer = session.answer.unwrap();
+    assert!(answer.contains(&catalog.items[target].name), "{answer}");
+    assert!(answer.contains("from bag"), "{answer}");
+    assert!(answer.contains("0 purchases, 1 owned copies"), "{answer}");
+    assert!(answer.contains("Adds critical +32"), "{answer}");
+    assert!(
+        answer.contains("You can stop after 1 replacements"),
+        "{answer}"
+    );
+}
+
+#[test]
+fn advice_model_facts_keep_sparse_contributions_and_only_changed_sockets() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    let analysis = session_call(&mut session, &catalog, &character, "analyze_gear", inputs());
+    for contribution in analysis["facts"]["contributions"].as_array().unwrap() {
+        for stats in [&contribution["item"], &contribution["total"]]
+            .into_iter()
+            .chain(
+                contribution["sockets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|s| &s["stats"]),
+            )
+        {
+            for (stat, value) in stats.as_object().unwrap() {
+                assert!(
+                    matches!(stat.as_str(), "accuracy" | "alacrity" | "critical"),
+                    "{stat}"
+                );
+                assert_ne!(value, &json!(0));
+            }
+        }
+    }
+    let augments = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"target_rating":318,"quantity":{"new_purchases":2}}),
+    );
+    for option in augments["facts"]["options"].as_array().unwrap() {
+        for change in option["changes"].as_array().unwrap() {
+            let modules = change["modules"]
+                .as_array()
+                .expect("compact changed modules");
+            assert!(!modules.is_empty());
+            for module in modules {
+                assert_ne!(module["before"], module["after"]);
+            }
+        }
+    }
+}
+
+#[test]
 fn advice_rejects_untrusted_actions_and_does_not_inherit_historical_buy_permission() {
     let (catalog, character) = fixture();
     let mut messages = chat("Buy 4 augments");
