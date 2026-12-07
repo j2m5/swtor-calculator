@@ -165,6 +165,95 @@ fn partial_plan_schedule_distinguishes_owned_copies_from_new_purchases() {
 }
 
 #[test]
+fn partial_plan_rejects_model_quantity_or_rating_that_contradicts_player() {
+    let (catalog, character) = fixture();
+    let cases = [
+        (
+            "Replace exactly two 318 augments on my Watchman.",
+            json!({"exact_replacements":2}),
+        ),
+        (
+            "Замени ровно два ауга 318 на моем вочмане.",
+            json!({"exact_replacements":2}),
+        ),
+        (
+            "I can afford only four 318 augments for my Watchman.",
+            json!({"new_purchases":4}),
+        ),
+        (
+            "Могу купить только четыре ауга 318 для вочмана.",
+            json!({"new_purchases":4}),
+        ),
+        (
+            "Replace up to two 318 augments on my Watchman.",
+            json!({"up_to_replacements":2}),
+        ),
+        (
+            "Замени не больше двух аугов 318 на вочмане.",
+            json!({"up_to_replacements":2}),
+        ),
+        (
+            "Replace exactly 2 Augment 86 copies on my Watchman.",
+            json!({"exact_replacements":2}),
+        ),
+    ];
+    for (prompt, quantity) in cases {
+        let count = quantity.as_object().unwrap().values().next().unwrap();
+        let wrong_kind = if quantity.get("exact_replacements").is_some() {
+            json!({"new_purchases":count})
+        } else {
+            json!({"exact_replacements":count})
+        };
+        for (supplied, rating, valid) in [
+            (quantity.clone(), 318, true),
+            (wrong_kind, 318, false),
+            (json!({"new_purchases":14}), 318, false),
+            (quantity.clone(), 300, false),
+        ] {
+            let mut session = crate::alfe::advice::Session::new(&Default::default());
+            let result = session.execute("plan_augments", &json!({"discipline":"Watchman","gcd":"1.4","target_rating":rating,"quantity":supplied}), &catalog, &character, &Default::default(), &chat(prompt), &AtomicBool::new(false));
+            assert_eq!(
+                result.is_ok(),
+                valid,
+                "{prompt}: valid={valid}, error={:?}",
+                result.as_ref().err()
+            );
+            assert_eq!(session.context.receipts.len(), usize::from(valid));
+        }
+    }
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    assert!(session.execute("plan_augments", &json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"new_purchases":2}}), &catalog, &character, &Default::default(), &chat("I could buy two or four 318 augments for my Watchman. Compare the smaller budget first."), &AtomicBool::new(false)).is_ok());
+    let mut model = Script {
+        replies: vec![
+            call(
+                "a",
+                "plan_augments",
+                json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"new_purchases":4}}),
+            ),
+            json!({"role":"assistant","content":"Done"}),
+        ],
+        seen: vec![],
+    };
+    let reply = run_with_backend(
+        &mut model,
+        &catalog,
+        &character,
+        &chat("Replace exactly two 318 augments on my equipped Watchman."),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let result = &reply
+        .reports
+        .iter()
+        .find(|r| r.tool == "plan_augments")
+        .unwrap()
+        .result;
+    assert!(result.get("error").is_some() && result.get("offer").is_none());
+    assert!(reply.character.is_none());
+}
+
+#[test]
 fn advice_model_facts_keep_sparse_contributions_and_only_changed_sockets() {
     let (catalog, character) = fixture();
     let mut session = crate::alfe::advice::Session::new(&Default::default());

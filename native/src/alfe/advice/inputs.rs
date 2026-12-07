@@ -84,6 +84,112 @@ fn conversion_count(text: &str) -> Option<usize> {
     }
     None
 }
+// Guard unmistakable local count clauses only. General phrasing still belongs
+// to the model; this does not try to parse a complete gear conversation.
+fn augment_choices(input: &Input, text: &str) -> Result<(), String> {
+    let Some(quantity) = input.quantity else {
+        return Ok(());
+    };
+    let normalized = text.to_lowercase().replace('ё', "е");
+    let mut tokens = super::super::game_tools::constraints::tokenize(&normalized);
+    let mut choices = Vec::new();
+    let mut count_positions = Vec::new();
+    for (i, token) in tokens.iter().enumerate() {
+        let count = match *token {
+            "zero" | "ноль" => Some(0),
+            "one" | "один" | "одна" | "одну" | "одного" => Some(1),
+            "two" | "два" | "две" | "двух" => Some(2),
+            "three" | "три" | "трех" => Some(3),
+            "four" | "четыре" | "четырех" => Some(4),
+            "five" | "пять" | "пяти" => Some(5),
+            "six" | "шесть" | "шести" => Some(6),
+            n => n.parse::<usize>().ok().filter(|n| *n <= 28),
+        };
+        let Some(count) = count else {
+            continue;
+        };
+        let before = &tokens[i.saturating_sub(4)..i];
+        let after = &tokens[i + 1..tokens.len().min(i + 4)];
+        if before
+            .iter()
+            .chain(after)
+            .any(|w| matches!(*w, "or" | "или"))
+        {
+            continue;
+        }
+        if !after.iter().any(|w| {
+            w.starts_with("augment")
+                || w.starts_with("ауг")
+                || w.starts_with("replacement")
+                || w.starts_with("замен")
+                || matches!(*w, "socket" | "sockets")
+        }) {
+            continue;
+        }
+        let up_to = before.ends_with(&["up", "to"])
+            || before.ends_with(&["at", "most"])
+            || before.ends_with(&["не", "больше"])
+            || before.ends_with(&["не", "более"])
+            || before.last() == Some(&"до");
+        if !up_to && before.iter().any(|w| matches!(*w, "not" | "не" | "never")) {
+            continue;
+        }
+        let buying = before.iter().any(|w| {
+            matches!(*w, "buy" | "purchase" | "afford")
+                || w.starts_with("куп")
+                || w.starts_with("покуп")
+        });
+        let choice = if buying {
+            Some(AugmentQuantity::NewPurchases(count))
+        } else if before
+            .last()
+            .is_some_and(|w| matches!(*w, "exactly" | "ровно"))
+        {
+            Some(AugmentQuantity::ExactReplacements(count))
+        } else if up_to {
+            Some(AugmentQuantity::UpToReplacements(count))
+        } else {
+            None
+        };
+        if let Some(choice) = choice {
+            count_positions.push(i);
+            if !choices.contains(&choice) {
+                choices.push(choice);
+            }
+        }
+    }
+    // A purchase cap and a separate installation count may coexist. In that case
+    // validate each against its corresponding field rather than conflating them.
+    for choice in &choices {
+        let matches = match choice {
+            AugmentQuantity::NewPurchases(n) if choices.len() > 1 => {
+                input.max_purchases.is_some_and(|cap| cap <= *n)
+            }
+            _ => *choice == quantity,
+        };
+        if !matches {
+            return Err(
+                "Augment quantity differs from the player's explicit purchase or replacement count"
+                    .into(),
+            );
+        }
+    }
+    // Remove recognized counts so e.g. 'exactly 14 augments' is not interpreted
+    // as augment series 14 by the shared rating parser.
+    for i in count_positions {
+        tokens[i] = "";
+    }
+    if let Ok(ratings) = super::super::ratings::parse(&tokens.join(" ")) {
+        if input
+            .target_rating
+            .zip(ratings.augment)
+            .is_some_and(|(a, b)| a != b)
+        {
+            return Err("Augment rating differs from the player's explicit grade or rating".into());
+        }
+    }
+    Ok(())
+}
 pub(super) fn order(
     input: &Input,
     inherited: Option<&BuildRequest>,
@@ -95,6 +201,7 @@ pub(super) fn order(
         .last()
         .map(|m| m.content.as_str())
         .unwrap_or_default();
+    augment_choices(input, text)?;
     let explicit = super::super::game_tools::constraints::parse_partial(text)?;
     let named = named_profiles(text);
     let explicit_profile = if named.len() == 1 {
