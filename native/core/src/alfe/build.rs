@@ -441,7 +441,7 @@ fn secondary(
 /// Every component is minimized lexicographically. Reachable intervals use the
 /// same key, so pruning cannot trade a missed floor for a smaller rating excess.
 #[derive(Clone, Copy, Debug)]
-struct Score([f64; 7]);
+pub(super) struct Score([f64; 7]);
 impl PartialEq for Score {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other).is_eq()
@@ -495,7 +495,7 @@ fn interval_distance(target: i64, low: i128, high: i128) -> f64 {
         .max(i128::from(target) - high)
         .max(0) as f64
 }
-fn score_interval(
+pub(super) fn score_interval(
     accuracy: (f64, f64),
     alacrity: (i128, i128),
     shield: (i128, i128),
@@ -577,7 +577,7 @@ fn stim_buffs(buffs: &crate::Buffs, stim: Stim) -> crate::Buffs {
     b.stim_endurance = stim == Stim::Fortitude;
     b
 }
-fn dps_choices(
+pub(super) fn dps_choices(
     request: &BuildRequest,
     role: Role,
     buffs: &crate::Buffs,
@@ -590,7 +590,7 @@ fn dps_choices(
         )
     })
 }
-fn scoring_goal(
+pub(super) fn scoring_goal(
     goal: AccuracyGoal,
     request: &BuildRequest,
     role: Role,

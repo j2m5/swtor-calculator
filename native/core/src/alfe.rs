@@ -1,5 +1,7 @@
 //! Deterministic game tools used by the conversational agent. No network or storage.
 mod actions;
+mod advice;
+pub use advice::*;
 mod build;
 mod discipline_search;
 mod inflection;
@@ -11,7 +13,7 @@ pub use build::*;
 pub use discipline_search::{needs_discipline_class, resolve_build_terms, search_disciplines};
 pub use inflection::forms as glossary_forms;
 pub use rules::*;
-pub use refit::*;
+pub use refit::{refit, AdviceSource, RefitResult};
 pub use spelling::typo_distance;
 
 /// Keep the same visible reply labels when offering, storing, and reopening a question.

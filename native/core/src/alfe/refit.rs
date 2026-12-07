@@ -39,20 +39,20 @@ pub struct RefitResult {
 }
 
 #[derive(Clone)]
-struct Candidate {
-    character: Character,
-    cost: u64,
-    stat_changes: usize,
-    borrowed: usize,
-    touched: Vec<usize>,
-    shortfall: [f64; 3],
-    violations: usize,
-    distance: f64,
-    key: Vec<u64>,
-    raw_targets: [i64; 3],
+pub(super) struct Candidate {
+    pub(super) character: Character,
+    pub(super) cost: u64,
+    pub(super) stat_changes: usize,
+    pub(super) borrowed: usize,
+    pub(super) touched: Vec<usize>,
+    pub(super) shortfall: [f64; 3],
+    pub(super) violations: usize,
+    pub(super) distance: f64,
+    pub(super) key: Vec<u64>,
+    pub(super) raw_targets: [i64; 3],
 }
 impl Candidate {
-    fn reached(&self) -> bool {
+    pub(super) fn reached(&self) -> bool {
         self.violations == 0 && self.shortfall == [0.0; 3]
     }
     fn compare(&self, other: &Self, cheapest: bool) -> Ordering {
@@ -83,7 +83,12 @@ fn valid_item(item: &Item, role: Role, slot: usize, request: &BuildRequest) -> b
     super::build::role_item(item, role) && super::build::slot_item(item, slot, role, request)
 }
 
-fn gear_compatible(item: &Item, slot: usize, profile: &Discipline, request: &BuildRequest) -> bool {
+pub(super) fn gear_compatible(
+    item: &Item,
+    slot: usize,
+    profile: &Discipline,
+    request: &BuildRequest,
+) -> bool {
     if item.category != EQUIPMENT_SLOTS[slot]
         || !valid_item(item, profile.role, slot, request)
         || !super::build::kalikoran_compatible(item, slot, profile, request)
@@ -167,20 +172,20 @@ fn identity(c: &Character) -> Vec<u64> {
     key
 }
 
-struct Search<'a> {
-    catalog: &'a Catalog,
-    original: &'a Character,
-    request: &'a BuildRequest,
-    profile: Discipline,
-    accuracy: AccuracyGoal,
-    alacrity: i64,
-    shield: i64,
-    editable: [bool; 14],
-    purchases: BTreeMap<(usize, String), Vec<usize>>,
+pub(super) struct Search<'a> {
+    pub(super) catalog: &'a Catalog,
+    pub(super) original: &'a Character,
+    pub(super) request: &'a BuildRequest,
+    pub(super) profile: Discipline,
+    pub(super) accuracy: AccuracyGoal,
+    pub(super) alacrity: i64,
+    pub(super) shield: i64,
+    pub(super) editable: [bool; 14],
+    pub(super) purchases: BTreeMap<(usize, String), Vec<usize>>,
     // Ranks apply only to new purchases. Previously paid conversions are reusable.
-    purchase_ranks: Vec<(bool, bool)>,
-    funds_rejections: Cell<usize>,
-    capacity_rejections: Cell<usize>,
+    pub(super) purchase_ranks: Vec<(bool, bool)>,
+    pub(super) funds_rejections: Cell<usize>,
+    pub(super) capacity_rejections: Cell<usize>,
 }
 
 impl Search<'_> {
@@ -199,7 +204,7 @@ impl Search<'_> {
             Err(_) => false,
         }
     }
-    fn candidate(&self, c: Character) -> Candidate {
+    pub(super) fn candidate(&self, c: Character) -> Candidate {
         let stats = c.stats(self.catalog);
         let accuracy = if self.profile.role == Role::Damage || self.request.accuracy_goal.is_some()
         {
@@ -305,7 +310,7 @@ impl Search<'_> {
         slot: usize,
         category: &str,
         parent: Option<OwnedItem>,
-    ) -> Vec<Source> {
+    ) -> Vec<AdviceSource> {
         let mut sources = Vec::new();
         for owned in c.inventory.iter().flatten() {
             let item = &self.catalog.items[owned.item];
@@ -332,7 +337,7 @@ impl Search<'_> {
                     .get(&slot)
                     .is_none_or(|i| parent.is_some() || *i == owned.item)
                 {
-                    sources.push(Source::Bag(owned.id));
+                    sources.push(AdviceSource::Bag(owned.id));
                 }
             }
         }
@@ -370,7 +375,7 @@ impl Search<'_> {
                                 && requested_rating(item, self.request)
                                 && valid_item(item, self.profile.role, slot, self.request)
                             {
-                                sources.push(Source::Bound(donor, socket));
+                                sources.push(AdviceSource::Bound(donor, socket));
                             }
                         }
                     }
@@ -381,18 +386,18 @@ impl Search<'_> {
             // A purchase of an available loose copy never improves a refit.
             for index in indexes {
                 if !c.inventory.iter().flatten().any(|o| o.item == *index) {
-                    sources.push(Source::Buy(*index));
+                    sources.push(AdviceSource::Buy(*index));
                 }
             }
         }
         sources
     }
 
-    fn neighbors(
+    pub(super) fn neighbors(
         &self,
         state: &Candidate,
         cancel: &AtomicBool,
-        mut accept: impl FnMut(Character) -> bool,
+        mut accept: impl FnMut(Character, AdviceAction) -> bool,
     ) -> Result<bool, String> {
         let c = &state.character;
         for slot in 0..14 {
@@ -404,13 +409,13 @@ impl Search<'_> {
             }
             for source in self.sources(c, slot, EQUIPMENT_SLOTS[slot], None) {
                 if let Some(current) = c.equipment[slot] {
-                    if matches!(source, Source::Buy(i) if i == current.item) {
+                    if matches!(source, AdviceSource::Buy(i) if i == current.item) {
                         continue;
                     }
                 }
                 let mut next = c.clone();
                 if self.transaction(replace_gear(&mut next, self.catalog, slot, source))
-                    && !accept(next)
+                    && !accept(next, AdviceAction::ReplaceGear { slot, source })
                 {
                     return Ok(false);
                 }
@@ -436,7 +441,7 @@ impl Search<'_> {
                     if self.transaction(
                         next.extract_modification(self.catalog, parent, socket)
                             .map(|_| ()),
-                    ) && !accept(next)
+                    ) && !accept(next, AdviceAction::ExtractModule { parent, socket })
                     {
                         return Ok(false);
                     }
@@ -458,8 +463,14 @@ impl Search<'_> {
                         parent,
                         socket,
                         source,
-                    )) && !accept(next)
-                    {
+                    )) && !accept(
+                        next,
+                        AdviceAction::ReplaceModule {
+                            parent,
+                            socket,
+                            source,
+                        },
+                    ) {
                         return Ok(false);
                     }
                 }
@@ -469,13 +480,13 @@ impl Search<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Source {
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum AdviceSource {
     Bag(u64),
     Bound(OwnedItem, usize),
     Buy(usize),
 }
-impl Source {
+impl AdviceSource {
     fn item(self, c: &Character) -> Option<usize> {
         match self {
             Self::Bag(id) => c
@@ -505,12 +516,12 @@ impl Source {
     }
 }
 
-fn replace_module(
+pub(super) fn replace_module(
     c: &mut Character,
     catalog: &Catalog,
     parent: OwnedItem,
     socket: usize,
-    source: Source,
+    source: AdviceSource,
 ) -> Result<(), crate::ActionError> {
     let bag = source.acquire(c, catalog)?;
     let module = c.inventory[bag].ok_or(crate::ActionError::EmptySlot)?;
@@ -529,11 +540,11 @@ fn replace_module(
     Ok(())
 }
 
-fn replace_gear(
+pub(super) fn replace_gear(
     c: &mut Character,
     catalog: &Catalog,
     slot: usize,
-    source: Source,
+    source: AdviceSource,
 ) -> Result<(), crate::ActionError> {
     let bag = source.acquire(c, catalog)?;
     let replacement = c.inventory[bag].ok_or(crate::ActionError::EmptySlot)?;
@@ -639,6 +650,136 @@ pub fn refit(
     cheapest: bool,
     cancel: &AtomicBool,
 ) -> Result<RefitResult, String> {
+    let (search, character) = prepare(catalog, current, request, locked, cancel)?;
+    let initial = search.candidate(character);
+    let proved_noop = initial.reached();
+    let mut best = initial.clone();
+    let mut frontier = vec![initial];
+    let mut seen = BTreeSet::new();
+    seen.insert(best.key.clone());
+    let mut inspected = 0;
+    let mut truncated = false;
+    let mut proved_best = proved_noop;
+    if !proved_noop {
+        for depth in 0..DEPTH {
+            let mut next: Vec<Candidate> = Vec::new();
+            for state in &frontier {
+                let exhausted = search.neighbors(state, cancel, |c, _| {
+                    inspected += 1;
+                    let candidate = search.candidate(c);
+                    if seen.insert(candidate.key.clone()) {
+                        if candidate.compare(&best, cheapest).is_lt() {
+                            best = candidate.clone();
+                        }
+                        if best.reached()
+                            && best.cost == 0
+                            && best.stat_changes == 0
+                            && best.borrowed == 0
+                            && best.touched.len() <= 1
+                        {
+                            // Initial gear failed; one touched slot and zero cost
+                            // meet both theoretical objective lower bounds.
+                            proved_best = true;
+                            return false;
+                        }
+                        // Keep target diversity instead of permutations filling
+                        // the beam. A merge explicitly forfeits completeness.
+                        if let Some(old) = next.iter_mut().find(|old| {
+                            old.raw_targets == candidate.raw_targets
+                                && old.cost == candidate.cost
+                                && old.touched.len() == candidate.touched.len()
+                                && old.violations == candidate.violations
+                        }) {
+                            truncated = true;
+                            if candidate.compare(old, cheapest).is_lt() {
+                                *old = candidate;
+                            }
+                        } else {
+                            next.push(candidate);
+                        }
+                        if next.len() > WIDTH * 2 {
+                            next.sort_by(|a, b| a.compare(b, cheapest));
+                            next.truncate(WIDTH);
+                            truncated = true;
+                        }
+                    }
+                    inspected < LIMIT
+                })?;
+                if !exhausted {
+                    if !proved_best {
+                        truncated = true;
+                    }
+                    break;
+                }
+            }
+            if proved_best {
+                break;
+            }
+            next.sort_by(|a, b| a.compare(b, cheapest));
+            if next.len() > WIDTH {
+                truncated = true;
+                next.truncate(WIDTH);
+            }
+            if next.is_empty() {
+                break;
+            }
+            frontier = next;
+            if inspected >= LIMIT {
+                break;
+            }
+            if depth + 1 == DEPTH {
+                truncated = true;
+            }
+        }
+    }
+    if cancel.load(AtomicOrdering::Relaxed) {
+        return Err("Refit cancelled".into());
+    }
+    let reached = best.reached();
+    let mut diagnostics = Vec::new();
+    if best.violations > 0 {
+        diagnostics.push(format!("{} equipment constraints remain unsatisfied (role/family/legendary effect/accuracy placement, explicit ratings, requested shell or augment removal); locked slots were preserved", best.violations));
+    }
+    if !reached && !search.editable.iter().any(|e| *e) {
+        diagnostics.push("All equipment slots are locked or excluded from editing".into());
+    }
+    if !reached && current.balance == 0 {
+        diagnostics
+            .push("No purchase budget; only owned items and free transfers were considered".into());
+    }
+    if !reached && search.funds_rejections.get() > 0 {
+        diagnostics.push(format!("{} candidate transactions exceeded the available balance; this does not prove that more credits alone would reach the targets", search.funds_rejections.get()));
+    }
+    if !reached && search.capacity_rejections.get() > 0 {
+        diagnostics.push(format!(
+            "{} candidate transactions required more free inventory space",
+            search.capacity_rejections.get()
+        ));
+    }
+    if !reached && current.inventory.iter().all(Option::is_some) {
+        diagnostics.push(
+            "Inventory is full; normal transactions requiring a free cell cannot proceed".into(),
+        );
+    }
+    if truncated && !proved_best {
+        diagnostics.push("Bounded search: best found candidate; neither global optimality nor impossibility is proved".into());
+    }
+    let stats = best.character.stats(catalog);
+    Ok(RefitResult { character: best.character, reached, cost: best.cost,
+        changed_slots: best.touched, stats, accuracy_shortfall: best.shortfall[0],
+        alacrity_shortfall: best.shortfall[1] as i64, shield_shortfall: best.shortfall[2] as i64,
+        constraint_violations: best.violations, search_complete: proved_best || !truncated,
+        funds_rejections: search.funds_rejections.get(), capacity_rejections: search.capacity_rejections.get(),
+        search_scope: format!("Actual owned gear and bag; purchases at requested/default category tiers; fixed current guild/stim unless requested; empty slots may remain empty when all targets are met; compatible sockets follow replaced parents. At most {DEPTH} gear/socket edits, {WIDTH} retained states per depth, {LIMIT} evaluated transactions, with target-state diversity pruning. Best found within this scope; no global optimum or impossibility claim."), inspected_states: inspected, diagnostics })
+}
+
+pub(super) fn prepare<'a>(
+    catalog: &'a Catalog,
+    current: &'a Character,
+    request: &'a BuildRequest,
+    locked: &[usize],
+    cancel: &AtomicBool,
+) -> Result<(Search<'a>, Character), String> {
     if matches!(request.augments, Augments::Split(_)) {
         return Err("Mixed augment ratings require a full rebuild".into());
     }
@@ -677,6 +818,9 @@ pub fn refit(
         if owned.id == 0 || !ids.insert(owned.id) {
             return Err("Duplicate or invalid owned item identity".into());
         }
+    }
+    if current.next_id == u64::MAX || ids.last().is_some_and(|id| *id >= current.next_id) {
+        return Err("Invalid next owned item identity".into());
     }
     for (parent_id, sockets) in &current.modifications {
         let parent = current
@@ -799,124 +943,5 @@ pub fn refit(
         funds_rejections: Cell::new(0),
         capacity_rejections: Cell::new(0),
     };
-    let initial = search.candidate(character);
-    let proved_noop = initial.reached();
-    let mut best = initial.clone();
-    let mut frontier = vec![initial];
-    let mut seen = BTreeSet::new();
-    seen.insert(best.key.clone());
-    let mut inspected = 0;
-    let mut truncated = false;
-    let mut proved_best = proved_noop;
-    if !proved_noop {
-        for depth in 0..DEPTH {
-            let mut next: Vec<Candidate> = Vec::new();
-            for state in &frontier {
-                let exhausted = search.neighbors(state, cancel, |c| {
-                    inspected += 1;
-                    let candidate = search.candidate(c);
-                    if seen.insert(candidate.key.clone()) {
-                        if candidate.compare(&best, cheapest).is_lt() {
-                            best = candidate.clone();
-                        }
-                        if best.reached()
-                            && best.cost == 0
-                            && best.stat_changes == 0
-                            && best.borrowed == 0
-                            && best.touched.len() <= 1
-                        {
-                            // Initial gear failed; one touched slot and zero cost
-                            // meet both theoretical objective lower bounds.
-                            proved_best = true;
-                            return false;
-                        }
-                        // Keep target diversity instead of permutations filling
-                        // the beam. A merge explicitly forfeits completeness.
-                        if let Some(old) = next.iter_mut().find(|old| {
-                            old.raw_targets == candidate.raw_targets
-                                && old.cost == candidate.cost
-                                && old.touched.len() == candidate.touched.len()
-                                && old.violations == candidate.violations
-                        }) {
-                            truncated = true;
-                            if candidate.compare(old, cheapest).is_lt() {
-                                *old = candidate;
-                            }
-                        } else {
-                            next.push(candidate);
-                        }
-                        if next.len() > WIDTH * 2 {
-                            next.sort_by(|a, b| a.compare(b, cheapest));
-                            next.truncate(WIDTH);
-                            truncated = true;
-                        }
-                    }
-                    inspected < LIMIT
-                })?;
-                if !exhausted {
-                    if !proved_best {
-                        truncated = true;
-                    }
-                    break;
-                }
-            }
-            if proved_best {
-                break;
-            }
-            next.sort_by(|a, b| a.compare(b, cheapest));
-            if next.len() > WIDTH {
-                truncated = true;
-                next.truncate(WIDTH);
-            }
-            if next.is_empty() {
-                break;
-            }
-            frontier = next;
-            if inspected >= LIMIT {
-                break;
-            }
-            if depth + 1 == DEPTH {
-                truncated = true;
-            }
-        }
-    }
-    if cancel.load(AtomicOrdering::Relaxed) {
-        return Err("Refit cancelled".into());
-    }
-    let reached = best.reached();
-    let mut diagnostics = Vec::new();
-    if best.violations > 0 {
-        diagnostics.push(format!("{} equipment constraints remain unsatisfied (role/family/legendary effect/accuracy placement, explicit ratings, requested shell or augment removal); locked slots were preserved", best.violations));
-    }
-    if !reached && !editable.iter().any(|e| *e) {
-        diagnostics.push("All equipment slots are locked or excluded from editing".into());
-    }
-    if !reached && current.balance == 0 {
-        diagnostics
-            .push("No purchase budget; only owned items and free transfers were considered".into());
-    }
-    if !reached && search.funds_rejections.get() > 0 {
-        diagnostics.push(format!("{} candidate transactions exceeded the available balance; this does not prove that more credits alone would reach the targets", search.funds_rejections.get()));
-    }
-    if !reached && search.capacity_rejections.get() > 0 {
-        diagnostics.push(format!(
-            "{} candidate transactions required more free inventory space",
-            search.capacity_rejections.get()
-        ));
-    }
-    if !reached && current.inventory.iter().all(Option::is_some) {
-        diagnostics.push(
-            "Inventory is full; normal transactions requiring a free cell cannot proceed".into(),
-        );
-    }
-    if truncated && !proved_best {
-        diagnostics.push("Bounded search: best found candidate; neither global optimality nor impossibility is proved".into());
-    }
-    let stats = best.character.stats(catalog);
-    Ok(RefitResult { character: best.character, reached, cost: best.cost,
-        changed_slots: best.touched, stats, accuracy_shortfall: best.shortfall[0],
-        alacrity_shortfall: best.shortfall[1] as i64, shield_shortfall: best.shortfall[2] as i64,
-        constraint_violations: best.violations, search_complete: proved_best || !truncated,
-        funds_rejections: search.funds_rejections.get(), capacity_rejections: search.capacity_rejections.get(),
-        search_scope: format!("Actual owned gear and bag; purchases at requested/default category tiers; fixed current guild/stim unless requested; empty slots may remain empty when all targets are met; compatible sockets follow replaced parents. At most {DEPTH} gear/socket edits, {WIDTH} retained states per depth, {LIMIT} evaluated transactions, with target-state diversity pruning. Best found within this scope; no global optimum or impossibility claim."), inspected_states: inspected, diagnostics })
+    Ok((search, character))
 }
