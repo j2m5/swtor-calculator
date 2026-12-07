@@ -242,8 +242,11 @@ pub(super) fn schedule(
                 (_, false) => "owned copy",
             };
             changes.push(format!(
-                "{}: {} ({}, {source})",
-                labels[slot], item.name, item.rating
+                "- {}: {} ({} {}, {source}).",
+                labels[slot],
+                item.name,
+                if ru { "рейтинг" } else { "rating" },
+                item.rating
             ));
         }
         let group = if changes.len() > 1 {
@@ -256,33 +259,33 @@ pub(super) fn schedule(
             ""
         };
         lines.push(if ru {
-            format!("Этап {}{group}. {}. Дополнительно: крит {:+}, алакрити {:+}, точность {:+}; {} кредитов.", n+1, changes.join("; "), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
+            format!("Этап {}{group}\n\n{}\n\nДополнительно: крит {:+}, алакрити {:+}, точность {:+}. Затраты: {} кредитов.", n+1, changes.join("\n"), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
         } else {
-            format!("Stage {}{group}. {}. Adds critical {:+}, alacrity {:+}, accuracy {:+}; {} credits.", n+1, changes.join("; "), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
+            format!("Stage {}{group}\n\n{}\n\nAdds {:+} critical, {:+} alacrity and {:+} accuracy. Cost: {} credits.", n+1, changes.join("\n"), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
         });
         previous = &stage.stats;
         previous_cost = stage.cost;
     }
     lines.push(if ru {
-        format!("Всего: {} замен, {} покупок, {} имеющихся экземпляров; {} кредитов. Крит {:+}, алакрити {:+}, точность {:+}.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
+        format!("Всего замен: {}. Покупки: {}, из имеющихся экземпляров: {}. Общая стоимость: {} кредитов. Итоговый прирост: крит {:+}, алакрити {:+}, точность {:+}.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
     } else {
-        format!("Total: {} replacements, {} purchases, {} owned copies; {} credits. Critical {:+}, alacrity {:+}, accuracy {:+}.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
+        format!("Total replacements: {}. Purchases: {}, owned copies: {}. Total cost: {} credits. Overall gain: {:+} critical, {:+} alacrity and {:+} accuracy.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
     });
     lines.push(if o.reached && upgrade.replacements > 0 {
         if ru {
-            format!("Можно остановиться после {} замен. Внутри группы не останавливаться. Персонаж не изменён.", upgrade.safe_prefix_replacements.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+            format!("Можно остановиться после {} {}. Каждый этап выполняйте целиком. Персонаж не изменён.", upgrade.safe_prefix_replacements.iter().map(usize::to_string).collect::<Vec<_>>().join(", "), if upgrade.safe_prefix_replacements == [1] { "замены" } else { "замен" })
         } else {
-            format!("You can stop after {} replacements. Do not stop inside a group. The character is unchanged.", upgrade.safe_prefix_replacements.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+            format!("You can stop after completing {} {}. Complete each stage as a whole. The character is unchanged.", upgrade.safe_prefix_replacements.iter().map(usize::to_string).collect::<Vec<_>>().join(", "), if upgrade.safe_prefix_replacements == [1] { "replacement" } else { "replacements" })
         }
     } else if o.reached {
         if ru { "Замены не требуются. Персонаж не изменён.".into() }
         else { "No replacements are needed. The character is unchanged.".into() }
     } else if ru {
-        "Обязательные пороги не достигнуты; этот вариант не предлагается к применению. Персонаж не изменён.".into()
+        "Обязательные пороги не достигнуты. Этот вариант не предлагается к применению. Персонаж не изменён.".into()
     } else {
-        "Required floors are unmet; this option is not offered for application. The character is unchanged.".into()
+        "Required floors are unmet. This option is not offered for application. The character is unchanged.".into()
     });
-    Ok(lines.join("\n"))
+    Ok(lines.join("\n\n"))
 }
 pub(super) fn explain(
     r: &AdviceReceipt,

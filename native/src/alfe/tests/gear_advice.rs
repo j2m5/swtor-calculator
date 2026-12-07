@@ -156,10 +156,10 @@ fn partial_plan_schedule_distinguishes_owned_copies_from_new_purchases() {
     let answer = session.answer.unwrap();
     assert!(answer.contains(&catalog.items[target].name), "{answer}");
     assert!(answer.contains("from bag"), "{answer}");
-    assert!(answer.contains("0 purchases, 1 owned copies"), "{answer}");
-    assert!(answer.contains("Adds critical +32"), "{answer}");
+    assert!(answer.contains("Purchases: 0, owned copies: 1"), "{answer}");
+    assert!(answer.contains("Adds +32 critical"), "{answer}");
     assert!(
-        answer.contains("You can stop after 1 replacements"),
+        answer.contains("You can stop after completing 1 replacement."),
         "{answer}"
     );
 }
