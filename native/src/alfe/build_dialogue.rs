@@ -31,6 +31,7 @@ struct Pending {
 pub(crate) struct BuildContext {
     pending: Option<Pending>,
     completed: Option<BuildDraft>,
+    applied: Option<(BuildRequest, Option<serde_json::Value>)>,
 }
 impl BuildContext {
     pub(crate) fn restore(turns: &[StoredTurn], latest: &str) -> Self {
@@ -40,109 +41,251 @@ impl BuildContext {
         if index + 1 != turns.len() || turns[index].status != TurnStatus::Pending {
             return Self::default();
         }
-        let reports = |turn: &StoredTurn| {
-            serde_json::from_str::<Vec<ToolReport>>(&turn.reports).unwrap_or_default()
-        };
-        let pending = index.checked_sub(1).and_then(|i| {
-            let previous = &turns[i];
-            if previous.status != TurnStatus::Done {
-                return None;
+        let mut restored = Self::default();
+        for (position, turn) in turns[..index].iter().enumerate().rev() {
+            if turn.status != TurnStatus::Done {
+                continue;
             }
-            let state: Pending = reports(previous)
-                .into_iter()
-                .find(|r| r.tool == STATE)
-                .and_then(|r| serde_json::from_value(r.result).ok())?;
-            (state.question == previous.answer && state.options == previous.reply_options())
-                .then_some(state)
-        });
-        let completed = turns[..index]
-            .iter()
-            .rev()
-            .filter(|t| t.status == TurnStatus::Done)
-            .find_map(|turn| {
-                let reports = reports(turn);
-                if reports.iter().any(|r| {
-                    matches!(
-                        r.tool.as_str(),
-                        "prepare_actions" | "prepare_requested_build" | "buy_items" | "save_build"
-                    ) && r.result.get("error").is_some()
-                }) {
-                    return None;
-                }
-                let prepared = reports.iter().any(|r| {
-                    matches!(
-                        r.tool.as_str(),
-                        "prepare_requested_build"
-                            | "simulate_requested_build"
-                            | "prepare_actions"
-                            | "simulate"
-                    ) && r.result.get("error").is_none()
-                        && r.result["facts"]
-                            .as_array()
-                            .is_some_and(|facts| facts.iter().any(|f| f["action"] == "assemble"))
-                });
-                if !prepared {
-                    return None;
-                }
-                if let Some(draft) = reports
+            let reports =
+                serde_json::from_str::<Vec<ToolReport>>(&turn.reports).unwrap_or_default();
+            if position + 1 == index {
+                restored.pending = reports
                     .iter()
-                    .find(|r| r.tool == COMPLETE)
-                    .and_then(|r| serde_json::from_value::<BuildDraft>(r.result.clone()).ok())
-                    .filter(|draft| matches!(draft.next_field(), None | Some(BuildField::EntityHelmet)))
-                {
-                    return Some(draft);
+                    .find(|r| r.tool == STATE)
+                    .and_then(|r| serde_json::from_value::<Pending>(r.result.clone()).ok())
+                    .filter(|state| state.question == turn.answer && state.options == turn.reply_options());
+            }
+            if let Some((draft, snapshot)) = successful_assemble(turn, &reports) {
+                if restored.applied.is_none() && draft.mode == BuildMode::Apply {
+                    restored.applied = Some((draft.request.clone(), snapshot));
                 }
-                // Older completed orders kept a typed request in their actual tool
-                // report. Retain known inputs and ask about newly introduced choices.
-                reports
-                    .iter()
-                    .filter(|r| r.result.get("error").is_none())
-                    .find_map(|r| {
-                        let raw = if matches!(
-                            r.tool.as_str(),
-                            "prepare_requested_build" | "simulate_requested_build"
-                        ) {
-                            r.arguments.get("request")
-                        } else if matches!(r.tool.as_str(), "prepare_actions" | "simulate") {
-                            r.arguments["actions"]
-                                .as_array()
-                                .and_then(|a| a.iter().find(|a| a["type"] == "assemble"))
-                                .and_then(|a| a.get("request"))
-                        } else {
-                            None
-                        }?;
-                        let request = serde_json::from_value::<BuildRequest>(raw.clone()).ok()?;
-                        if !request.is_full_build() {
-                            return None;
-                        }
-                        Some(BuildDraft::from_request(
-                            request,
-                            if r.result["simulation"] == true {
-                                BuildMode::Preview
-                            } else {
-                                BuildMode::Apply
-                            },
-                            language::russian(&[ChatMessage {
-                                role: "user".into(),
-                                content: turn.prompt.clone(),
-                            }]),
-                        ))
-                    })
-            });
-        Self { pending, completed }
+                if restored.completed.is_none() {
+                    restored.completed = Some(draft);
+                }
+            }
+            if restored.completed.is_some() && restored.applied.is_some() {
+                break;
+            }
+        }
+        restored
     }
 
     /// Breaking away from a pending question must not inherit its equip permission.
     pub(super) fn has_pending(&self) -> bool {
         self.pending.is_some()
     }
+    /// Goals belong to the active build only while its actual loadout still matches.
+    /// A preview and a later manually changed character cannot supply this proof.
+    pub(super) fn active_request(
+        &self,
+        catalog: &Catalog,
+        character: &Character,
+    ) -> Option<&BuildRequest> {
+        let (request, saved) = self.applied.as_ref()?;
+        let saved = saved.as_ref()?;
+        let current = game_tools::snapshot(catalog, character);
+        // Raw rating totals and buffs are the exact inputs to every derived percentage.
+        // Comparing those inputs also works across a JSON/SQLite float round trip.
+        (saved["equipment"] == current["equipment"]
+            && saved["buffs"] == current["buffs"]
+            && saved["stats"]["raw"] == current["stats"]["raw"])
+            .then_some(request)
+    }
     pub(super) fn refit_helmet(&self, discipline: &str) -> Option<bool> {
         let prior = self.completed.as_ref()?;
         (prior.mode == BuildMode::Apply && prior.request.discipline == discipline)
-            .then_some(prior.request.entity_helmet).flatten()
+            .then_some(prior.request.entity_helmet)
+            .flatten()
     }
     pub(super) fn restores_rebuild(&self, text: &str) -> bool {
         self.completed.is_some() && rebuild(text)
+    }
+}
+
+/// A partially rejected turn proves neither a completed variant nor an applied build.
+fn successful_assemble(
+    turn: &StoredTurn,
+    reports: &[ToolReport],
+) -> Option<(BuildDraft, Option<serde_json::Value>)> {
+    if reports.iter().any(|r| {
+        matches!(
+            r.tool.as_str(),
+            "prepare_actions" | "prepare_requested_build" | "buy_items" | "save_build"
+        ) && r.result.get("error").is_some()
+    }) {
+        return None;
+    }
+    let completed = reports
+        .iter()
+        .find(|r| r.tool == COMPLETE)
+        .and_then(|r| serde_json::from_value::<BuildDraft>(r.result.clone()).ok())
+        .filter(|draft| matches!(draft.next_field(), None | Some(BuildField::EntityHelmet)));
+    reports
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.tool.as_str(),
+                "prepare_requested_build"
+                    | "simulate_requested_build"
+                    | "prepare_actions"
+                    | "simulate"
+            ) && r.result.get("error").is_none()
+                && r.result["facts"]
+                    .as_array()
+                    .is_some_and(|facts| facts.iter().any(|f| f["action"] == "assemble"))
+        })
+        .find_map(|report| {
+            let mode = if report.result["simulation"] == true
+                || matches!(
+                    report.tool.as_str(),
+                    "simulate" | "simulate_requested_build"
+                ) {
+                BuildMode::Preview
+            } else {
+                BuildMode::Apply
+            };
+            let draft = completed
+                .as_ref()
+                .filter(|draft| draft.mode == mode)
+                .cloned()
+                .or_else(|| {
+                    // Legacy records contain the typed request rather than a completed marker.
+                    let raw = report.arguments.get("request").or_else(|| {
+                        report.arguments["actions"]
+                            .as_array()?
+                            .iter()
+                            .find(|a| a["type"] == "assemble")?
+                            .get("request")
+                    })?;
+                    let request = serde_json::from_value::<BuildRequest>(raw.clone()).ok()?;
+                    if !request.is_full_build() {
+                        return None;
+                    }
+                    Some(BuildDraft::from_request(
+                        request,
+                        mode,
+                        language::russian(&[ChatMessage {
+                            role: "user".into(),
+                            content: turn.prompt.clone(),
+                        }]),
+                    ))
+                })?;
+            Some((draft, report.result.get("character").cloned()))
+        })
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    fn turn(id: &str, status: TurnStatus, reports: Vec<ToolReport>) -> StoredTurn {
+        StoredTurn {
+            id: id.into(),
+            prompt: "Собери билд для текущей дисциплины".into(),
+            answer: "Результат расчёта".into(),
+            status,
+            reports: serde_json::to_string(&reports).unwrap(),
+            created: String::new(),
+            updated: String::new(),
+            saved_key: None,
+        }
+    }
+
+    fn assembled(request: &BuildRequest, actions: bool) -> ToolReport {
+        ToolReport {
+            tool: if actions {
+                "prepare_actions"
+            } else {
+                "prepare_requested_build"
+            }
+            .into(),
+            arguments: if actions {
+                json!({"actions":[{"type":"assemble","request":request}]})
+            } else {
+                json!({"request":request})
+            },
+            result: json!({"simulation":false,"facts":[{"action":"assemble"}],"character":game_tools::snapshot(&Catalog::load(), &Character::default())}),
+        }
+    }
+
+    #[test]
+    fn partial_failure_does_not_restore_either_completed_or_applied_build() {
+        let previous = BuildRequest::for_discipline("Watchman");
+        let rejected = BuildRequest::for_discipline("Fury");
+        for error_tool in [
+            "prepare_actions",
+            "prepare_requested_build",
+            "buy_items",
+            "save_build",
+        ] {
+            let turns = vec![
+                turn(
+                    "previous",
+                    TurnStatus::Done,
+                    vec![assembled(&previous, false)],
+                ),
+                turn(
+                    "rejected",
+                    TurnStatus::Done,
+                    vec![
+                        assembled(&rejected, true),
+                        ToolReport {
+                            tool: error_tool.into(),
+                            arguments: json!({}),
+                            result: json!({"error":"Action rejected"}),
+                        },
+                    ],
+                ),
+                turn("latest", TurnStatus::Pending, vec![]),
+            ];
+            let restored = BuildContext::restore(&turns, "latest");
+            assert_eq!(
+                restored.completed.as_ref().unwrap().request,
+                previous,
+                "{error_tool}"
+            );
+            assert!(restored.completed.as_ref().unwrap().russian);
+            assert_eq!(
+                restored.active_request(&Catalog::load(), &Character::default()),
+                Some(&previous),
+                "{error_tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_partial_request_is_not_a_completed_or_applied_full_build() {
+        let mut partial = BuildRequest::for_discipline("Watchman");
+        partial.slots = Some(vec![0]);
+        for actions in [false, true] {
+            let turns = vec![
+                turn(
+                    "partial",
+                    TurnStatus::Done,
+                    vec![assembled(&partial, actions)],
+                ),
+                turn("latest", TurnStatus::Pending, vec![]),
+            ];
+            let restored = BuildContext::restore(&turns, "latest");
+            assert!(restored.completed.is_none());
+            assert!(restored.applied.is_none());
+        }
+    }
+
+    #[test]
+    fn older_goals_do_not_replace_a_more_recent_applied_build_without_a_snapshot() {
+        let first = BuildRequest::for_discipline("Watchman");
+        let latest = BuildRequest::for_discipline("Fury");
+        let mut legacy_receipt = assembled(&latest, false);
+        legacy_receipt.result.as_object_mut().unwrap().remove("character");
+        let turns = vec![
+            turn("first", TurnStatus::Done, vec![assembled(&first, false)]),
+            turn("second", TurnStatus::Done, vec![legacy_receipt]),
+            turn("pending", TurnStatus::Pending, vec![]),
+        ];
+        let restored = BuildContext::restore(&turns, "pending");
+        assert_eq!(restored.completed.unwrap().request, latest);
+        assert!(restored.applied.unwrap().1.is_none());
     }
 }
 

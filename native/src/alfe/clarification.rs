@@ -179,7 +179,7 @@ pub(super) fn finish(
     } else if let Some(index) = existing {
         (
             filter_options(turn.reports[index].result.get("options"), russian, catalog),
-            false,
+            turn.reports[index].result["source"] == "calculator",
         )
     } else {
         (vec![], false)

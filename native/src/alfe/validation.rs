@@ -496,6 +496,48 @@ pub(super) fn named_purchase(
         quantity,
     }))
 }
+
+/// Exact bag-only orders may name one full catalog title or one explicit
+/// index. Consume the entire order so mixed commands and unknown restrictions
+/// cannot be silently discarded by the deterministic purchase path.
+pub(super) fn bag_only_purchase(text: &str, catalog: &Catalog) -> Option<Result<GameAction, Vec<String>>> {
+    let text = game_tools::purchase_without_equipping(text)?;
+    if text.split_whitespace().any(|word| {
+        word.starts_with(['+', '-']) && word[1..].starts_with(|c: char| c.is_ascii_digit())
+    }) {
+        return None;
+    }
+    if let Some(result) = named_purchase(text, catalog) {
+        return Some(result);
+    }
+    let terms = text.split_whitespace().collect::<Vec<_>>();
+    let names = catalog_names::full_names(text, catalog);
+    if let [matched] = names.as_slice() {
+        let prefix = text[..matched.start].split_whitespace().collect::<Vec<_>>();
+        let quantity = match prefix.as_slice() {
+            ["buy", quantity, "copies", "of"]
+            | ["купи", quantity, "экземпляра" | "экземпляров" | "штуки" | "штук"] => count(quantity)?,
+            _ => return None,
+        };
+        if !text[matched.end..].chars().all(|c| c.is_whitespace() || matches!(c, '.' | '!')) {
+            return None;
+        }
+        return named_purchase(&format!("{} {quantity} {}", terms[0], &text[matched.start..matched.end]), catalog);
+    }
+    let (quantity, index) = match terms.as_slice() {
+        ["buy", quantity, "copies", "of", "catalog", "item", index]
+        | ["buy", quantity, "catalog", "item", index]
+        | ["buy", quantity, "item" | "index", index]
+        | ["купи", quantity, "экземпляра" | "экземпляров", "предмета", "каталога", index]
+        | ["купи", quantity, "экземпляра" | "экземпляров", "предмета", "с", "индексом", index]
+        | ["купи", quantity, "предмета", "с", "индексом", index]
+        | ["купи", quantity, "предмета", "каталога", index]
+        | ["купи", quantity, "предмет" | "индекс", index] => (count(quantity)?, index.parse::<usize>().ok()?),
+        _ => return None,
+    };
+    catalog.items.get(index)?;
+    Some(Ok(GameAction::Buy { item: index, quantity }))
+}
 fn category(text: &str) -> Option<&'static str> {
     [
         ("augment", &["augment", "аугмент"][..]),
@@ -624,6 +666,12 @@ fn purchase_clauses(
     history: &[String],
     catalog: &Catalog,
 ) -> Result<Vec<Purchase>, String> {
+    if game_tools::purchase_without_equipping(text).is_some() {
+        let Some(Ok(GameAction::Buy { item, quantity })) = bag_only_purchase(text, catalog) else {
+            return Err("Clarify the exact catalog item and quantity before buying".into());
+        };
+        return Ok(vec![Purchase { count: quantity, item: Some(item), category: None, stat: None }]);
+    }
     let order = text.replace(" and ", ";").replace(" и ", ";");
     let mut clauses = order.split_inclusive([',', ';']).peekable();
     let mut result = vec![];

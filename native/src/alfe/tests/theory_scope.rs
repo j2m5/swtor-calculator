@@ -13,6 +13,50 @@ fn offline() -> ProviderConfig {
 }
 
 #[test]
+fn unknown_short_gear_followup_clarifies_offline_and_accepts_explicit_comparison() {
+    let catalog = Catalog::load();
+    for (request, answer, followup, explicit) in [
+        ("Установи Advanced Accuracy Augment 73 в шлем", "На экипировке установлены аугменты.", "а если их заменить?", "Advanced Accuracy Augment 74 в шлем"),
+        ("Install Advanced Accuracy Augment 73 in my helmet", "Your gear has augments installed.", "what if I replace them?", "Advanced Accuracy Augment 74 in my helmet"),
+    ] {
+        let mut history = chat(request);
+        history.push(ChatMessage { role: "assistant".into(), content: answer.into() });
+        history.extend(chat(followup));
+        let result = run(&offline(), &catalog, &Character::default(), &history, &AtomicBool::new(false), |_| {}).unwrap();
+        assert!(result.text.contains('?') && !result.text.contains("помочь не смогу") && !result.text.contains("can't help"), "{}", result.text);
+        assert!(result.reports.iter().any(|r| r.tool == "clarify" && r.result["question"] == result.text), "{}", result.text);
+        assert!(result.character.is_none() && result.save_name.is_none() && !result.ask_save_name);
+        history.push(ChatMessage { role: "assistant".into(), content: result.text });
+        history.extend(chat(explicit));
+        let comparison = run(&offline(), &catalog, &Character::default(), &history, &AtomicBool::new(false), |_| {}).unwrap();
+        assert!(comparison.text.contains("слоте нет экипировки") || comparison.text.contains("equipment slot is empty"), "{}", comparison.text);
+        assert!(comparison.character.is_none() && comparison.save_name.is_none() && !comparison.ask_save_name);
+    }
+}
+
+#[test]
+fn a_stim_followup_and_its_clickable_answer_use_the_equipped_character() {
+    let catalog = Catalog::load();
+    let mut character = Character::default();
+    character.base.accuracy = 3000;
+    let mut history = chat("Как красный стим влияет на точность и ГКД у Watchman?");
+    history.push(ChatMessage { role: "assistant".into(), content: "Учитываем точность и ГКД.".into() });
+    history.extend(chat("А с жёлтым я всё ещё попаду в кап?"));
+    let cancel = AtomicBool::new(false);
+    let question = run(&offline(), &catalog, &character, &history, &cancel, |_| {}).unwrap();
+    let choices = question.reports.iter().find(|r| r.tool == "clarify").unwrap();
+    assert_eq!(choices.result["options"], json!(["Точность", "ГКД"]));
+
+    history.push(ChatMessage { role: "assistant".into(), content: question.text });
+    history.extend(chat("Точность"));
+    let result = run(&offline(), &catalog, &character, &history, &cancel, |_| {}).unwrap();
+    assert!(result.text.contains("3000 → 3264"), "{}", result.text);
+    let preview = result.reports.iter().find(|r| r.tool == "preview_stim").unwrap();
+    assert_eq!(preview.result["simulation"], true);
+    assert!(result.character.is_none() && result.save_name.is_none() && !result.ask_save_name);
+}
+
+#[test]
 fn unrelated_questions_return_a_scope_reminder_even_when_offline() {
     for (prompt, russian) in [
         ("Какая столица Австралии?", true),

@@ -1163,6 +1163,13 @@ fn fake_http_multistep_calls_real_tools_and_preserves_wire_metadata() {
     )
     .unwrap();
     let requests = server.join().unwrap();
+    let skill = include_str!("../../skills/swtor-gear/SKILL.md");
+    for request in &requests {
+        let messages = request["messages"].as_array().unwrap();
+        let system: Vec<_> = messages.iter().filter(|m| m["role"] == "system").collect();
+        assert_eq!(system.len(), 1);
+        assert_eq!(system[0]["content"].as_str().unwrap().matches(skill.trim()).count(), 1);
+    }
     assert_eq!(
         result.character.unwrap().inventory.iter().flatten().count(),
         2
@@ -1182,6 +1189,94 @@ fn fake_http_multistep_calls_real_tools_and_preserves_wire_metadata() {
         .unwrap()
         .iter()
         .any(|t| t["function"]["name"] == "buy_items"));
+}
+
+#[test]
+fn equipped_slot_facts_use_the_actual_item_and_installed_augment() {
+    let catalog = Catalog::load();
+    let mut player = Character::default();
+    let helmet = catalog.items.iter().position(|i| i.name == "Kalikoran Lifebinder's Helmet").unwrap();
+    let augment = catalog.items.iter().position(|i| i.name == "Advanced Accuracy Augment 74").unwrap();
+    let bag = player.buy(&catalog, helmet).unwrap();
+    let slot = player.equip(&catalog, bag).unwrap();
+    let bag = player.buy(&catalog, augment).unwrap();
+    player.install_modification(&catalog, player.equipment[slot].unwrap(), bag, player.inventory[bag].unwrap()).unwrap();
+
+    for prompt in ["Какие статы у моего шлема?", "What stats does my helmet have?"] {
+        let mut model = Script { replies: vec![json!({"role":"assistant","content":"I can't tell."})], seen: vec![] };
+        let answer = run_with_backend(&mut model, &catalog, &player, &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();
+        assert!(answer.text.contains("Kalikoran Lifebinder's Helmet"), "{prompt}: {}", answer.text);
+        assert!(answer.text.contains("108") && answer.text.contains("918"), "{prompt}: {}", answer.text);
+        assert!(answer.character.is_none() && answer.save_name.is_none());
+    }
+}
+
+#[test]
+fn a_missing_gear_fact_asks_for_the_specific_missing_detail() {
+    let catalog = Catalog::load();
+    for (prompt, detail) in [
+        ("Does the set bonus on my gear stack?", "bonus"),
+        ("Суммируется ли бонус комплекта моей экипировки?", "бонус"),
+    ] {
+        let mut model = Script { replies: vec![
+            call("snapshot", "read_character", json!({})),
+            json!({"role":"assistant","content":"Yes, it definitely stacks 999 times."}),
+        ], seen: vec![] };
+        let answer = run_with_backend(&mut model, &catalog, &Character::default(), &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();
+        assert!(answer.text.ends_with('?') && answer.text.to_lowercase().contains(detail), "{prompt}: {}", answer.text);
+        assert!(!answer.text.contains("999"));
+        assert!(answer.character.is_none() && answer.save_name.is_none());
+
+        let mut history = chat(prompt);
+        history.push(ChatMessage { role: "assistant".into(), content: answer.text });
+        history.push(ChatMessage { role: "user".into(), content: "Kalikoran Lifebinder's Helmet".into() });
+        let mut model = Script { replies: Vec::new(), seen: Vec::new() };
+        let reply = run_with_backend(&mut model, &catalog, &Character::default(), &history,
+            &AtomicBool::new(false), |_| {}).unwrap();
+        assert!(reply.text.contains("Kalikoran Lifebinder's Helmet") && reply.text.contains("380"), "{}", reply.text);
+        assert!(reply.text.contains("stack") || reply.text.contains("суммир"), "{}", reply.text);
+        assert!(reply.character.is_none() && reply.save_name.is_none());
+    }
+}
+
+#[test]
+fn gear_skill_reads_the_requested_implant_and_recovers_known_facts_from_an_empty_reply() {
+    let catalog = Catalog::load();
+    let character = Character::default();
+    let result = run_with_backend(
+        &mut Script { replies: Vec::new(), seen: Vec::new() },
+        &catalog, &character, &chat("Покажи характеристики моего второго импланта"),
+        &AtomicBool::new(false), |_| {},
+    ).unwrap();
+    assert_eq!(result.text.lines().count(), 1, "{}", result.text);
+    assert!(result.text.contains(super::summary_slot_labels(true)[11]));
+
+    let mut model = Script {
+        replies: vec![json!({"role":"assistant","content":""})],
+        seen: Vec::new(),
+    };
+    let result = run_with_backend(&mut model, &catalog, &character,
+        &chat("What is the accuracy threshold for Vengeance?"), &AtomicBool::new(false), |_| {},
+    ).unwrap();
+    assert!(result.text.contains("3254"), "{}", result.text);
+    assert!(result.character.is_none() && result.save_name.is_none());
+}
+
+#[test]
+fn trying_on_a_build_uses_the_preview_tool_with_the_player_choices() {
+    let catalog = Catalog::load();
+    for prompt in [
+        "Try on an Arsenal build with 318 augments, Fortune, no stim, no reserve, balance, raid mask swap",
+        "Примерь билд на арсенала, 318 ауги, Fortune, без стима, без запаса, баланс, под рейдовую маску",
+    ] {
+        let mut model = Script { replies: vec![json!({"role":"assistant","content":""})], seen: vec![] };
+        let result = run_with_backend(&mut model, &catalog, &Character::default(), &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();
+        let report = result.reports.iter().find(|r| r.tool == "simulate_requested_build")
+            .unwrap_or_else(|| panic!("{prompt}: {}", result.text));
+        assert_eq!(report.arguments["request"]["augments"]["rating"], 318);
+        assert_eq!(report.result["simulation"], true);
+        assert!(result.character.is_none() && result.save_name.is_none());
+    }
 }
 
 #[test]

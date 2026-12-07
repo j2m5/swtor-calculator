@@ -178,6 +178,56 @@ fn contains(text: &str, terms: &[&str]) -> bool {
     terms.iter().any(|term| text.contains(term))
 }
 
+fn bonus_question(russian: bool) -> &'static str {
+    if russian { "Как называется бонус или эффект, который нужно проверить?" }
+    else { "What is the name of the bonus or effect you want to check?" }
+}
+
+/// Item records carry ratings and stats. They do not model proc stacking in combat.
+pub(super) fn stacking_limit(
+    catalog: &Catalog, character: &Character, conversation: &[ChatMessage],
+) -> Option<String> {
+    let (latest, history) = conversation.split_last()?;
+    let query = latest.content.trim().to_lowercase();
+    let asks_about_stacking = |text: &str| {
+        contains(text, &["stack", "суммир", "стака"]) &&
+            contains(text, &["bonus", "effect", "proc", "бонус", "эффект", "прок"])
+    };
+    let naming_item = matches!(history, [.., request, question]
+        if request.role == "user" && asks_about_stacking(&request.content.to_lowercase())
+            && question.role == "assistant" && [true, false].into_iter().any(|ru| question.content == bonus_question(ru)));
+    if !naming_item && !asks_about_stacking(&query) { return None; }
+    let scope = super::game_tools::Scope::from_conversation(std::slice::from_ref(latest));
+    if !scope.allowed.is_empty() || scope.save { return None; }
+    let matches = super::catalog_names::full_names_for_character(&query, catalog, character);
+    let [matched] = matches.as_slice() else { return None; };
+    if naming_item && (!query[..matched.start].trim().is_empty()
+        || !query[matched.end..].trim_matches(['.', '!', '?', ' ']).is_empty()) {
+        return None;
+    }
+    let [index] = matched.items.as_slice() else { return None; };
+    let item = &catalog.items[*index];
+    Some(if super::language::russian(conversation) {
+        format!("{} — рейтинг {}. Калькулятор учитывает характеристики предмета. Данных о суммировании этого эффекта в бою нет.", item.name, item.rating)
+    } else {
+        format!("{} has item rating {}. The calculator includes its stats. Its data does not specify whether this effect stacks in combat.", item.name, item.rating)
+    })
+}
+
+pub(super) fn missing_detail(question: &str, russian: bool) -> &'static str {
+    let text = question.to_lowercase();
+    if contains(&text, &["бонус", "баф", "эффект", "bonus", "buff", "effect", "proc"]) {
+        bonus_question(russian)
+    } else if contains(&text, &["предмет", "замен", "вещ", "item", "piece", "swap", "replace"]) {
+        if russian { "Как называется предмет или слот, для которого нужен расчёт?" }
+        else { "Which item or equipment slot should I use for the calculation?" }
+    } else if russian {
+        "Какую характеристику или эффект экипировки нужно проверить в калькуляторе?"
+    } else {
+        "Which stat or equipment effect would you like me to check in the calculator?"
+    }
+}
+
 fn side_label(profile: &Discipline, question: &str) -> String {
     let tokens = format!(
         " {} ",

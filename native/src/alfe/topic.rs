@@ -6,7 +6,16 @@ use swtor_core::Catalog;
 pub(super) enum Decision {
     Continue,
     Answer(String),
+    Clarify { question: String, options: Vec<String> },
     Partial { prompt: String, note: String },
+}
+
+pub(super) fn recovered_augment_question(russian: bool) -> &'static str {
+    if russian {
+        "Уточни аугмент: каким новым аугментом заменить текущий для сравнения? Укажи полное название и слот."
+    } else {
+        "Specify the augment: which new augment should replace the current one for comparison? Give its full name and equipment slot."
+    }
 }
 
 pub(super) fn assess(catalog: &Catalog, conversation: &[ChatMessage]) -> Decision {
@@ -83,9 +92,64 @@ pub(super) fn assess(catalog: &Catalog, conversation: &[ChatMessage]) -> Decisio
     if supported(catalog, &text) || context_reply(catalog, conversation, &text) {
         return Decision::Continue;
     }
+    if super::stim_preview::recognizes(conversation) {
+        return Decision::Continue;
+    }
+    if let Some(question) = recover_gear_followup(catalog, conversation, &text, russian) {
+        return Decision::Clarify { question, options: Vec::new() };
+    }
     // Unknown subjects fail closed: mentioning SWTOR or a class alone never
     // authorizes a general question about that game or character.
     Decision::Answer(scope_note(russian).into())
+}
+
+/// Recover a bounded reference to the immediately preceding gear exchange.
+/// This asks for missing input; it never replays an earlier action request.
+fn recover_gear_followup(
+    catalog: &Catalog,
+    conversation: &[ChatMessage],
+    text: &str,
+    russian: bool,
+) -> Option<String> {
+    let tokens = words(text);
+    if tokens.len() > 16 || text.len() > 250 {
+        return None;
+    }
+    let (_, history) = conversation.split_last()?;
+    let previous = history.last().filter(|m| m.role == "assistant")?;
+    let request = history[..history.len() - 1].iter().rev().find(|m| m.role == "user")?;
+    let request = super::game_tools::normalize_request(&request.content);
+    let answer = super::game_tools::normalize_request(&previous.content);
+    // Both sides must still be about gear. A refusal after an unrelated turn
+    // must not revive the older build, even if it mentions the calculator.
+    if foreign_game(&request) || outside(&request) || unmodeled(&request)
+        || !supported(catalog, &request) || !gear(&words(&answer))
+        || answer.contains("помочь не смогу") || answer.contains("can't help")
+    {
+        return None;
+    }
+    let reference = any(&tokens, &["it", "them", "those", "that", "these", "их", "его", "ее", "ними", "ним", "это", "эти", "этим"], &[]);
+    let replacement = any(&tokens, &["replace", "swap", "change", "заменить", "поменять", "замени", "поменяй"], &[]);
+    let bounded_question = ["а что с ними", "а что с ним", "what about them", "what about those", "could it be better", "can it be better", "а можно лучше", "можно лучше", "what would change", "а что изменится"]
+        .iter().any(|value| words(value) == tokens);
+    if !(reference && replacement || bounded_question) {
+        return None;
+    }
+    let augments = any(&words(&request), &["augment", "augments"], &["ауг"])
+        || any(&words(&answer), &["augment", "augments"], &["ауг"]);
+    Some(if replacement && augments {
+        recovered_augment_question(russian)
+    } else if replacement {
+        if russian {
+            "Какую замену нужно сравнить? Укажи новый предмет и слот текущего предмета."
+        } else {
+            "Which replacement should I compare? Name the new item and the current equipment slot."
+        }
+    } else if russian {
+        "Какую характеристику текущей экипировки нужно проверить?"
+    } else {
+        "Which stat of your current gear should I check?"
+    }.into())
 }
 
 fn scope_note(russian: bool) -> &'static str {
@@ -1222,6 +1286,44 @@ mod tests {
 
     fn decision(text: &str) -> Decision {
         assess(&Catalog::load(), &chat(&[("user", text)]))
+    }
+
+    #[test]
+    fn topic_recovers_short_unknown_gear_followups_without_replaying_orders() {
+        for (request, answer, followup) in [
+            ("Покажи мои аугменты", "На экипировке установлены аугменты.", "а если их заменить?"),
+            ("Show my augments", "Your gear has augments installed.", "what if I replace them?"),
+            ("Сравни мои предметы", "Можно сравнить предметы на экипировке.", "а что с ними?"),
+            ("Compare my gear", "We can compare your equipment.", "could it be better?"),
+        ] {
+            let history = chat(&[("user", request), ("assistant", answer), ("user", followup)]);
+            let result = assess(&Catalog::load(), &history);
+            assert!(matches!(result, Decision::Clarify { ref question, ref options } if question.matches('?').count() == 1 && options.is_empty()), "{followup}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn topic_recovery_stays_local_and_rejects_explicit_subject_changes() {
+        for followup in [
+            "а если их заменить в WoW?",
+            "what if I replace them in another game?",
+            "а если их заменить в рецепте?",
+            "What if I replace my car?",
+            "What is the capital of France?",
+            "Сколько минут в двух часах?",
+            "explain thermodynamics",
+            "what DPS would they give?",
+        ] {
+            let history = chat(&[("user", "Show my augments"), ("assistant", "Your augments are installed on your equipment."), ("user", followup)]);
+            assert!(matches!(assess(&Catalog::load(), &history), Decision::Answer(_)), "{followup}");
+        }
+        for history in [
+            chat(&[("user", "а если их заменить?")]),
+            chat(&[("assistant", "Your gear has augments."), ("user", "what if I replace them?")]),
+            chat(&[("user", "Show my augments"), ("assistant", "Your augments are installed."), ("user", "How do I cook buckwheat?"), ("assistant", scope_note(false)), ("user", "what if I replace them?")]),
+        ] {
+            assert!(matches!(assess(&Catalog::load(), &history), Decision::Answer(ref text) if text.contains("can't help") || text.contains("помочь не смогу")), "{history:?}");
+        }
     }
 
     #[test]

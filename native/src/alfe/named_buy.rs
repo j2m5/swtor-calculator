@@ -177,6 +177,7 @@ pub(super) fn run(
     }
     let resolved = stat_purchase
         .map(Ok)
+        .or_else(|| validation::bag_only_purchase(&game_tools::request_text(conversation), catalog))
         .or_else(|| validation::named_purchase(&game_tools::request_text(conversation), catalog))?;
     Some((|| {
         super::cancelled(cancel)?;
@@ -208,7 +209,7 @@ pub(super) fn run(
             "parameters":{"type":"object","properties":{},"additionalProperties":false}
         }});
         let messages = [
-            json!({"role":"system","content":format!("The player explicitly ordered exactly {quantity} copies of {name}. Call {tool_name} with {{}} now. /no_think")}),
+            super::system_message(format!("The player ordered {quantity} copies of {name}. Call {tool_name} with {{}}. /no_think")),
             json!({"role":"user","content":conversation.iter().rev().find(|m| m.role == "user").map(|m| m.content.as_str()).unwrap_or_default()}),
         ];
         progress(ProgressEvent(format!("Alfe: {tool_name}")));
@@ -311,6 +312,62 @@ mod tests {
         let after = reply.character.unwrap();
         assert_eq!(after.inventory.iter().flatten().count(), 2);
         assert_eq!(after.balance, Character::default().balance - 34);
+    }
+
+    #[test]
+    fn buy_without_equipping_at_product_entrypoint_buys_exact_copies_into_bag() {
+        let catalog = catalog(&["Advanced Accuracy Augment 74"]);
+        for prompt in [
+            "Buy two Advanced Accuracy Augment 74, do not equip them",
+            "Buy two copies of Advanced Accuracy Augment 74, don't equip them",
+            "Buy two Advanced Accuracy Augment 74, but do not equip them",
+            "Buy two copies of catalog item 0, do not equip them",
+            "Купи два Advanced Accuracy Augment 74, не надевай их",
+            "Купи два экземпляра предмета каталога 0, не экипируй их",
+            "Купи два экземпляра предмета с индексом 0, но не надевай их",
+        ] {
+            let before = Character::default();
+            let mut backend = model();
+            backend.reply = Ok(json!({"role":"assistant","content":""}));
+            let result = super::super::run_with_backend(&mut backend, &catalog, &before, &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();
+            let after = result.character.as_ref().expect(prompt);
+            let copies = after.inventory.iter().flatten().collect::<Vec<_>>();
+            assert_eq!(copies.len(), 2, "{prompt}: {}", result.text);
+            assert!(copies.iter().all(|copy| copy.item == 0));
+            assert_eq!(after.equipment, before.equipment);
+            assert_eq!(after.modifications, before.modifications);
+            assert_eq!(after.balance, before.balance - 34);
+            assert!(result.text.contains("× 2"), "{prompt}: {}", result.text);
+            assert_eq!(backend.calls, 1);
+            assert_eq!(result.reports.len(), 1);
+            assert_eq!(result.reports[0].tool, "buy_requested_item");
+        }
+    }
+
+    #[test]
+    fn no_equip_prohibition_keeps_builds_and_other_previews_read_only() {
+        let catalog = catalog(&["Advanced Accuracy Augment 74"]);
+        for prompt in [
+            "Build Arsenal, do not equip anything",
+            "Собери билд на мерка, не надевай ничего",
+            "Buy two Advanced Accuracy Augment 74, just preview, do not equip them",
+            "Купи два Advanced Accuracy Augment 74, только посмотреть результат, не надевай их",
+            "Buy two Advanced Accuracy Augment 74, do not buy them, do not equip them",
+        ] {
+            let scope = game_tools::Scope::from_conversation(&chat(prompt));
+            assert!(scope.validate(&[GameAction::Buy { item: 0, quantity: 2 }], &catalog).is_err(), "{prompt}");
+        }
+        for prompt in [
+            "Buy two Advanced Accuracy Augment 74 and build Arsenal, do not equip them",
+            "Купи два Advanced Accuracy Augment 74 и собери билд, не надевай их",
+        ] {
+            let history = chat(prompt);
+            let scope = game_tools::Scope::from_conversation(&history);
+            let assemble = GameAction::Assemble { request: swtor_core::alfe::BuildRequest::for_discipline("Arsenal/Gunnery") };
+            assert!(scope.validate(&[assemble], &catalog).is_err(), "{prompt}");
+            let buy = GameAction::Buy { item: 0, quantity: 2 };
+            assert!(validation::OrderValidation::new(&history).check(&[buy], &[], &Character::default(), &catalog).is_err(), "{prompt}");
+        }
     }
 
     #[test]
@@ -578,6 +635,19 @@ mod tests {
             "buy two Advanced Accuracy Augment 74 and save",
             "should I buy two Advanced Accuracy Augment 74?",
             "buy two Advanced Accuracy Augment 74 rating 344",
+            "Preview buying two Advanced Accuracy Augment 74, do not equip them",
+            "Buy two Advanced Accuracy Augment 74, just preview, do not equip them",
+            "Buy two Advanced Accuracy Augment 74, do not buy them, do not equip them",
+            "Buy two Advanced Accuracy Augment 74 and install them, do not equip them",
+            "Buy two copies of catalog item 999, do not equip them",
+            "Buy -2 copies of catalog item 0, do not equip them",
+            "Buy +2 Advanced Accuracy Augment 74, do not equip them",
+            "Buy 2.5 copies of catalog item 0, do not equip them",
+            "Buy two copies of catalog item -0, do not equip them",
+            "Buy two copies of catalog item +0, do not equip them",
+            "Купи два Advanced Accuracy Augment 74, ничего не меняй, не надевай их",
+            "Купи два Advanced Accuracy Augment 74 и сохрани билд, не надевай их",
+            "Не покупай два Advanced Accuracy Augment 74, не надевай их",
         ] {
             let mut backend = model();
             assert!(

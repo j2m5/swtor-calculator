@@ -188,7 +188,7 @@ pub(super) fn run(
         "description":"Pass the resolved inputs to the SWTOR calculator to improve the current character. Locked slots keep their exact equipment and sockets.",
         "parameters":exact_value_schema(&args)}});
     let messages = [
-        json!({"role":"system","content":format!("Call {tool} with the exact typed inputs in its schema: {args}. The Rust calculator chooses valid gear and computes the resulting stats and costs.")}),
+        super::system_message(format!("Call {tool} with the exact typed inputs in its schema: {args}.")),
         json!({"role":"user","content":conversation.last().map(|m|m.content.as_str()).unwrap_or_default()}),
     ];
     let source = grounded_source(backend, &messages, &schema, &args, cancel)?;

@@ -115,12 +115,25 @@ $env:PATH = $compilerBin + [IO.Path]::PathSeparator + $env:PATH
 | Экраны и элементы управления | [Разметка Slint](native/ui) и [код приложения](native/src) |
 | Иконки и шрифт | [Ресурсы приложения](native/assets) |
 | Диалоги Alfe и вызовы инструментов | [Обработка запросов](native/src/alfe.rs) и [модули Alfe](native/src/alfe) |
+| Правила, по которым Alfe понимает заказ, уточняет детали и выбирает инструмент | [Встроенный навык сборки экипировки](native/skills/swtor-gear/SKILL.md) |
 | Предметы, бафы, дисциплины и игровой сленг | [Игровые данные](native/data) и [словарь Alfe](native/data/alfe-glossary.json) |
 | Сервер Alfe, выбор модели и квоты | [Руководство по серверу](server/README.md) |
 
 Порядок записей в каталоге важен для сохранённых билдов. Добавляйте новые предметы в конец `catalog.json`. У экипировки Kalikoran 380 поле `source` указывает на карточку предмета в Jedipedia. [Каталог предметов](native/data/catalog.json)
 
 Иконки рейдовых шлемов взяты из карточек Jedipedia. [Dread Guard’s Corrupted Mask](https://swtor.jedipedia.net/en/itm/dread-guards-corrupted-mask-2) · [Crest of the Dread Master](https://swtor.jedipedia.net/en/itm/crest-of-the-dread-master)
+
+<details>
+<summary>Проверка навыка Alfe на настоящей модели</summary>
+
+Проверка использует тестового персонажа и временную историю чата. Семь сценариев на русском и английском проверяют подбор дисциплины, примерку, пересборку, покупки и границы ответов. За один прогон тест отправляет до пяти запросов настроенному провайдеру. Чтобы проверить установленную локальную модель, укажите её в `ALFE_MODEL` и адрес в `ALFE_BASE_URL`.
+
+```powershell
+$env:ALFE_SKILL_EVAL = '1'
+cargo test --locked --manifest-path native/Cargo.toml live_skill_synthetic_matrix -- --ignored --nocapture
+```
+
+</details>
 
 <details>
 <summary>Проверка интерфейса и замеры на Windows</summary>

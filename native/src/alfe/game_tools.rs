@@ -242,6 +242,12 @@ impl Scope {
         ) {
             scope.allowed.retain(|v| v == "buy");
         }
+        if purchase_without_equipping(&text).is_some() {
+            // This exception only grants bag purchases. The complete closed
+            // order parser must still reject any mixed or ambiguous remainder.
+            scope.allowed.retain(|kind| kind == "buy");
+            scope.save = false;
+        }
         scope
     }
     pub fn validate(&self, actions: &[GameAction], catalog: &Catalog) -> Result<(), String> {
@@ -946,6 +952,11 @@ fn contains_any(text: &str, phrases: &[&str]) -> bool {
 }
 fn is_advice(text: &str) -> bool {
     preview_only(text)
+        || text.starts_with("does ")
+        || text.starts_with("is ")
+        || text.starts_with("try on ")
+        || text.starts_with("примерь ")
+        || text.starts_with("примерить ")
         || contains_any(
             text,
             &[
@@ -1022,7 +1033,36 @@ const PREVIEW_CLAUSES: &[&str] = &[
 ];
 
 pub(super) fn preview_only(text: &str) -> bool {
-    contains_any(text, PREVIEW_CLAUSES)
+    contains_any(text, PREVIEW_CLAUSES) && purchase_without_equipping(text).is_none()
+}
+
+/// A separate final prohibition on equipping does not cancel an explicit
+/// purchase. Identity, quantity and the complete remaining order still need
+/// the closed purchase parser and ordinary action validation.
+pub(super) fn purchase_without_equipping(text: &str) -> Option<&str> {
+    let text = text.trim().trim_end_matches(['.', '!']).trim_end();
+    let prefix = [
+        "do not equip them", "do not equip it", "do not equip anything", "do not equip",
+        "don't equip them", "don't equip it", "don't equip anything", "don't equip",
+        "don’t equip them", "don’t equip it", "don’t equip",
+        "не надевай их", "не надевай его", "ничего не надевай", "не надевай",
+        "не экипируй их", "не экипируй его", "не экипируй",
+    ].into_iter().find_map(|suffix| text.strip_suffix(suffix))?;
+    // Require a clause boundary; a matching fragment in a title is not a
+    // player instruction. Normalize only this independent terminal clause.
+    if !prefix.ends_with(|c: char| c.is_whitespace() || matches!(c, ',' | ';')) {
+        return None;
+    }
+    let prefix = prefix.trim_end().trim_end_matches([',', ';']).trim_end();
+    let prefix = [" but", " and", " но", " и"].into_iter()
+        .find_map(|separator| prefix.strip_suffix(separator)).unwrap_or(prefix)
+        .trim_end().trim_end_matches([',', ';']).trim_end();
+    if !(prefix.starts_with("buy ") || prefix.starts_with("купи "))
+        || prefix.contains(['?', '\n']) || contains_any(prefix, PREVIEW_CLAUSES) || is_advice(prefix)
+    {
+        return None;
+    }
+    Some(prefix)
 }
 
 /// Remove complete preview clauses, preserving independent slot restrictions,

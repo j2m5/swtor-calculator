@@ -102,12 +102,12 @@ fn slots(text: &str) -> Vec<usize> {
             if indexes.len() == 2 {
                 if tokens
                     .iter()
-                    .any(|w| matches!(*w, "first" | "первый" | "первом" | "1"))
+                    .any(|w| matches!(*w, "first" | "первый" | "первая" | "первом" | "первого" | "первой" | "1"))
                 {
                     result.push(indexes[0]);
                 } else if tokens
                     .iter()
-                    .any(|w| matches!(*w, "second" | "второй" | "втором" | "2"))
+                    .any(|w| matches!(*w, "second" | "второй" | "вторая" | "втором" | "второго" | "2"))
                 {
                     result.push(indexes[1]);
                 } else {
@@ -190,6 +190,54 @@ fn raw_text(raw: RawStats, russian: bool) -> String {
     } else {
         rows.join(", ")
     }
+}
+
+// Answer a simple inspection from the currently equipped copies. Qualifiers such
+// as "after swapping" or another item name need their own calculation.
+fn equipped_stats(
+    catalog: &Catalog, character: &Character, query: &str, russian: bool,
+) -> Option<String> {
+    let mut asks_for_stats = false;
+    let mut asks_about_equipped = false;
+    for word in words(query) {
+        match word {
+            "stats" | "attributes" | "статы" | "характеристики" => asks_for_stats = true,
+            "my" | "equipped" | "моего" | "моей" | "моих" | "моем" | "надетого"
+            | "надетом" | "надетых" => asks_about_equipped = true,
+            "what" | "show" | "me" | "the" | "are" | "does" | "do" | "have" | "on" | "of" | "in"
+            | "какие" | "покажи" | "у" | "на" | "в" | "first" | "second" | "1" | "2"
+            | "первый" | "первая" | "первого" | "первом" | "первой"
+            | "второй" | "вторая" | "второго" | "втором" => {}
+            _ if !slots(word).is_empty() => {}
+            _ => return None,
+        }
+    }
+    if !asks_for_stats || !asks_about_equipped {
+        return None;
+    }
+    let selected = slots(query);
+    if selected.is_empty() { return None; }
+    let labels = super::summary_slot_labels(russian);
+    let mut lines = Vec::new();
+    for slot in selected {
+        let label = labels[slot];
+        let row = match character.equipment[slot] {
+            Some(owned) => {
+                let name = &catalog.items[owned.item].name;
+                let raw = character.item_stats(catalog, owned);
+                let stats = if raw == RawStats::default() {
+                    if russian { "Характеристик нет." } else { "No item stats." }.to_owned()
+                } else {
+                    raw_text(raw, russian)
+                };
+                format!("{label} — {name}. {stats}")
+            }
+            None if russian => format!("{label} — слот пуст."),
+            None => format!("{label} — empty slot."),
+        };
+        lines.push(row);
+    }
+    Some(lines.join("\n"))
 }
 
 fn buffed(s: Stats) -> RawStats {
@@ -304,10 +352,15 @@ pub(super) fn answer(
 ) -> Option<super::TurnResult> {
     let latest = conversation.last().filter(|m| m.role == "user")?;
     let russian = super::language::russian(conversation);
+    if let Some(text) = equipped_stats(catalog, character, &latest.content.to_lowercase().replace('ё', "е"), russian)
+        .or_else(|| super::theory_facts::stacking_limit(catalog, character, conversation)) {
+        return Some(super::TurnResult::answer(text));
+    }
     let followup = conversation.len() >= 3
         && conversation[conversation.len() - 2].role == "assistant"
         && is_clarification(&conversation[conversation.len() - 2].content);
     let mut parts = vec![latest.content.as_str()];
+    let mut recovered_replacement = false;
     if followup {
         let mut cursor = conversation.len() - 1;
         while cursor >= 2
@@ -315,12 +368,21 @@ pub(super) fn answer(
             && is_clarification(&conversation[cursor - 1].content)
             && conversation[cursor - 2].role == "user"
         {
+            recovered_replacement |= [false, true].into_iter().any(|russian| {
+                conversation[cursor - 1].content == super::topic::recovered_augment_question(russian)
+            });
             cursor -= 2;
             parts.push(&conversation[cursor].content);
         }
     }
     parts.reverse();
     let mut text = parts.join(" ").to_lowercase().replace('ё', "е");
+    // The scope gate asked for a destination and slot for a read-only
+    // replacement comparison. Preserve that intent when the answer supplies
+    // only those details. Normal action filtering below still applies.
+    if recovered_replacement {
+        text = format!("compare stats replacing current augment {text}");
+    }
     let mut old_name_reply = false;
     if followup && parts.len() > 1 {
         let reply = latest.content.to_lowercase().replace('ё', "е");
@@ -1038,6 +1100,32 @@ mod tests {
             "{}",
             reply.text
         );
+    }
+
+    #[test]
+    fn recovered_replacement_reads_new_augment_and_current_slot_without_applying() {
+        let catalog = catalog();
+        let mut character = Character::default();
+        character.equipment[0] = Some(OwnedItem { id: 1, item: 3 });
+        character.modifications.insert(1, vec![Some(OwnedItem { id: 2, item: 2 })]);
+        for (request, clarification, response, delta) in [
+            ("а если их заменить?", "Уточни аугмент: каким новым аугментом заменить текущий для сравнения? Укажи полное название и слот.", "Advanced Accuracy Augment 74 в шлем", "Рейтинг точности: +12"),
+            ("what if I replace them?", "Specify the augment: which new augment should replace the current one for comparison? Give its full name and equipment slot.", "Advanced Accuracy Augment 74 in my helmet", "Accuracy Rating: +12"),
+        ] {
+            let history = [msg("user", request), msg("assistant", clarification), msg("user", response)];
+            let reply = answer(&catalog, &character, &history).expect("recovered replacement comparison");
+            assert!(reply.text.contains("Advanced Accuracy Augment 73 → Advanced Accuracy Augment 74") && reply.text.contains(delta), "{}", reply.text);
+            assert!(reply.character.is_none() && reply.save_name.is_none() && !reply.ask_save_name);
+
+            let mut split_answer = vec![msg("user", request), msg("assistant", clarification), msg("user", "Advanced Accuracy Augment 74")];
+            let slot_question = answer(&catalog, &character, &split_answer).unwrap();
+            assert!(slot_question.text.contains("слот") || slot_question.text.contains("slot"), "{}", slot_question.text);
+            split_answer.push(msg("assistant", &slot_question.text));
+            split_answer.push(msg("user", if delta.starts_with("Рейтинг") { "в шлеме" } else { "helmet" }));
+            let reply = answer(&catalog, &character, &split_answer).unwrap();
+            assert!(reply.text.contains("Advanced Accuracy Augment 73 → Advanced Accuracy Augment 74") && reply.text.contains(delta), "{}", reply.text);
+            assert!(reply.character.is_none());
+        }
     }
 
     #[test]
