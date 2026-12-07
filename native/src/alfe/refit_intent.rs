@@ -276,6 +276,9 @@ pub(super) fn parse(
     if !request_subject(&text) {
         return Intent::Other;
     }
+    if super::advice::discussion(conversation) {
+        return Intent::Other;
+    }
     let russian = super::language::russian(conversation);
     if super::game_tools::declines_request(&text) {
         return Intent::Other;

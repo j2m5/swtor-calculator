@@ -19,6 +19,10 @@ pub(super) fn recovered_augment_question(russian: bool) -> &'static str {
 }
 
 pub(super) fn assess(catalog: &Catalog, conversation: &[ChatMessage]) -> Decision {
+    assess_with_advice(catalog, conversation, false)
+}
+
+pub(super) fn assess_with_advice(catalog: &Catalog, conversation: &[ChatMessage], advice: bool) -> Decision {
     let Some(latest) = conversation.iter().rev().find(|m| m.role == "user") else {
         return Decision::Answer(scope_note(false).into());
     };
@@ -89,7 +93,7 @@ pub(super) fn assess(catalog: &Catalog, conversation: &[ChatMessage]) -> Decisio
         }
         return Decision::Answer(note);
     }
-    if supported(catalog, &text) || context_reply(catalog, conversation, &text) {
+    if advice || supported(catalog, &text) || context_reply(catalog, conversation, &text) {
         return Decision::Continue;
     }
     if super::stim_preview::recognizes(conversation) {

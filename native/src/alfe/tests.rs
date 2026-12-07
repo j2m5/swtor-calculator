@@ -9,6 +9,8 @@ mod augment_orders;
 mod mixed_augments;
 #[path = "tests/refit.rs"]
 mod refit;
+#[path = "tests/gear_advice.rs"]
+mod gear_advice;
 #[path = "tests/role_builds.rs"]
 mod role_builds;
 #[path = "tests/theory_scope.rs"]

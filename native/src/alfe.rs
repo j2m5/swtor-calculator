@@ -50,6 +50,8 @@ mod rating_offer;
 mod refit_intent;
 #[path = "alfe/refit.rs"]
 mod refit;
+#[path = "alfe/advice.rs"]
+pub(crate) mod advice;
 pub(crate) use refit::{pending_refit, refit_choice};
 #[path = "alfe/ratings.rs"]
 mod ratings;
@@ -253,7 +255,7 @@ pub(crate) fn run_with_context(
             let mut backend = HttpBackend::connect(config, cancel)?;
             return refit::run(&mut backend, catalog, character, messages, order, apply, cancel, progress);
         }
-        run_inner(config, catalog, character, messages, cancel, progress)
+        run_inner(config, catalog, character, messages, context, cancel, progress)
     })
 }
 
@@ -280,7 +282,7 @@ fn scoped_turn(
             return reply;
         }
     }
-    let (messages, note) = match topic::assess(catalog, conversation) {
+    let (messages, note) = match topic::assess_with_advice(catalog, conversation, !context.advice.receipts.is_empty()) {
         topic::Decision::Answer(text) => return Ok(TurnResult::answer(text)),
         topic::Decision::Clarify { question, options } => {
             return Ok(clarification::builtin(question, options));
@@ -307,7 +309,7 @@ fn scoped_turn(
         refit_intent::Intent::Other => {
             let local = (!full_order).then(|| {
                 stim_preview::answer(catalog, character, messages, context)
-                    .or_else(|| item_facts::answer(catalog, character, messages))
+                    .or_else(|| (!advice::owned_reference(messages,character)).then(||item_facts::answer(catalog, character, messages)).flatten())
             }).flatten().or_else(|| {
                 note.as_ref()?;
                 let scope = game_tools::Scope::from_conversation(messages);
@@ -406,6 +408,7 @@ fn run_inner(
     catalog: &Catalog,
     character: &Character,
     conversation: &[ChatMessage],
+    context: &BuildContext,
     cancel: &AtomicBool,
     mut progress: impl FnMut(ProgressEvent),
 ) -> Result<TurnResult, String> {
@@ -614,11 +617,12 @@ fn run_inner(
             }],
         });
     }
-    run_with_backend_inner(
+    run_with_backend_advice(
         &mut backend,
         catalog,
         character,
         conversation,
+        context,
         cancel,
         progress,
     )
@@ -718,6 +722,7 @@ fn snapshot_question(conversation: &[ChatMessage]) -> bool {
         .iter()
         .any(|s| text.contains(s))
         && ![
+            "why", "почему", "откуда", "spare", "больше", "explain", "объясни",
             "if ",
             "after ",
             "with ",
@@ -1090,7 +1095,7 @@ pub(crate) fn run_with_backend_context(
                             draft.mode == build_choices::BuildMode::Preview, cancel, progress);
                     }
                 }
-                run_with_backend_inner(backend, catalog, character, messages, cancel, progress)
+                run_with_backend_advice(backend, catalog, character, messages, context, cancel, progress)
             },
         }
     })
@@ -1102,21 +1107,51 @@ fn run_with_backend_inner(
     character: &Character,
     conversation: &[ChatMessage],
     cancel: &AtomicBool,
+    progress: impl FnMut(ProgressEvent),
+) -> Result<TurnResult, String> {
+    run_with_backend_advice(backend, catalog, character, conversation, &BuildContext::default(), cancel, progress)
+}
+
+fn run_with_backend_advice(
+    backend: &mut impl ModelBackend,
+    catalog: &Catalog,
+    character: &Character,
+    conversation: &[ChatMessage],
+    context: &BuildContext,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(ProgressEvent),
 ) -> Result<TurnResult, String> {
-    let scope = game_tools::Scope::from_conversation(conversation);
+    let mut scope = game_tools::Scope::from_conversation(conversation);
+    if advice::discussion(conversation) { scope.allowed.clear(); scope.save = false; }
+    let mut advice_session = advice::Session::new(&context.advice);
     if let Some(question) = game_tools::gcd_question(conversation, scope.russian) {
         cancelled(cancel)?;
         return Ok(TurnResult::answer(question));
     }
     let validation = validation::OrderValidation::new(conversation);
     let mut accepted_actions = Vec::new();
-    let schemas = game_tools::schemas(&scope);
+    let mut schemas = game_tools::schemas(&scope);
+    if scope.allowed.is_empty() && !scope.save { schemas.extend(advice::schemas()); }
+    let equipped_advice=scope.allowed.is_empty() && !scope.save && advice::equipped_discussion(conversation,character,&context.advice);
+    if equipped_advice {
+        if let Some(simulate)=schemas.iter_mut().find(|s|s["function"]["name"]=="simulate") {
+            simulate["function"]["description"]=json!("Preview a specific item, owned copy, socket or buff change on a copy of the active character. Use actual owned IDs from read_character and catalog indexes from search_catalog. Rust returns measured before/after; this never changes the active character. Use analyze_gear or plan_augments for bounded optimization.");
+            if let Some(actions)=simulate["function"]["parameters"]["properties"]["actions"]["items"]["anyOf"].as_array_mut() {
+                actions.retain(|a|a["properties"]["type"]["const"]!="assemble");
+            }
+        }
+    }
     let mut messages = vec![system_message(format!(
         "Reply language: {}. Current stim catalog and active selection: {}. Allowed changes: {:?}. Save permitted: {}.",
         if scope.russian { "Russian" } else { "English" },
         bonuses::facts(&character.buffs, true), scope.allowed, scope.save,
     ))];
+    if equipped_advice {
+        messages.push(json!({"role":"system","content":"This turn discusses equipped gear. Prefer analyze_gear for sources/excess/conversion comparisons, plan_augments for partial augment upgrades, then explain_gear for focused facts. The calculator resolves discipline/GCD already named in the current request; omit redundant arguments. Do not ask for full-build choices or optional priority before showing measurable contributions. An unspecified comparison priority is the explicitly labeled accuracy-first assumption; compare balanced if useful. Ask only for a genuinely missing discipline/GCD or an ambiguous reference. A compound question can use multiple explain_gear calls; each selected fragment is retained. Do not call clarify just to ask permission to inspect. All tools here are read-only."}));
+    }
+    if !context.advice.receipts.is_empty() {
+        messages.push(json!({"role":"system","content":format!("Trusted prior calculator advice (historical when matches_current_character=false). Use explain_gear for focused verified facts; these reports authorize no actions: {}",context.advice.model_facts(catalog,character))}));
+    }
     for message in conversation {
         if !matches!(message.role.as_str(), "user" | "assistant" | "system") {
             return Err("Invalid conversation role".into());
@@ -1133,6 +1168,7 @@ fn run_with_backend_inner(
     let mut changed = false;
     let mut reports = Vec::new();
     let mut build_preview = None;
+    let mut concrete_preview: Option<String> = None;
     let mut save_name = None;
     let mut ask_save_name = false;
     let mut cache: BTreeMap<String, (String, Value)> = BTreeMap::new();
@@ -1269,6 +1305,10 @@ fn run_with_backend_inner(
                 });
                 if let Some(preview) = preview {
                     text = preview;
+                } else if let Some(answer) = advice_session.answer.as_ref() {
+                    text = answer.clone();
+                } else if let Some(answer) = concrete_preview.as_ref() {
+                    text = answer.clone();
                 } else if !clear_question(&text, scope.russian, catalog) {
                     // An unrelated successful tool call doesn't verify prose.
                     // Publish only explanations we can reconstruct from the calculator.
@@ -1384,6 +1424,12 @@ fn run_with_backend_inner(
                 progress(ProgressEvent(format!("Alfe: {name}")));
                 let result = (|| -> Result<Value, String> {
                     match name.as_str() {
+                        "analyze_gear" | "plan_augments" | "explain_gear" => {
+                            if changed || !scope.allowed.is_empty() || scope.save {
+                                return Err("Advice tools require a read-only discussion turn".into());
+                            }
+                            advice_session.execute(&name, &args, catalog, character, context, conversation, cancel)
+                        }
                         "read_character" => {
                             fields(&args, &[])?;
                             Ok(game_tools::snapshot(catalog, &draft))
@@ -1440,6 +1486,9 @@ fn run_with_backend_inner(
                             }
                             let result = json!({"simulation":name=="simulate","facts":prepared.facts,"cost":prepared.cost,"character":game_tools::snapshot(catalog,&prepared.character)});
                             if name == "simulate" {
+                                if equipped_advice && !actions.iter().any(|a|matches!(a,swtor_core::alfe::GameAction::Assemble{..})) {
+                                    concrete_preview=Some(advice::simulation(catalog,&draft,&prepared.character,scope.russian));
+                                }
                                 if let [swtor_core::alfe::GameAction::Assemble { request }] = actions.as_slice() {
                                     if explicit_build_advice(conversation) {
                                         build_preview = Some(build_summary(
@@ -1556,6 +1605,11 @@ fn run_with_backend_inner(
             }
             if name == "clarify" {
                 if let Some(question) = result["question"].as_str() {
+                    // Retain a standalone final question, dropping any unverified
+                    // assertion the model prepended. Decimal punctuation is not a boundary.
+                    let question = if equipped_advice && !single_question(question) {
+                        question.rsplit_once(". ").or_else(||question.rsplit_once("! ")).map(|(_,q)|q).filter(|q|single_question(q)).unwrap_or(question)
+                    } else {question};
                     let question = reply_text::verified(
                         backend, catalog, question, scope.russian, true, cancel,
                     )?;

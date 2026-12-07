@@ -954,7 +954,7 @@ pub(super) fn normalize_request(input: &str) -> String {
 fn contains_any(text: &str, phrases: &[&str]) -> bool {
     phrases.iter().any(|p| text.contains(p))
 }
-fn is_advice(text: &str) -> bool {
+pub(super) fn is_advice(text: &str) -> bool {
     preview_only(text)
         || text.starts_with("preview ")
         || text.starts_with("does ")
@@ -1145,6 +1145,9 @@ pub(super) fn snapshot(catalog: &Catalog, character: &Character) -> Value {
 /// Keep full simulation evidence locally. The model needs the loadout and computed stats
 /// to compare previews, without receiving every catalog item and buff definition on every step.
 pub(super) fn model_tool_content(name: &str, result: &Value) -> String {
+    if matches!(name, "analyze_gear" | "plan_augments") && result.get("error").is_none() {
+        return json!({"source":"calculator","simulation":true,"facts":result["facts"]}).to_string();
+    }
     let full_build = result["facts"]
         .as_array()
         .is_some_and(|facts| matches!(facts.as_slice(), [fact] if fact["action"] == "assemble"));

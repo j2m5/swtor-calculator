@@ -1,0 +1,580 @@
+use super::{call, chat, Script};
+use crate::alfe::run_with_backend;
+use serde_json::{json, Value};
+use std::sync::atomic::AtomicBool;
+use swtor_core::{alfe::*, Catalog, Character};
+
+fn fixture() -> (Catalog, Character) {
+    let catalog = Catalog::load();
+    let mut request = BuildRequest::for_discipline("Watchman");
+    request.gcd = Some(GcdTarget::Standard);
+    request.guild = Some(GuildBonus::None);
+    request.stim = Some(Stim::None);
+    request.alacrity_reserve = Some(AlacrityReserve::None);
+    request.augments = Augments::Rating(300);
+    let character = assemble(&catalog, &request).unwrap();
+    (catalog, character)
+}
+
+fn inputs() -> Value {
+    json!({"discipline":"Watchman","gcd":"1.4","alacrity_reserve":"none","locked_slots":[0],"max_purchases":0})
+}
+
+#[test]
+fn advice_routes_natural_ru_en_questions_to_computed_read_only_evidence() {
+    let (catalog, character) = fixture();
+    for prompt in [
+        "Почему у моего Watchman столько алакрити? Хочу больше крита, шлем оставь под маску. ГКД 1,4 без запаса.",
+        "Could my equipped Watchman spare some haste for critical rating? Keep the helmet for my mask and 1.4s GCD, no reserve.",
+    ] {
+        let mut model = Script { replies: vec![
+            call("a", "analyze_gear", inputs()),
+            call("b", "explain_gear", json!({"view":"contributions","stat":"alacrity"})),
+            json!({"role":"assistant","content":"999999 critical: fabricated model answer"}),
+        ], seen: vec![] };
+        let reply = run_with_backend(&mut model, &catalog, &character, &chat(prompt), &AtomicBool::new(false), |_| {}).unwrap();
+        assert!(reply.character.is_none() && reply.save_name.is_none());
+        let report = reply.reports.iter().find(|r| r.tool == "analyze_gear").expect(&reply.text);
+        assert!(report.result.get("error").is_none(), "{}", report.result);
+        assert!(report.result["offer"].is_object());
+        assert!(reply.text.contains(&character.stats(&catalog).alacrity.to_string()), "{}", reply.text);
+        assert!(!reply.text.contains("999999"));
+        for messages in &model.seen {
+            for message in messages.iter().filter(|m| m["role"] == "tool") {
+                assert!(!message["content"].as_str().unwrap().contains("\"offer\""));
+            }
+        }
+    }
+}
+
+#[test]
+fn augment_discussion_distinguishes_purchase_budget_from_exact_installations() {
+    let (catalog, character) = fixture();
+    for (mode, count) in [("new_purchases", 2), ("exact_replacements", 2)] {
+        let mut args = inputs();
+        args["max_purchases"] = json!(2);
+        args["target_rating"] = json!(318);
+        args["quantity"] = json!({mode:count});
+        let mut model = Script {
+            replies: vec![
+                call("a", "plan_augments", args),
+                call(
+                    "b",
+                    "explain_gear",
+                    json!({"view":"stage","option_id":"option-1","stage":1}),
+                ),
+                json!({"role":"assistant","content":"Done"}),
+            ],
+            seen: vec![],
+        };
+        let prompt = if mode == "new_purchases" {
+            "I can afford two 318 augments for my equipped Watchman. Keep 1.4s GCD and current stim. Show me which sockets to upgrade first."
+        } else {
+            "Which exactly two sockets should I upgrade to 318 on my equipped Watchman? Keep 1.4s GCD and current stim."
+        };
+        let reply = run_with_backend(
+            &mut model,
+            &catalog,
+            &character,
+            &chat(prompt),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        let report = reply
+            .reports
+            .iter()
+            .find(|r| r.tool == "plan_augments")
+            .expect(&reply.text);
+        assert!(report.result.get("error").is_none(), "{}", report.result);
+        assert_eq!(report.result["facts"]["quantity"], json!({mode:count}));
+        assert!(reply.character.is_none());
+        assert!(report.result["facts"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|o| o["purchases"].as_u64().unwrap() <= 2));
+    }
+}
+
+#[test]
+fn advice_rejects_untrusted_actions_and_does_not_inherit_historical_buy_permission() {
+    let (catalog, character) = fixture();
+    let mut messages = chat("Buy 4 augments");
+    messages.push(crate::alfe::ChatMessage {
+        role: "assistant".into(),
+        content: "Bought four augments.".into(),
+    });
+    messages.extend(chat(
+        "Why does my Watchman carry this much alacrity? Keep 1.4s GCD.",
+    ));
+    let mut args = inputs();
+    args["item"] = json!(999999);
+    let mut model = Script {
+        replies: vec![
+            call("a", "analyze_gear", args),
+            call(
+                "b",
+                "prepare_actions",
+                json!({"actions":[{"type":"buy","item":0,"quantity":1}]}),
+            ),
+            json!({"role":"assistant","content":"Applied."}),
+        ],
+        seen: vec![],
+    };
+    let reply = run_with_backend(
+        &mut model,
+        &catalog,
+        &character,
+        &messages,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(reply.character.is_none());
+    assert!(reply
+        .reports
+        .iter()
+        .all(|r| r.result.get("error").is_some()));
+}
+
+fn session_call(
+    session: &mut crate::alfe::advice::Session,
+    catalog: &Catalog,
+    character: &Character,
+    name: &str,
+    args: Value,
+) -> Value {
+    session
+        .execute(
+            name,
+            &args,
+            catalog,
+            character,
+            &crate::alfe::BuildContext::default(),
+            &chat("Compare my Watchman gear at 1.4s GCD, keeping current buffs."),
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+}
+
+#[test]
+fn advice_fresh_after_manual_change_uses_current_and_budget_followup_replaces_zero() {
+    let (catalog, mut character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(&mut session, &catalog, &character, "analyze_gear", inputs());
+    let upgraded = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"target_rating":318,"quantity":{"new_purchases":2}}),
+    );
+    assert!(
+        upgraded["facts"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["purchases"] == 2),
+        "{upgraded}"
+    );
+    character.balance -= 1;
+    let fresh = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "analyze_gear",
+        json!({"fresh":true,"discipline":"Watchman","gcd":"1.4","max_purchases":0}),
+    );
+    assert_eq!(
+        fresh["offer"]["baseline"]["balance"],
+        json!(character.balance)
+    );
+}
+
+#[test]
+fn advice_default_basis_returns_to_original_after_explicit_rebase() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"exact_replacements":2}}),
+    );
+    let rebased = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "analyze_gear",
+        json!({"base_option_id":"option-1","max_purchases":0}),
+    );
+    assert_ne!(
+        rebased["offer"]["baseline"],
+        serde_json::to_value(&character).unwrap()
+    );
+    let alternative = session
+        .execute(
+            "analyze_gear",
+            &json!({"max_stat_changes":1}),
+            &catalog,
+            &character,
+            &Default::default(),
+            &chat("What if we allow one conversion?"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(
+        alternative["offer"]["baseline"],
+        serde_json::to_value(&character).unwrap()
+    );
+}
+
+#[test]
+fn advice_order_checks_alternative_actions_and_stage_reports_marginal_gain() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    let report = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"exact_replacements":2}}),
+    );
+    let stages = report["facts"]["options"][0]["stages"].as_array().unwrap();
+    assert!(!stages.is_empty());
+    let order = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "explain_gear",
+        json!({"view":"order","option_id":"option-1"}),
+    );
+    assert!(
+        order["text"].as_str().unwrap().contains("checked"),
+        "{order}"
+    );
+    assert!(!order["text"]
+        .as_str()
+        .unwrap()
+        .contains("has not been verified"));
+    if stages.len() > 1 {
+        let stage = session_call(
+            &mut session,
+            &catalog,
+            &character,
+            "explain_gear",
+            json!({"view":"stage","option_id":"option-1","stage":2}),
+        );
+        assert!(stage["text"].as_str().unwrap().contains(&format!(
+            "{:+}",
+            stages[1]["marginal_critical"].as_i64().unwrap()
+        )));
+    }
+}
+
+#[test]
+fn live_snapshot_shortcut_does_not_consume_analytical_gear_questions() {
+    for prompt in [
+        "Why is my Watchman alacrity so high?",
+        "Почему у моего Watchman столько алакрити? Хочу больше крита",
+    ] {
+        assert!(!crate::alfe::snapshot_question(&chat(prompt)), "{prompt}");
+    }
+    assert!(crate::alfe::snapshot_question(&chat(
+        "Покажи характеристики персонажа"
+    )));
+}
+
+#[test]
+fn advice_resolves_known_prompt_goals_without_making_user_repeat_them() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    let result=session.execute("analyze_gear",&json!({"max_purchases":0}),&catalog,&character,&Default::default(),
+        &chat("Посмотри мой вочман: откуда столько алакрити? ГКД 1,4, без запаса, без гильдбафа и стима. Шлем оставь под маску."),&AtomicBool::new(false)).unwrap();
+    assert_eq!(result["facts"]["discipline"], "Annihilation/Watchman");
+    assert_eq!(result["offer"]["request"]["gear"]["request"]["gcd"], "1.4");
+    assert!(result["offer"]["request"]["gear"]["locked_slots"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(0)));
+}
+
+#[test]
+fn advice_preserves_locks_and_rejects_mismatched_player_goals() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(&mut session, &catalog, &character, "analyze_gear", inputs());
+    let next = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "analyze_gear",
+        json!({"locked_slots":[10,11]}),
+    );
+    assert_eq!(
+        next["offer"]["request"]["gear"]["locked_slots"],
+        json!([0, 10, 11])
+    );
+    assert!(session
+        .execute(
+            "analyze_gear",
+            &json!({"discipline":"Vengeance"}),
+            &catalog,
+            &character,
+            &Default::default(),
+            &chat("Why does my Watchman have excess alacrity? Keep 1.4s GCD."),
+            &AtomicBool::new(false)
+        )
+        .is_err());
+}
+
+#[test]
+fn arbitrary_followup_uses_named_historical_facts_without_reanalysis_or_mutation() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"exact_replacements":2}}),
+    );
+    let mut context = crate::alfe::BuildContext::default();
+    context.advice = session.context;
+    let mut model = Script {
+        replies: vec![
+            call(
+                "a",
+                "explain_gear",
+                json!({"view":"stage","option_id":"option-1","stage":2}),
+            ),
+            json!({"role":"assistant","content":"Unverified +100000 critical"}),
+        ],
+        seen: vec![],
+    };
+    let result = crate::alfe::run_with_backend_context(
+        &mut model,
+        &catalog,
+        &character,
+        &chat("And what does that next step buy me, compared with stopping there?"),
+        &context,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(result.character.is_none());
+    assert!(result.text.contains("+32"), "{}", result.text);
+    assert!(!result.text.contains("100000"));
+    assert!(result.reports.iter().all(|r| r.tool == "explain_gear"));
+}
+
+#[test]
+fn advice_compound_answer_keeps_both_selected_explanations() {
+    let (catalog, character) = fixture();
+    let mut model = Script {
+        replies: vec![
+            call("a", "analyze_gear", inputs()),
+            call(
+                "b",
+                "explain_gear",
+                json!({"view":"contributions","stat":"alacrity","slots":[3]}),
+            ),
+            call(
+                "c",
+                "explain_gear",
+                json!({"view":"option","option_id":"option-1"}),
+            ),
+            json!({"role":"assistant","content":"Unverified"}),
+        ],
+        seen: vec![],
+    };
+    let reply=run_with_backend(&mut model,&catalog,&character,&chat("Where does my Watchman alacrity come from, and could my bag raise crit? Keep 1.4s GCD."),&AtomicBool::new(false),|_|{}).unwrap();
+    assert!(reply.text.contains("Gloves:"), "{}", reply.text);
+    assert!(reply.text.contains("Option 1"), "{}", reply.text);
+}
+
+#[test]
+fn equipped_discussion_preserves_final_clarification_question_without_unverified_leadin() {
+    let (catalog, character) = fixture();
+    let mut model = Script {
+        replies: vec![call(
+            "a",
+            "clarify",
+            json!({"question":"Your gear has 999999 critical. Which GCD should I preserve?","options":["1.4s GCD","1.3s GCD"]}),
+        )],
+        seen: vec![],
+    };
+    let reply = run_with_backend(
+        &mut model,
+        &catalog,
+        &character,
+        &chat("Why does my Watchman have excess alacrity?"),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(reply.text, "Which GCD should I preserve?");
+    assert!(!reply.text.contains("999999"));
+}
+
+#[test]
+fn advice_cannot_expand_paid_conversions_without_a_new_player_condition() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    let result = session.execute(
+        "analyze_gear",
+        &json!({"discipline":"Watchman","gcd":"1.4","max_stat_changes":14}),
+        &catalog,
+        &character,
+        &Default::default(),
+        &chat("Посмотри мой вочман, ГКД 1,4. Сначала посмотри, что есть в сумке."),
+        &AtomicBool::new(false),
+    );
+    assert!(result.is_err());
+    let result = session
+        .execute(
+            "analyze_gear",
+            &json!({"discipline":"Watchman","gcd":"1.4","max_stat_changes":1,"max_purchases":0}),
+            &catalog,
+            &character,
+            &Default::default(),
+            &chat("What if my Watchman could use one paid conversion, keeping 1.4s GCD?"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(
+        result["offer"]["request"]["gear"]["limits"]["max_stat_changes"],
+        1
+    );
+    assert_eq!(result["facts"]["assumptions"]["dps_priority"], "accuracy");
+    assert!(session
+        .execute(
+            "analyze_gear",
+            &json!({"max_stat_changes":14}),
+            &catalog,
+            &character,
+            &Default::default(),
+            &chat("What if we allow one paid conversion?"),
+            &AtomicBool::new(false)
+        )
+        .is_err());
+}
+
+#[test]
+fn advice_comparison_uses_selected_analyses_and_their_common_original_basis() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"exact_replacements":2}}),
+    );
+    session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"target_rating":318,"quantity":{"exact_replacements":4}}),
+    );
+    let comparison = session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "explain_gear",
+        json!({"view":"comparison","analysis_id":"analysis-2","option_id":"option-1","other_analysis_id":"analysis-1","other_option_id":"option-1"}),
+    );
+    assert!(
+        comparison["text"]
+            .as_str()
+            .unwrap()
+            .contains("critical +32, alacrity +32"),
+        "{}",
+        comparison["text"]
+    );
+    assert_eq!(session.context.receipts[0].baseline, character);
+    assert_eq!(session.context.receipts[1].baseline, character);
+}
+
+#[test]
+fn equipped_discussion_keeps_specific_owned_copy_simulation_and_verified_deltas() {
+    let (catalog, mut character) = fixture();
+    let (slot, parent) = character
+        .equipment
+        .iter()
+        .enumerate()
+        .find_map(|(slot, owned)| {
+            let parent = (*owned)?;
+            character
+                .modifications
+                .get(&parent.id)?
+                .iter()
+                .flatten()
+                .any(|m| {
+                    catalog.items[m.item].category == "augment"
+                        && catalog.items[m.item].stats.critical == 130
+                })
+                .then_some((slot, parent))
+        })
+        .unwrap();
+    let socket = catalog.items[parent.item]
+        .components
+        .iter()
+        .position(|c| c == "augment")
+        .unwrap();
+    let target = catalog
+        .items
+        .iter()
+        .position(|i| i.category == "augment" && i.rating == 318 && i.stats.critical == 162)
+        .unwrap();
+    let bag = character.buy(&catalog, target).unwrap();
+    let augment = character.inventory[bag].unwrap();
+    struct Specific {
+        next: usize,
+        actions: Value,
+    }
+    impl crate::alfe::ModelBackend for Specific {
+        fn next(&mut self, _: &[Value], tools: &[Value], _: &AtomicBool) -> Result<Value, String> {
+            self.next += 1;
+            if self.next == 1 {
+                let schema = tools.iter().find(|t| t["function"]["name"] == "simulate");
+                if let Some(schema) = schema {
+                    assert!(!schema.to_string().contains("\"const\":\"assemble\""));
+                    return Ok(call("s", "simulate", json!({"actions":self.actions})));
+                }
+            }
+            Ok(json!({"role":"assistant","content":"Unverified 999999 critical"}))
+        }
+    }
+    let mut model = Specific {
+        next: 0,
+        actions: json!([
+            {"type":"extract","parent_id":parent.id,"socket":socket},
+            {"type":"install","parent_id":parent.id,"modification_id":augment.id}
+        ]),
+    };
+    let prompt=format!("What if I install my owned augment {} into my {} {}? Just compare, leave everything equipped as it is.",augment.id,crate::alfe::summary_slot_labels(false)[slot],parent.id);
+    let result = run_with_backend(
+        &mut model,
+        &catalog,
+        &character,
+        &chat(&prompt),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(result.character.is_none());
+    assert!(
+        result
+            .reports
+            .iter()
+            .any(|r| r.tool == "simulate" && r.result["simulation"] == true),
+        "{}",
+        result.text
+    );
+    assert!(result.text.contains("+32"), "{}", result.text);
+    assert!(!result.text.contains("999999"));
+}

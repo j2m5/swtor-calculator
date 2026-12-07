@@ -29,6 +29,7 @@ struct Pending {
 
 #[derive(Default)]
 pub(crate) struct BuildContext {
+    pub(super) advice: super::advice::AdviceContext,
     pending: Option<Pending>,
     completed: Option<BuildDraft>,
     applied: Option<(BuildRequest, Option<serde_json::Value>)>,
