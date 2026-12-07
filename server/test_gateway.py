@@ -118,6 +118,133 @@ class GatewayTests(unittest.TestCase):
     def quota(self, token=TOKEN):
         return self.request(path="/v1/quota", token=token, method="GET")
 
+    def provider_pair(self, **overrides):
+        env = {"AI_BASE_URL": "https://primary.invalid/v1", "AI_MODEL": "primary-model", "AI_API_KEY": "primary-key",
+               "AI_API_FORMAT": "responses", "AI_EXTRA_BODY": '{"reasoning":{"effort":"medium"}}',
+               "AI_FALLBACK_BASE_URL": "https://reserve.invalid/team/v1", "AI_FALLBACK_MODEL": "reserve-model",
+               "AI_FALLBACK_API_KEY": "reserve-key", "AI_FALLBACK_API_FORMAT": "chat_completions",
+               "AI_FALLBACK_EXTRA_BODY": '{"chat_template_kwargs":{"enable_thinking":false}}',
+               "AI_PRIMARY_TIMEOUT_MS": "15000", "AI_TIMEOUT_MS": "90000"}
+        self.app.settings = gateway.Settings.from_env(dict(env, **overrides))
+
+    def test_primary_responses_is_preferred_and_recovery_returns_to_primary(self):
+        self.provider_pair()
+        primary_reply = {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": "OK"}]}], "usage": {"input_tokens": 18, "output_tokens": 3}}
+        primary = Connection(ProviderResponse(primary_reply))
+        self.https.side_effect = [Connection(ProviderResponse({"error":{"code":"credit_balance_exhausted"}}, 429)),
+                                  self.connection, primary]
+        self.completion({"prompt_tokens": 21, "completion_tokens": 5}, content="Backup")
+        status, _, first = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(first["choices"][0]["message"]["content"], "Backup")
+        status, _, second = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(second["choices"][0]["message"]["content"], "OK")
+        self.assertEqual([call.args[0] for call in self.https.call_args_list],
+                         ["primary.invalid", "reserve.invalid", "primary.invalid"])
+        self.assertLessEqual(self.https.call_args_list[0].kwargs["timeout"], 15)
+        self.assertLessEqual(self.https.call_args_list[1].kwargs["timeout"], 90)
+        _, path, body, headers = self.connection.requests[0]
+        self.assertEqual((path, body["model"], headers["Authorization"]), ("/team/v1/chat/completions", "reserve-model", "Bearer reserve-key"))
+        self.assertNotIn("reasoning", body)
+        self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
+        _, path, body, headers = primary.requests[0]
+        self.assertEqual((path, body["model"], headers["Authorization"]), ("/v1/responses", "primary-model", "Bearer primary-key"))
+        self.assertEqual(body["reasoning"], {"effort":"medium"})
+        self.assertFalse(body["store"])
+        self.assertNotIn("chat_template_kwargs", body)
+        with contextlib.closing(self.devices.connect()) as db:
+            self.assertEqual(db.execute("SELECT model,input,output FROM usage_calls ORDER BY rowid").fetchall(),
+                             [("reserve-model",21,5),("primary-model",18,3)])
+            self.assertEqual(db.execute("SELECT count(*) FROM quota_holds").fetchone()[0],0)
+        self.assertEqual(self.quota()[2]["remaining"], 200000-47)
+
+    def test_technical_primary_failures_get_one_backup_but_rejections_do_not(self):
+        self.provider_pair()
+        for failure, retry in [(503, True), (500, True), (408, True), (429, True), ("network", True),
+                               (400, False), (401, False), (403, False), (307, False)]:
+            with self.subTest(failure=failure):
+                primary = Connection(ProviderResponse({}, failure if isinstance(failure,int) else 503))
+                if failure == "network":
+                    primary.getresponse = lambda: (_ for _ in ()).throw(TimeoutError())
+                backup = Connection(ProviderResponse({}, 503))
+                self.https.side_effect = [primary, backup]
+                status, _, _ = self.request()
+                self.assertEqual(len(backup.requests), int(retry))
+                self.assertEqual(status, 503 if retry else 502 if failure == 307 else failure)
+        self.assertEqual(self.quota()[2]["remaining"], 200000)
+
+    def test_primary_refusal_and_local_quota_do_not_use_backup(self):
+        self.provider_pair()
+        self.connection.response = ProviderResponse({"status":"completed","output":[{"type":"message","role":"assistant",
+            "content":[{"type":"refusal","refusal":"I cannot help with that."}]}],"usage":{"input_tokens":11,"output_tokens":5}})
+        status, _, reply = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.connection.requests), 1)
+        self.assertFalse(reply["choices"][0]["message"].get("tool_calls"))
+        self.app.settings = replace(self.app.settings, quota_units=10)
+        self.assertEqual(self.request()[0], 429)
+        self.assertEqual(len(self.connection.requests), 1)
+
+    def test_policy_rejection_is_terminal_even_with_an_availability_status(self):
+        self.provider_pair()
+        for status, details in [(429, {"code":"safety_identifier_blocked"}), (503, {"type":"content_policy_violation"})]:
+            with self.subTest(status=status):
+                primary = Connection(ProviderResponse({"error":details}, status))
+                backup = Connection(ProviderResponse({}, 502))
+                self.https.side_effect = [primary, backup]
+                self.assertEqual(self.request()[0], 403)
+                self.assertEqual(backup.requests, [])
+        self.assertEqual(self.quota()[2]["remaining"], 200000)
+
+    def test_failed_responses_document_can_signal_an_upstream_availability_error(self):
+        self.provider_pair()
+        primary = Connection(ProviderResponse({"status":"failed","output":[],"error":{"code":"server_error"}}))
+        self.https.side_effect = [primary, self.connection]
+        self.completion({"prompt_tokens":12,"completion_tokens":9}, content="Backup")
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.quota()[2]["remaining"], 200000-21)
+
+    def test_error_status_survives_an_unreadable_provider_error_body(self):
+        self.provider_pair()
+        for status, expected in [(403,403),(503,200)]:
+            response = ProviderResponse({}, status)
+            primary = Connection(response)
+            self.https.side_effect = [primary,self.connection]
+            with patch.object(response,"read1",side_effect=TimeoutError()):
+                self.assertEqual(self.request()[0],expected)
+
+    def test_fallback_receives_tool_history_without_openai_private_state(self):
+        self.provider_pair()
+        reasoning = {"type":"reasoning","id":"rs_example","summary":[],"encrypted_content":"opaque"}
+        assistant = {"role":"assistant","content":None,"alfe_reasoning_items":[reasoning],"tool_calls":[
+            {"id":"call1","type":"function","function":{"name":"inspect","arguments":"{}"}}]}
+        payload = {"messages":[PAYLOAD["messages"][0],assistant,{"role":"tool","tool_call_id":"call1","content":"42"}]}
+        primary = Connection(ProviderResponse({}, 503))
+        self.https.side_effect = [primary,self.connection]
+        self.completion({"prompt_tokens":12,"completion_tokens":9}, content="42")
+        self.assertEqual(self.request(payload)[0], 200)
+        self.assertIn(reasoning,primary.requests[0][2]["input"])
+        forwarded = self.connection.requests[0][2]["messages"]
+        self.assertNotIn("alfe_reasoning_items",forwarded[1])
+        self.assertEqual(forwarded[1]["tool_calls"][0]["id"],forwarded[2]["tool_call_id"])
+
+    def test_nearly_spent_quota_cannot_inflate_responses_minimum(self):
+        self.provider_pair()
+        estimated = gateway.estimate_input(gateway.request_payload(PAYLOAD, self.app.settings))
+        self.app.settings = replace(self.app.settings, quota_units=estimated+5)
+        self.assertEqual(self.request()[0], 429)
+        self.assertEqual(self.connection.requests, [])
+        self.assertEqual(self.quota()[2]["remaining"], estimated+5)
+
+    def test_provider_settings_reject_partial_backup_or_quota_overrides(self):
+        for overrides in ({"AI_FALLBACK_API_KEY":""}, {"AI_API_FORMAT":"wrong"}, {"AI_PRIMARY_TIMEOUT_MS":"90000"},
+                          {"AI_FALLBACK_EXTRA_BODY":'{"max_completion_tokens":100000}'},
+                          {"AI_EXTRA_BODY":'{"store":true}'}, {"AI_EXTRA_BODY":'{"input":"different"}'}):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                self.provider_pair(**overrides)
+
     def test_new_install_can_read_its_quota_and_use_the_model_without_approval(self):
         self.app.settings = gateway.Settings.from_env({
             "AI_BASE_URL": "https://provider.invalid/v1", "AI_MODEL": "test", "AI_API_KEY": "test",

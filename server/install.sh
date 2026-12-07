@@ -16,14 +16,14 @@ test "$expected_fingerprint" = "$server_fingerprint" || {
     echo 'The server CA differs from the one trusted by the desktop release.' >&2
     exit 1
 }
-python3 -B -m unittest -q test_gateway
+python3 -B -m unittest discover -q -p 'test_*.py'
 if ! getent passwd alfeai-svc >/dev/null; then
     useradd --system --user-group --no-create-home --home-dir /var/lib/alfeai \
         --shell /usr/sbin/nologin alfeai-svc
 fi
 
 install -d -m 0755 /opt/alfeai
-install -m 0644 gateway.py nginx.conf issue-tls.sh /opt/alfeai/
+install -m 0644 gateway.py responses_api.py nginx.conf issue-tls.sh /opt/alfeai/
 install -m 0644 alfeai.service alfeai-edge.service alfeai-tls.service alfeai-tls.timer /etc/systemd/system/
 /bin/sh /opt/alfeai/issue-tls.sh 78.17.221.62
 systemctl daemon-reload

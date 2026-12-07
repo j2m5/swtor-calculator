@@ -24,6 +24,15 @@ import sys
 import time
 from urllib.parse import urlsplit
 
+# systemd runs this script with -I. Load the adapter from the installed,
+# root-owned script directory even under Python's isolated mode.
+if sys.flags.isolated:
+    sys.path.append(str(Path(__file__).resolve().parent))
+if __package__:
+    from . import responses_api
+else:
+    import responses_api
+
 MAX_BODY = 2 * 1024 * 1024
 WINDOW_SECONDS = 3 * 3600
 DEFAULT_QUOTA = 200_000
@@ -361,56 +370,84 @@ def automatic_samples(db, now):
 
 
 @dataclass(frozen=True)
-class Settings:
+class Provider:
     base_url: str
     model: str
     api_key: str = field(repr=False)
-    timeout: float = 90
+    api_format: str = "chat_completions"
     extra_body: dict = field(default_factory=dict, repr=False)
-    quota_units: int = DEFAULT_QUOTA
-    automatic_access: bool = True
 
     @classmethod
-    def from_env(cls, env=None):
-        env = os.environ if env is None else env
-        base = env.get("AI_BASE_URL", "").strip().rstrip("/")
-        model = env.get("AI_MODEL", "").strip()
-        key = env.get("AI_API_KEY", "").strip()
+    def from_env(cls, env, prefix):
+        base = env.get(prefix + "BASE_URL", "").strip().rstrip("/")
+        model = env.get(prefix + "MODEL", "").strip()
+        key = env.get(prefix + "API_KEY", "").strip()
+        api_format = env.get(prefix + "API_FORMAT", "chat_completions").strip()
         url = urlsplit(base)
         if (url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None
                 or url.query or url.fragment or "?" in base or "#" in base or "\\" in base
                 or any(ord(c) < 33 or ord(c) > 126 for c in base)):
-            raise ValueError("Invalid AI_BASE_URL; use an HTTPS base without credentials, query, or fragment")
+            raise ValueError(f"Invalid {prefix}BASE_URL")
         try:
             port = url.port
         except ValueError:
-            raise ValueError("Invalid AI_BASE_URL port") from None
+            raise ValueError(f"Invalid {prefix}BASE_URL port") from None
         if port is not None and not 1 <= port <= 65535:
-            raise ValueError("Invalid AI_BASE_URL port")
+            raise ValueError(f"Invalid {prefix}BASE_URL port")
         if not model or len(model) > 256 or any(ord(c) < 32 for c in model):
-            raise ValueError("Invalid AI_MODEL")
+            raise ValueError(f"Invalid {prefix}MODEL")
         if not key or any(ord(c) < 33 or ord(c) > 126 for c in key):
-            raise ValueError("Invalid AI_API_KEY")
+            raise ValueError(f"Invalid {prefix}API_KEY")
+        if api_format not in {"responses", "chat_completions"}:
+            raise ValueError(f"Invalid {prefix}API_FORMAT")
+        try:
+            extra = decode(env.get(prefix + "EXTRA_BODY", "{}"))
+        except (ValueError, TypeError):
+            raise ValueError(f"Invalid {prefix}EXTRA_BODY") from None
+        reserved = {"model", "messages", "tools", "tool_choice", "stream", "functions", "function_call",
+                    "api_key", "base_url", "endpoint", "authorization", "provider", "input", "instructions",
+                    "store", "previous_response_id", "conversation", "background", "include",
+                    "max_output_tokens", "max_completion_tokens"}
+        if not isinstance(extra, dict) or reserved.intersection(extra) or len(encode(extra)) > 65536:
+            raise ValueError(f"Invalid {prefix}EXTRA_BODY")
+        if "max_tokens" in extra and (type(extra["max_tokens"]) is not int or extra["max_tokens"] < 1):
+            raise ValueError(f"Invalid {prefix}EXTRA_BODY max_tokens")
+        return cls(base, model, key, api_format, extra)
+
+
+@dataclass(frozen=True)
+class Settings:
+    primary: Provider
+    fallback: Provider | None
+    timeout: float
+    primary_timeout: float
+    quota_units: int
+    automatic_access: bool
+
+    @classmethod
+    def from_env(cls, env=None):
+        env = os.environ if env is None else env
+        primary = Provider.from_env(env, "AI_")
+        fallback = None
+        if any(name.startswith("AI_FALLBACK_") and value.strip() for name, value in env.items()):
+            fallback = Provider.from_env(env, "AI_FALLBACK_")
         try:
             timeout = float(env.get("AI_TIMEOUT_MS", "90000")) / 1000
-            extra = decode(env.get("AI_EXTRA_BODY", "{}"))
+            primary_timeout = (float(env["AI_PRIMARY_TIMEOUT_MS"]) / 1000 if "AI_PRIMARY_TIMEOUT_MS" in env
+                               else min(20, timeout / 2))
         except (ValueError, TypeError):
-            raise ValueError("Invalid AI_TIMEOUT_MS or AI_EXTRA_BODY") from None
+            raise ValueError("Invalid provider timeout") from None
         if not 1 <= timeout <= 300:
             raise ValueError("AI_TIMEOUT_MS must be between 1000 and 300000")
-        reserved = {"model", "messages", "tools", "tool_choice", "stream", "functions", "function_call",
-                    "api_key", "base_url", "endpoint", "authorization", "provider"}
-        if not isinstance(extra, dict) or reserved.intersection(extra) or len(encode(extra)) > 65536:
-            raise ValueError("Invalid AI_EXTRA_BODY")
-        if "max_tokens" in extra and (type(extra["max_tokens"]) is not int or extra["max_tokens"] < 1):
-            raise ValueError("Invalid AI_EXTRA_BODY max_tokens")
+        if fallback and not 0 < primary_timeout < timeout:
+            raise ValueError("AI_PRIMARY_TIMEOUT_MS must leave time for the fallback")
         quota = env.get("AI_QUOTA_UNITS", str(DEFAULT_QUOTA))
         if not re.fullmatch(r"[1-9][0-9]{0,8}", quota):
             raise ValueError("AI_QUOTA_UNITS must be a positive integer of at most nine digits")
         access = env.get("ALFE_DEVICE_ACCESS", "automatic")
         if access not in {"automatic", "manual"}:
             raise ValueError("ALFE_DEVICE_ACCESS must be automatic or manual")
-        return cls(base, model, key, timeout, extra, int(quota), access == "automatic")
+        return cls(primary, fallback, timeout, primary_timeout if fallback else timeout, int(quota), access == "automatic")
 
 
 def tool_calls(value, allow_missing_ids=False):
@@ -461,14 +498,16 @@ def message(value, assistant_only=False):
         for name in ("reasoning_content", "reasoning"):
             if name in value and (value[name] is None or isinstance(value[name], str)):
                 result[name] = value[name]
+        if "alfe_reasoning_items" in value:
+            result["alfe_reasoning_items"] = responses_api.reasoning_items(value["alfe_reasoning_items"])
     return result
 
 
 def request_payload(value, settings):
     if not isinstance(value, dict) or not isinstance(value.get("messages"), list) or not value["messages"]:
         raise ValueError("Invalid messages")
-    result = {"model": settings.model, "messages": [message(m) for m in value["messages"]],
-              "stream": False, "temperature": 0.1, "max_tokens": 4096}
+    result = {"messages": [message(m) for m in value["messages"]],
+              "max_tokens": settings.primary.extra_body.get("max_tokens", 4096)}
     if "tools" in value:
         if not isinstance(value["tools"], list) or len(value["tools"]) > 128:
             raise ValueError("Invalid tools")
@@ -494,7 +533,6 @@ def request_payload(value, settings):
             result["tool_choice"] = {"type": "function", "function": {"name": choice["function"]["name"]}}
         else:
             raise ValueError("Invalid tool choice")
-    result.update(settings.extra_body)
     return result
 
 
@@ -598,6 +636,83 @@ def read_provider_body(connection, response, deadline):
             raise ValueError("Provider response exceeds limit")
 
 
+class UpstreamFailure(Exception):
+    def __init__(self, status, code, *, retryable=False, headers=None):
+        self.reply = error(status, code, headers)
+        self.retryable = retryable
+
+
+def provider_failure(status, details, retry=None):
+    details = details if isinstance(details, dict) else {}
+    labels = {details[k].lower() for k in ("code", "type") if isinstance(details.get(k), str)}
+    retryable = status in (408, 429) or 500 <= status < 600
+    terminal = {"content_filter", "content_policy_violation", "permission_denied", "insufficient_permissions",
+                "access_denied", "invalid_api_key", "unsupported_country_region_territory", "account_deactivated"}
+    if retryable and (terminal.intersection(labels) or any(label.startswith("safety_") for label in labels)):
+        return UpstreamFailure(403, "upstream_error")
+    candidate = details.get("code")
+    numeric = ((type(candidate) is int and 0 <= candidate <= 2**64 - 1)
+               or (isinstance(candidate, str) and re.fullmatch(r"[0-9]{1,20}", candidate)))
+    return UpstreamFailure(status if 400 <= status <= 599 else 502, candidate if numeric else "upstream_error",
+                           retryable=retryable, headers={"Retry-After": retry} if retry is not None else {})
+
+
+def provider_call(provider, request, output_cap, timeout, deadline):
+    options = dict(provider.extra_body)
+    output_cap = min(output_cap, options.pop("max_tokens", output_cap))
+    if provider.api_format == "responses":
+        if output_cap < 16:
+            raise UpstreamFailure(429, 42902)
+        payload = responses_api.request_payload(request, provider.model, options, output_cap)
+        endpoint = "/responses"
+    else:
+        # Encrypted Responses state belongs only to its originating protocol.
+        history = [{k: v for k, v in msg.items() if k != "alfe_reasoning_items"} for msg in request["messages"]]
+        payload = dict(request, messages=history, model=provider.model, stream=False, temperature=0.1)
+        payload.update(options)
+        payload["max_tokens"] = output_cap
+        endpoint = "/chat/completions"
+    body = encode(payload)
+    if len(body) > MAX_BODY:
+        raise UpstreamFailure(413, "body_too_large")
+    url = urlsplit(provider.base_url)
+    connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=timeout)
+    try:
+        connection.request("POST", url.path.rstrip("/") + endpoint, body=body,
+                           headers={"Authorization": "Bearer " + provider.api_key, "Content-Type": "application/json",
+                                    "Accept": "application/json", "Accept-Encoding": "identity"})
+        if getattr(connection, "sock", None) is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Provider deadline elapsed")
+            connection.sock.settimeout(remaining)
+        response = connection.getresponse()
+        if 300 <= response.status < 400:
+            raise UpstreamFailure(502, "upstream_error")
+        if not 200 <= response.status < 300:
+            try:
+                details = decode(read_provider_body(connection, response, deadline)).get("error")
+            except (OSError, http.client.HTTPException, ValueError, AttributeError, TypeError, RecursionError):
+                details = None
+            raise provider_failure(response.status, details, retry_after(response.getheader("Retry-After")))
+        upstream = decode(read_provider_body(connection, response, deadline))
+        if provider.api_format == "responses":
+            if isinstance(upstream, dict) and upstream.get("status") == "failed":
+                details = upstream.get("error")
+                code = details.get("code") if isinstance(details, dict) else None
+                status = {"server_error": 500, "service_unavailable": 503, "rate_limit_exceeded": 429,
+                          "insufficient_quota": 429, "credit_balance_exhausted": 429}.get(code, 400) if isinstance(code,str) else 502
+                raise provider_failure(status, details)
+            upstream = responses_api.completion(upstream)
+        reply = safe_response(upstream)
+        if provider.api_format == "chat_completions":
+            for choice in reply["choices"]:
+                choice["message"].pop("alfe_reasoning_items", None)
+        return reply, completion_usage(upstream, request, reply)
+    finally:
+        connection.close()
+
+
 class Application:
     def __init__(self, devices, settings):
         self.devices = devices
@@ -613,61 +728,53 @@ class Application:
         except QuotaDenied as denied:
             headers = {"Retry-After": str(denied.retry_in)} if denied.retry_in else {}
             return error(429, denied.code, headers)
-        request["max_tokens"] = hold.output_cap
-        url = urlsplit(settings.base_url)
-        connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=settings.timeout)
-        deadline = time.monotonic() + settings.timeout
+        started = time.monotonic()
         completed = False
         try:
-            connection.request("POST", url.path.rstrip("/") + "/chat/completions", body=encode(request),
-                               headers={"Authorization": "Bearer " + settings.api_key, "Content-Type": "application/json",
-                                        "Accept": "application/json", "Accept-Encoding": "identity"})
-            response = connection.getresponse()
-            headers = {}
-            retry = retry_after(response.getheader("Retry-After"))
-            if retry is not None:
-                headers["Retry-After"] = retry
-            # http.client never follows redirects. Never expose Location or bodies.
-            if 300 <= response.status < 400:
-                return error(502, "upstream_error")
-            raw = read_provider_body(connection, response, deadline)
-            if not 200 <= response.status < 300:
-                code = "upstream_error"
-                try:
-                    parsed = decode(raw)
-                    candidate = parsed.get("error", {}).get("code")
-                    if ((type(candidate) is int and 0 <= candidate <= 2**64 - 1)
-                            or (isinstance(candidate, str) and re.fullmatch(r"[0-9]{1,20}", candidate))):
-                        code = candidate
-                except (ValueError, AttributeError, TypeError, RecursionError):
-                    pass
-                return error(response.status if 400 <= response.status <= 599 else 502, code, headers)
-            upstream = decode(raw)
-            reply = safe_response(upstream)
+            provider = settings.primary
+            deadline = started + settings.primary_timeout
+            try:
+                reply, usage = self.call(provider, request, hold.output_cap, settings.primary_timeout, deadline)
+            except UpstreamFailure as primary_error:
+                if not primary_error.retryable or not settings.fallback:
+                    return primary_error.reply
+                provider = settings.fallback
+                deadline = started + settings.timeout
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return primary_error.reply
+                reply, usage = self.call(provider, request, hold.output_cap, remaining, deadline)
             completed = True
             tools = request.get("tools", [])
             build_call = len(tools) == 1 and tools[0]["function"]["name"] in BUILD_TOOLS
-            usage = completion_usage(upstream, request, reply)
             for attempt in range(2):
                 try:
-                    self.devices.record_usage(device, hold.window_start, hold.started_at, settings.model,
+                    self.devices.record_usage(device, hold.window_start, hold.started_at, provider.model,
                                               usage, build_call=build_call, hold_id=hold.id)
                     break
                 except sqlite3.Error:
                     if attempt == 1:
                         print("Quota settlement unavailable; reservation retained", file=sys.stderr)
             return 200, {}, reply
-        except (TimeoutError, socket.timeout):
-            return error(504, "upstream_timeout")
-        except (OSError, http.client.HTTPException, ValueError, TypeError, RecursionError):
-            return error(502, "upstream_error")
+        except UpstreamFailure as failure:
+            return failure.reply
         finally:
-            connection.close()
             if not completed:
                 try:
                     self.devices.release(hold.id)
                 except sqlite3.Error:
                     print("Quota release unavailable; reservation retained", file=sys.stderr)
+
+    @staticmethod
+    def call(provider, request, cap, timeout, deadline):
+        try:
+            return provider_call(provider, request, cap, timeout, deadline)
+        except (TimeoutError, socket.timeout):
+            raise UpstreamFailure(504, "upstream_timeout", retryable=True) from None
+        except (OSError, http.client.HTTPException):
+            raise UpstreamFailure(502, "upstream_error", retryable=True) from None
+        except (ValueError, TypeError, RecursionError):
+            raise UpstreamFailure(502, "upstream_error") from None
 
 
 class Handler(BaseHTTPRequestHandler):
