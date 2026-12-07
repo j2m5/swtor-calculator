@@ -152,25 +152,38 @@ pub(super) fn order(
         request.alacrity_reserve = Some(AlacrityReserve::None);
     }
     request.dps_priority = input.dps_priority.or(request.dps_priority);
-    // Omission means the actual buffs, not a build-from-scratch default.
-    request.guild = Some(input.guild.or(explicit.guild).unwrap_or(
-        if current.buffs.guild_alacrity {
-            GuildBonus::Alacrity
-        } else if current.buffs.guild_critical {
-            GuildBonus::Fortune
+    if input.guild.zip(explicit.guild).is_some_and(|(a, b)| a != b) {
+        return Err("Guild bonus differs from the player's current choice".into());
+    }
+    // Keep confirmed hypothetical choices across alternatives. Only a new
+    // analysis defaults to equipped buffs rather than build-from-scratch defaults.
+    let confirmed = previous
+        .map(|p| &p.request)
+        .filter(|p| p.discipline == request.discipline);
+    request.guild = Some(
+        explicit
+            .guild
+            .or(input.guild)
+            .or(confirmed.and_then(|p| p.guild))
+            .unwrap_or(if current.buffs.guild_alacrity {
+                GuildBonus::Alacrity
+            } else if current.buffs.guild_critical {
+                GuildBonus::Fortune
+            } else {
+                GuildBonus::None
+            }),
+    );
+    request.stim = Some(input.stim.or(confirmed.and_then(|p| p.stim)).unwrap_or(
+        if current.buffs.stim_accuracy {
+            Stim::Proficient
+        } else if current.buffs.stim_mastery {
+            Stim::Versatile
+        } else if current.buffs.stim_endurance {
+            Stim::Fortitude
         } else {
-            GuildBonus::None
+            Stim::None
         },
     ));
-    request.stim = Some(input.stim.unwrap_or(if current.buffs.stim_accuracy {
-        Stim::Proficient
-    } else if current.buffs.stim_mastery {
-        Stim::Versatile
-    } else if current.buffs.stim_endurance {
-        Stim::Fortitude
-    } else {
-        Stim::None
-    }));
     request.slots = None;
     let mut order = previous
         .cloned()

@@ -159,6 +159,80 @@ fn session_call(
 }
 
 #[test]
+fn advice_budget_followup_preserves_hypothetical_buffs_until_fresh() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    for (args, prompt, guild, stim) in [
+        (
+            inputs(),
+            "Compare my equipped Watchman gear.",
+            GuildBonus::None,
+            Stim::None,
+        ),
+        (
+            json!({"guild":"alacrity","stim":"proficient"}),
+            "What if I use Zeal and a yellow stim?",
+            GuildBonus::Alacrity,
+            Stim::Proficient,
+        ),
+        (
+            json!({"max_stat_changes":1}),
+            "What if we allow one conversion?",
+            GuildBonus::Alacrity,
+            Stim::Proficient,
+        ),
+        (
+            json!({"fresh":true,"discipline":"Watchman","gcd":"1.4","max_purchases":0}),
+            "Start over from my equipped gear.",
+            GuildBonus::None,
+            Stim::None,
+        ),
+    ] {
+        session
+            .execute(
+                "analyze_gear",
+                &args,
+                &catalog,
+                &character,
+                &Default::default(),
+                &chat(prompt),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        let receipt = session.context.receipts.last().unwrap();
+        assert_eq!(receipt.order().request.guild, Some(guild), "{prompt}");
+        assert_eq!(receipt.order().request.stim, Some(stim), "{prompt}");
+        assert_eq!(receipt.baseline, character);
+    }
+}
+
+#[test]
+fn advice_rejects_model_guild_conflicting_with_explicit_player_choice() {
+    let (catalog, character) = fixture();
+    for prompt in [
+        "Compare my Watchman gear without guild bonus.",
+        "Посмотри мой вочман без гильдбафа.",
+    ] {
+        let mut session = crate::alfe::advice::Session::new(&Default::default());
+        let mut args = inputs();
+        args["guild"] = json!("alacrity");
+        let error = session
+            .execute(
+                "analyze_gear",
+                &args,
+                &catalog,
+                &character,
+                &Default::default(),
+                &chat(prompt),
+                &AtomicBool::new(false),
+            )
+            .unwrap_err();
+        assert!(error.contains("Guild"), "{error}");
+        assert!(session.context.receipts.is_empty());
+    }
+}
+
+#[test]
 fn advice_fresh_after_manual_change_uses_current_and_budget_followup_replaces_zero() {
     let (catalog, mut character) = fixture();
     let mut session = crate::alfe::advice::Session::new(&Default::default());
