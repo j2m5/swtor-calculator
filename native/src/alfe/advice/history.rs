@@ -29,84 +29,77 @@ impl AdviceContext {
                 .filter_map(|(n, r)| serde_json::from_value::<ToolReport>(r).ok().map(|r| (n, r)))
                 .collect();
             for (n, report) in &reports {
-                if !matches!(report.tool.as_str(), "analyze_gear" | "plan_augments")
-                    || report.result["source"] != "calculator"
-                    || report.result["simulation"] != true
-                    || report.result.get("error").is_some()
+                if matches!(report.tool.as_str(), "analyze_gear" | "plan_augments")
+                    && report.result["source"] == "calculator"
+                    && report.result["simulation"] == true
+                    && report.result.get("error").is_none()
                 {
-                    continue;
-                }
-                let Ok(mut receipt) =
-                    serde_json::from_value::<AdviceReceipt>(report.result["offer"].clone())
-                else {
-                    continue;
-                };
-                if receipt.version != 1
-                    || match &receipt.analysis {
-                        AdviceAnalysis::Gear(_) => !matches!(receipt.request, AdviceOrder::Gear(_)),
-                        AdviceAnalysis::Augments(a) => {
-                            !matches!(receipt.request, AdviceOrder::Augments(_))
-                                || a.options.iter().any(|o| {
-                                    o.safe_prefix_replacements.len() != o.option.stages.len()
-                                        || o.safe_prefix_replacements
-                                            .windows(2)
-                                            .any(|w| w[0] >= w[1])
-                                        || o.safe_prefix_replacements
-                                            .last()
-                                            .is_some_and(|n| *n != o.replacements)
-                                })
+                    let Ok(mut receipt) =
+                        serde_json::from_value::<AdviceReceipt>(report.result["offer"].clone())
+                    else {
+                        continue;
+                    };
+                    if receipt.version != 1
+                        || match &receipt.analysis {
+                            AdviceAnalysis::Gear(_) => {
+                                !matches!(receipt.request, AdviceOrder::Gear(_))
+                            }
+                            AdviceAnalysis::Augments(a) => {
+                                !matches!(receipt.request, AdviceOrder::Augments(_))
+                                    || a.options.iter().any(|o| {
+                                        o.safe_prefix_replacements.len() != o.option.stages.len()
+                                            || o.safe_prefix_replacements
+                                                .windows(2)
+                                                .any(|w| w[0] >= w[1])
+                                            || o.safe_prefix_replacements
+                                                .last()
+                                                .is_some_and(|n| *n != o.replacements)
+                                    })
+                            }
                         }
-                    }
-                    || receipt.options().iter().any(|o| {
-                        o.baseline != receipt.baseline
-                            || o.changed_slots.iter().any(|s| *s >= 14)
-                            || o.stages
-                                .iter()
-                                .any(|s| s.changed_slots.iter().any(|s| *s >= 14))
-                    })
-                {
-                    continue;
-                }
-                let old = receipt.analysis_id.clone();
-                if old.starts_with("analysis-") {
-                    receipt.analysis_id = format!("{}/report-{n}", turn.id);
-                }
-                aliases.insert(old, receipt.analysis_id.clone());
-                if let AdviceOrigin::Option { analysis_id, .. } = &mut receipt.origin {
-                    if let Some(id) = aliases.get(analysis_id) {
-                        *analysis_id = id.clone();
-                    }
-                    if !context
-                        .receipts
-                        .iter()
-                        .any(|r| r.analysis_id == *analysis_id)
+                        || receipt.options().iter().any(|o| {
+                            o.baseline != receipt.baseline
+                                || o.changed_slots.iter().any(|s| *s >= 14)
+                                || o.stages
+                                    .iter()
+                                    .any(|s| s.changed_slots.iter().any(|s| *s >= 14))
+                        })
                     {
                         continue;
                     }
+                    let old = receipt.analysis_id.clone();
+                    if old.starts_with("analysis-") {
+                        receipt.analysis_id = format!("{}/report-{n}", turn.id);
+                    }
+                    aliases.insert(old, receipt.analysis_id.clone());
+                    if let AdviceOrigin::Option { analysis_id, .. } = &mut receipt.origin {
+                        if let Some(id) = aliases.get(analysis_id) {
+                            *analysis_id = id.clone();
+                        }
+                        if !context
+                            .receipts
+                            .iter()
+                            .any(|r| r.analysis_id == *analysis_id)
+                        {
+                            continue;
+                        }
+                    }
+                    let id = receipt.analysis_id.clone();
+                    if !context
+                        .receipts
+                        .iter()
+                        .any(|r| r.analysis_id == receipt.analysis_id)
+                    {
+                        context.receipts.push(receipt);
+                    }
+                    // Reusing an old ID changes the displayed/default plan,
+                    // without creating or renumbering an analysis.
+                    context.offer_shown(&id);
                 }
-                if !context
-                    .receipts
-                    .iter()
-                    .any(|r| r.analysis_id == receipt.analysis_id)
-                {
-                    context.focus = None;
-                    context.applied = None;
-                    context.applied_order = None;
-                    context.receipts.push(receipt);
-                }
-            }
-            for (_, report) in &reports {
                 if report.tool == "explain_gear" && report.result.get("error").is_none() {
                     let raw = report.result["analysis_id"].as_str().unwrap_or_default();
                     let id = aliases.get(raw).map(String::as_str).unwrap_or(raw);
-                    if let Some(option) = report.arguments["option_id"].as_str() {
-                        if context
-                            .find(Some(id))
-                            .is_ok_and(|r| r.option(option).is_ok())
-                        {
-                            context.focus = Some((id.into(), option.into()));
-                        }
-                    }
+                    context.explanation_shown(id, report.arguments["option_id"].as_str());
                 }
                 if report.tool == "apply_gear_advice"
                     && report.result["simulation"] == false

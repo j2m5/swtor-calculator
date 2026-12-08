@@ -978,3 +978,251 @@ fn identical_augment_followup_reuses_persisted_analysis_without_new_schedule() {
     assert_ne!(result["offer"]["analysis_id"], canonical);
     assert_eq!(session.context.receipts.len(), 3);
 }
+
+#[test]
+fn reused_older_plan_becomes_default_without_renumbering_persisted_analyses() {
+    let (catalog, character, reports) = fixture();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("advice-default.sqlite3");
+    let store = BuildStore::open(&path).unwrap();
+    let first = store.begin_turn(None, "Show four upgrades").unwrap();
+    store
+        .finish_turn(
+            &first,
+            "Four upgrades",
+            &serde_json::to_string(&reports).unwrap(),
+            None,
+        )
+        .unwrap();
+    let second = store
+        .begin_turn(Some(&first.chat_id), "Show two upgrades")
+        .unwrap();
+    let context = BuildContext::restore(&store.turns(&first.chat_id).unwrap(), &second.id);
+    let a = context.advice.find(None).unwrap().analysis_id.clone();
+    let expected_a = context.advice.find(None).unwrap().options()[0]
+        .character
+        .clone();
+    let mut session = advice::Session::new(&context.advice);
+    let two = json!({"target_rating":318,"quantity":{"exact_replacements":2},"max_purchases":2});
+    let b_report = session
+        .execute(
+            "plan_augments",
+            &two,
+            &catalog,
+            &character,
+            &context,
+            &chat("Show exactly two upgrades"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    let b = b_report["offer"]["analysis_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let expected_b = session.context.find(Some(&b)).unwrap().options()[0]
+        .character
+        .clone();
+    assert_ne!(expected_a, expected_b);
+    store
+        .finish_turn(
+            &second,
+            session.answer.as_ref().unwrap(),
+            &serde_json::to_string(&vec![ToolReport {
+                tool: "plan_augments".into(),
+                arguments: two,
+                result: b_report,
+            }])
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+    let again = store
+        .begin_turn(Some(&first.chat_id), "Show four upgrades again")
+        .unwrap();
+    let context = BuildContext::restore(&store.turns(&first.chat_id).unwrap(), &again.id);
+    let mut session = advice::Session::new(&context.advice);
+    let reused = session
+        .execute(
+            "plan_augments",
+            &reports[0].arguments,
+            &catalog,
+            &character,
+            &context,
+            &chat("Show exactly four upgrades again"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(reused["reused"], true);
+    assert_eq!(session.context.find(None).unwrap().analysis_id, a);
+    assert_eq!(
+        session
+            .context
+            .receipts
+            .iter()
+            .map(|r| r.analysis_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![a.as_str(), b.as_str()]
+    );
+    let facts = session.context.model_facts(&catalog, &character);
+    assert_eq!(facts[0]["analysis_id"], a);
+    assert_eq!(facts[0]["analysis_number"], 1);
+    assert_eq!(facts[0]["default_analysis"], true);
+    assert_eq!(facts[1]["analysis_id"], b);
+    assert_eq!(facts[1]["analysis_number"], 2);
+    let answer = session.answer.clone().unwrap();
+    let why = session
+        .execute(
+            "explain_gear",
+            &json!({"view":"option","option_id":"option-1"}),
+            &catalog,
+            &character,
+            &context,
+            &chat("What does that option gain?"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(why["analysis_id"], a);
+    let mut immediate = BuildContext::default();
+    immediate.advice = session.context.clone();
+    let applied = alfe::run_with_context(
+        &config(),
+        &catalog,
+        &character,
+        &chat("Apply option 1"),
+        &immediate,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(applied.character.as_ref(), Some(&expected_a));
+    // Explicitly naming B still explains/selects B independently of its index.
+    let named = session
+        .execute(
+            "explain_gear",
+            &json!({"view":"option","analysis_id":b,"option_id":"option-1"}),
+            &catalog,
+            &character,
+            &context,
+            &chat("Explain the two-upgrade alternative"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(named["analysis_id"], b);
+    immediate.advice = session.context.clone();
+    let selected = alfe::run_with_context(
+        &config(),
+        &catalog,
+        &character,
+        &chat("Apply option 1"),
+        &immediate,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(selected.character.as_ref(), Some(&expected_b));
+    store
+        .finish_turn(
+            &again,
+            &answer,
+            &serde_json::to_string(&vec![ToolReport {
+                tool: "plan_augments".into(),
+                arguments: reports[0].arguments.clone(),
+                result: reused.clone(),
+            }])
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+    drop(store);
+    let store = BuildStore::open(&path).unwrap();
+    let apply = store
+        .begin_turn(Some(&first.chat_id), "Apply option 1")
+        .unwrap();
+    let context = BuildContext::restore(&store.turns(&first.chat_id).unwrap(), &apply.id);
+    assert_eq!(context.advice.find(None).unwrap().analysis_id, a);
+    assert_eq!(context.advice.receipts.len(), 2);
+    let applied = alfe::run_with_context(
+        &config(),
+        &catalog,
+        &character,
+        &chat("Apply option 1"),
+        &context,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(applied.character.as_ref(), Some(&expected_a));
+    store
+        .fail_turn(&apply, "No publication in this test")
+        .unwrap();
+    // Within one turn, a later reused offer wins over an earlier explanation.
+    let mixed = store
+        .begin_turn(Some(&first.chat_id), "Explain B, then show A again")
+        .unwrap();
+    let records = vec![
+        ToolReport {
+            tool: "explain_gear".into(),
+            arguments: json!({"analysis_id":b,"option_id":"option-1"}),
+            result: named,
+        },
+        ToolReport {
+            tool: "plan_augments".into(),
+            arguments: reports[0].arguments.clone(),
+            result: reused,
+        },
+    ];
+    store
+        .finish_turn(
+            &mixed,
+            &answer,
+            &serde_json::to_string(&records).unwrap(),
+            None,
+        )
+        .unwrap();
+    let read = store
+        .begin_turn(Some(&first.chat_id), "Why this plan?")
+        .unwrap();
+    assert_eq!(
+        BuildContext::restore(&store.turns(&first.chat_id).unwrap(), &read.id)
+            .advice
+            .find(None)
+            .unwrap()
+            .analysis_id,
+        a
+    );
+    store
+        .fail_turn(&read, "Read-only restoration checked")
+        .unwrap();
+    let fresh = store
+        .begin_turn(Some(&first.chat_id), "Calculate four upgrades fresh")
+        .unwrap();
+    let context = BuildContext::restore(&store.turns(&first.chat_id).unwrap(), &fresh.id);
+    let mut session = advice::Session::new(&context.advice);
+    let mut args = reports[0].arguments.clone();
+    args["fresh"] = json!(true);
+    let fresh = session
+        .execute(
+            "plan_augments",
+            &args,
+            &catalog,
+            &character,
+            &context,
+            &chat("Calculate my four upgrades fresh"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    let id = fresh["offer"]["analysis_id"].as_str().unwrap();
+    assert_ne!(id, a);
+    assert_ne!(id, b);
+    assert_eq!(session.context.receipts.len(), 3);
+    assert_eq!(session.context.find(None).unwrap().analysis_id, id);
+    assert_eq!(session.context.receipts[0].analysis_id, a);
+    assert_eq!(session.context.receipts[1].analysis_id, b);
+    let unrelated = store.begin_turn(None, "Apply option 1").unwrap();
+    assert!(
+        BuildContext::restore(&store.turns(&unrelated.chat_id).unwrap(), &unrelated.id)
+            .advice
+            .find(None)
+            .is_err()
+    );
+}

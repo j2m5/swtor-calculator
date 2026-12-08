@@ -83,6 +83,7 @@ impl AdviceReceipt {
 #[derive(Clone, Default)]
 pub(crate) struct AdviceContext {
     pub receipts: Vec<AdviceReceipt>,
+    latest_analysis: Option<String>,
     turn_id: Option<String>,
     focus: Option<(String, String)>,
     pending: Option<application::Pending>,
@@ -93,16 +94,51 @@ impl AdviceContext {
     pub(crate) fn find(&self, id: Option<&str>) -> Result<&AdviceReceipt, String> {
         match id {
             Some(id) => self.receipts.iter().find(|r| r.analysis_id == id),
-            None => self.receipts.last(),
+            None => self
+                .latest_analysis
+                .as_deref()
+                .and_then(|id| self.receipts.iter().find(|r| r.analysis_id == id))
+                .or_else(|| self.receipts.last()),
         }
         .ok_or_else(|| {
             "No matching calculated alternative in this chat; ask which analysis to inspect".into()
         })
     }
+    fn offer_shown(&mut self, id: &str) {
+        self.latest_analysis = Some(id.into());
+        self.focus = None;
+        self.applied = None;
+        self.applied_order = None;
+    }
+    fn explanation_shown(&mut self, id: &str, option: Option<&str>) {
+        if !self
+            .find(Some(id))
+            .is_ok_and(|r| option.is_none_or(|option| r.option(option).is_ok()))
+        {
+            return;
+        }
+        self.latest_analysis = Some(id.into());
+        if let Some(option) = option {
+            self.focus = Some((id.into(), option.into()));
+        } else if self
+            .focus
+            .as_ref()
+            .is_some_and(|(selected, _)| selected != id)
+        {
+            self.focus = None;
+        }
+    }
     pub(super) fn model_facts(&self, catalog: &Catalog, current: &Character) -> Value {
+        let latest = self.find(None).ok().map(|r| r.analysis_id.as_str());
         self.receipts
             .iter()
-            .rev()
+            .filter(|r| Some(r.analysis_id.as_str()) == latest)
+            .chain(
+                self.receipts
+                    .iter()
+                    .rev()
+                    .filter(|r| Some(r.analysis_id.as_str()) != latest),
+            )
             .take(6)
             .map(|r| {
                 let mut facts = r.facts(catalog);
@@ -122,6 +158,14 @@ impl AdviceContext {
                     }
                 }
                 facts["matches_current_character"] = json!(r.baseline == *current);
+                facts["default_analysis"] = json!(Some(r.analysis_id.as_str()) == latest);
+                facts["analysis_number"] = json!(
+                    self.receipts
+                        .iter()
+                        .position(|stored| stored.analysis_id == r.analysis_id)
+                        .unwrap()
+                        + 1
+                );
                 facts
             })
             .collect()
@@ -324,9 +368,12 @@ impl Session {
                     .collect::<Vec<_>>()
                     .join("\n\n"),
             );
-            return Ok(
-                json!({"source":"calculator","analysis_id":receipt.analysis_id,"text":text,"simulation":true}),
-            );
+            let id = receipt.analysis_id.clone();
+            let result =
+                json!({"source":"calculator","analysis_id":id,"text":text,"simulation":true});
+            self.context
+                .explanation_shown(&id, selection.option_id.as_deref());
+            return Ok(result);
         }
         self.selected.clear();
         self.schedules.clear();
@@ -419,16 +466,34 @@ impl Session {
                     )?,
                 };
                 if !input.fresh.unwrap_or(false) {
-                    if let Some(receipt)=self.context.receipts.iter().rev().find(|r|
-                        r.version==1 && r.baseline==baseline && r.origin==origin
-                            && matches!(&r.request,AdviceOrder::Augments(previous) if previous==&request)
-                    ) {
+                    if let Some(receipt) = self.context.receipts.iter().rev().find(|r| {
+                        r.version == 1
+                            && r.baseline == baseline
+                            && r.origin == origin
+                            && matches!(&r.request, AdviceOrder::Augments(previous) if previous == &request)
+                    }) {
                         super::cancelled(cancel)?;
                         // This is the already displayed historical calculation,
                         // not a new plan or a new schedule for this turn.
-                        self.answer=Some(evidence::explain(receipt,&Default::default(),&self.context,catalog,current,russian)?);
-                        return Ok(json!({"source":"calculator","simulation":true,"reused":true,
-                            "analysis_id":receipt.analysis_id,"facts":receipt.facts(catalog),"offer":receipt}));
+                        self.answer = Some(evidence::explain(
+                            receipt,
+                            &Default::default(),
+                            &self.context,
+                            catalog,
+                            current,
+                            russian,
+                        )?);
+                        let id = receipt.analysis_id.clone();
+                        let result = json!({
+                            "source": "calculator",
+                            "simulation": true,
+                            "reused": true,
+                            "analysis_id": id,
+                            "facts": receipt.facts(catalog),
+                            "offer": receipt,
+                        });
+                        self.context.offer_shown(&id);
+                        return Ok(result);
                     }
                 }
                 let analysis = plan_augments(catalog, &baseline, &request, cancel)?;
@@ -467,9 +532,9 @@ impl Session {
         });
         let result = json!({"source":"calculator","simulation":true,"facts":facts,"offer":receipt});
         self.computed.insert(receipt.analysis_id.clone());
+        let id = receipt.analysis_id.clone();
         self.context.receipts.push(receipt);
-        self.context.applied = None;
-        self.context.applied_order = None;
+        self.context.offer_shown(&id);
         Ok(result)
     }
 }
