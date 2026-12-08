@@ -654,6 +654,144 @@ fn equipped_discussion_menu_uses_existing_proof_but_allows_changed_conditions() 
 }
 
 #[test]
+fn current_stat_questions_can_measure_after_partial_plans_and_manual_gear_changes() {
+    let (catalog, original) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(
+        &mut session,
+        &catalog,
+        &original,
+        "plan_augments",
+        json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"new_purchases":2}}),
+    );
+    let mut context = crate::alfe::BuildContext::default();
+    context.advice = session.context;
+    let saved_id = context.advice.receipts[0].analysis_id.clone();
+    struct Measure {
+        next: usize,
+        historical: bool,
+        saved_id: String,
+    }
+    impl crate::alfe::ModelBackend for Measure {
+        fn next(&mut self, _: &[Value], tools: &[Value], _: &AtomicBool) -> Result<Value, String> {
+            let can_analyze = tools
+                .iter()
+                .any(|t| t["function"]["name"] == "analyze_gear");
+            assert_eq!(can_analyze, !self.historical);
+            self.next += 1;
+            Ok(match (self.next, self.historical) {
+                (1, false) => call(
+                    "measure",
+                    "analyze_gear",
+                    json!({"fresh":true,"discipline":"Watchman","gcd":"1.4","max_purchases":0}),
+                ),
+                (2, false) => call(
+                    "sources",
+                    "explain_gear",
+                    json!({"view":"contributions","stat":"alacrity"}),
+                ),
+                (1, true) => call(
+                    "old",
+                    "explain_gear",
+                    json!({"analysis_id":self.saved_id,"view":"order","option_id":"option-1"}),
+                ),
+                _ => json!({"role":"assistant","content":"Done"}),
+            })
+        }
+    }
+    for changed in [false, true] {
+        let mut current = original.clone();
+        if changed {
+            let item = catalog
+                .items
+                .iter()
+                .position(|i| i.category == "helmet" && i.stats.alacrity > 0 && !i.is_archived())
+                .unwrap();
+            let bag = current.buy(&catalog, item).unwrap();
+            current.unequip(&catalog, 0).unwrap();
+            current.equip(&catalog, bag).unwrap();
+            assert_ne!(
+                current.stats(&catalog).alacrity,
+                original.stats(&catalog).alacrity
+            );
+        }
+        for prompt in [
+            "Почему у меня столько алакрити?",
+            "Why is my current alacrity so high?",
+        ] {
+            let reply = crate::alfe::run_with_backend_context(
+                &mut Measure {
+                    next: 0,
+                    historical: false,
+                    saved_id: saved_id.clone(),
+                },
+                &catalog,
+                &current,
+                &chat(prompt),
+                &context,
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap();
+            assert!(reply.character.is_none());
+            let report = reply
+                .reports
+                .iter()
+                .find(|r| r.tool == "analyze_gear")
+                .unwrap();
+            assert_eq!(
+                report.result["offer"]["baseline"],
+                serde_json::to_value(&current).unwrap()
+            );
+            assert!(
+                reply
+                    .reports
+                    .iter()
+                    .all(|r| r.result.get("error").is_none()),
+                "{}",
+                reply.text
+            );
+            assert!(
+                reply
+                    .text
+                    .contains(&current.stats(&catalog).alacrity.to_string()),
+                "{}",
+                reply.text
+            );
+        }
+        if changed {
+            for prompt in [
+                "Почему такой порядок в предыдущем варианте?",
+                "Why that order in the previous option?",
+            ] {
+                let reply = crate::alfe::run_with_backend_context(
+                    &mut Measure {
+                        next: 0,
+                        historical: true,
+                        saved_id: saved_id.clone(),
+                    },
+                    &catalog,
+                    &current,
+                    &chat(prompt),
+                    &context,
+                    &AtomicBool::new(false),
+                    |_| {},
+                )
+                .unwrap();
+                assert!(reply.character.is_none());
+                assert_eq!(reply.reports.len(), 1);
+                assert_eq!(reply.reports[0].result["analysis_id"], saved_id);
+                assert!(
+                    reply.text.contains("historical") || reply.text.contains("сохранённый"),
+                    "{}",
+                    reply.text
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn advice_resolves_known_prompt_goals_without_making_user_repeat_them() {
     let (catalog, character) = fixture();
     let mut session = crate::alfe::advice::Session::new(&Default::default());

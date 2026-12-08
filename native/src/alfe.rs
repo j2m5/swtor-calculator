@@ -719,10 +719,21 @@ fn advice_explanation_only(conversation: &[ChatMessage], context: &advice::Advic
     if context.receipts.is_empty() { return false; }
     let text = conversation.last().map(|m| m.content.to_lowercase()).unwrap_or_default();
     let text = text.trim().trim_start_matches("а ").trim_start_matches("and ");
+    let words: Vec<_> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let ownership = ["did you count", "did you consider", "was my bag", "учтена ли", "учтено ли"]
+        .iter().any(|prefix| text.starts_with(prefix));
+    let recorded_subject = words.iter().any(|w| matches!(*w,"option"|"options"|"order"|"plan"|"stage") || w.starts_with("вариант") || w.starts_with("поряд"))
+        || (words.iter().any(|w|matches!(*w,"these"|"those"|"chosen"|"selected"|"эти"|"этих"))
+            && words.iter().any(|w|matches!(*w,"slots"|"replacements") || w.starts_with("слот")))
+        || (ownership && words.iter().any(|w|matches!(*w,"bag"|"inventory"|"own") || w.starts_with("сумк")));
+    // A receipt can lack slot contributions, and current equipment may have changed.
+    // Mixed current-stat/previous-option questions may also need fresh measures.
+    let current_stat_question = words.iter().any(|w|matches!(*w,"current"|"now"|"my"|"меня"|"сейчас"))
+        && words.iter().any(|w|matches!(*w,"stats"|"alacrity"|"critical"|"crit"|"accuracy") || w.starts_with("алакрити") || w.starts_with("крит") || w.starts_with("точност"));
     let explanation = ["why ", "почему ", "did you count", "did you consider", "was my bag", "учтена ли", "учтено ли"]
         .iter().any(|prefix| text.starts_with(prefix));
-    explanation && !text.split(|c: char| !c.is_alphanumeric()).any(|w|
-        matches!(w, "if" | "unless" | "instead" | "allow" | "change" | "replace" | "could" | "если" | "вместо" | "допустим" | "можно" | "заменим" | "поменять"))
+    explanation && recorded_subject && !current_stat_question && !words.iter().any(|w|
+        matches!(*w, "if" | "unless" | "instead" | "allow" | "change" | "replace" | "could" | "если" | "вместо" | "допустим" | "можно" | "заменим" | "поменять"))
 }
 
 fn run_grounded_build(
