@@ -739,3 +739,129 @@ fn malformed_report_and_invalid_stage_boundaries_are_ignored_individually() {
         "one malformed record cannot hide the valid offer or restore an unsafe boundary table"
     );
 }
+
+#[test]
+fn option_and_analysis_numbers_bind_separately_from_prefix_counts() {
+    let (catalog, character, reports) = fixture();
+    let mut receipt: advice::AdviceReceipt =
+        serde_json::from_value(reports[0].result["offer"].clone()).unwrap();
+    // Give each reference a distinct result; selecting the wrong ordinal can
+    // never accidentally pass by comparing equivalent alternatives.
+    if let advice::AdviceAnalysis::Augments(a) = &mut receipt.analysis {
+        a.options.truncate(1);
+    }
+    let expected = replay_stages(&catalog, &character, receipt.options()[0], 2).unwrap();
+    let mut context = BuildContext::default();
+    context.advice.receipts.push(receipt.clone());
+    for prompt in [
+        "Apply second option, first two replacements",
+        "Примени второй вариант, первые две замены",
+        "Apply analysis 99, option 1, first two changes",
+        "Примени расчёт 99, вариант 1, первые две замены",
+        "Apply first option 2, two replacements",
+        "Apply 2",
+        "Apply option 1, 3",
+    ] {
+        let reply = alfe::run_with_context(
+            &config(),
+            &catalog,
+            &character,
+            &chat(prompt),
+            &context,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert!(reply.character.is_none(), "{prompt}: {}", reply.text);
+    }
+    for prompt in [
+        "Apply the first option, two replacements",
+        "Apply first option, first two replacements",
+        "Apply option 1, first two changes",
+        "Apply two changes from option 1",
+        "Apply 2 changes",
+        "Apply first two replacements from that plan",
+        "Примени первый вариант, первые две замены",
+        "Примени два изменения из первого варианта",
+    ] {
+        let reply = alfe::run_with_context(
+            &config(),
+            &catalog,
+            &character,
+            &chat(prompt),
+            &context,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            reply.character.as_ref(),
+            Some(&expected),
+            "{prompt}: {}",
+            reply.text
+        );
+    }
+    let original = receipt.options()[0];
+    let actions: Vec<_> = original
+        .stages
+        .iter()
+        .flat_map(|s| s.actions.iter().cloned())
+        .rev()
+        .collect();
+    let alternative = build_advice_option(&catalog, &character, &original.order, &actions).unwrap();
+    assert!(alternative.reached && !alternative.stages.is_empty());
+    let expected_second = replay_stages(&catalog, &character, &alternative, 1).unwrap();
+    assert_ne!(
+        expected_second,
+        replay_stages(&catalog, &character, original, 1).unwrap()
+    );
+    let mut cumulative = 0;
+    let boundaries = alternative
+        .stages
+        .iter()
+        .map(|s| {
+            cumulative += s
+                .actions
+                .iter()
+                .filter(|a| {
+                    matches!(
+                        a,
+                        AdviceAction::ReplaceGear { .. } | AdviceAction::ReplaceModule { .. }
+                    )
+                })
+                .count();
+            cumulative
+        })
+        .collect();
+    if let advice::AdviceAnalysis::Augments(a) = &mut receipt.analysis {
+        a.options.push(AugmentOption {
+            option: alternative,
+            replacements: cumulative,
+            owned_installations: 0,
+            safe_prefix_replacements: boundaries,
+        });
+    }
+    let mut context = BuildContext::default();
+    context.advice.receipts.push(receipt);
+    for prompt in [
+        "Apply second option, first stage",
+        "Примени второй вариант, первый этап",
+    ] {
+        let reply = alfe::run_with_context(
+            &config(),
+            &catalog,
+            &character,
+            &chat(prompt),
+            &context,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            reply.character.as_ref(),
+            Some(&expected_second),
+            "{prompt}: {}",
+            reply.text
+        );
+    }
+}

@@ -1,5 +1,7 @@
 use super::super::{cancelled, clarification, game_tools, language, ToolReport, TurnResult};
 use super::*;
+#[path = "application/selection.rs"]
+mod selection;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Pending {
@@ -74,78 +76,6 @@ fn command(text: &str) -> bool {
         .iter()
         .any(|s| text.contains(s))
 }
-fn count(text: &str) -> (Option<usize>, bool) {
-    let tokens = words(text);
-    let stages = tokens
-        .iter()
-        .any(|w| w.starts_with("этап") || w.starts_with("stage"));
-    let noun = tokens.iter().enumerate().find_map(|(i, w)| {
-        (i > 0
-            && (w.starts_with("замен")
-                || w.starts_with("replacement")
-                || w.starts_with("установ")
-                || w.starts_with("этап")
-                || w.starts_with("stage")
-                || w.starts_with("ауг")
-                || w.starts_with("augment")))
-        .then_some(i)
-    });
-    (
-        noun.and_then(|i| {
-            tokens.get(i + 1).and_then(|w| number(w)).or_else(|| {
-                if i >= 2
-                    && tokens[i - 1].parse::<usize>().is_ok()
-                    && matches!(tokens[i - 2], "option" | "вариант" | "alternative")
-                {
-                    None
-                } else {
-                    tokens[..i].iter().rev().take(2).find_map(|w| number(w))
-                }
-            })
-        }),
-        stages,
-    )
-}
-fn ambiguous_quantity(text: &str) -> bool {
-    let tokens = words(text);
-    let subject = |w: &str| {
-        w.starts_with("replacement")
-            || w.starts_with("замен")
-            || w.starts_with("stage")
-            || w.starts_with("этап")
-    };
-    tokens
-        .windows(2)
-        .any(|w| subject(w[0]) && number(w[1]).is_some_and(|n| n != 1))
-        || (!tokens.iter().any(|w| subject(w))
-            && tokens
-                .windows(2)
-                .any(|w| matches!(w[0], "first" | "первые" | "первых") && number(w[1]).is_some()))
-}
-fn ordinal(text: &str) -> Option<usize> {
-    let tokens = words(text);
-    if let Some(id) = tokens.iter().find_map(|w| w.strip_prefix("option-")) {
-        return id.parse().ok();
-    }
-    let index = tokens
-        .iter()
-        .position(|w| w.starts_with("вариант") || matches!(*w, "option" | "alternative"))?;
-    tokens
-        .get(index + 1)
-        .and_then(|w| number(w))
-        .or_else(|| tokens[..index].iter().rev().take(2).find_map(|w| number(w)))
-}
-fn analysis_ordinal(text: &str) -> Option<usize> {
-    let tokens = words(text);
-    let i = tokens
-        .iter()
-        .position(|w| matches!(*w, "analysis" | "расчёт" | "расчет" | "расчёта" | "расчета"))?;
-    tokens
-        .get(i + 1)
-        .and_then(|w| number(w))
-        .or_else(|| tokens[..i].iter().rev().take(2).find_map(|w| number(w)))
-}
-
 fn short_choice(text: &str) -> Option<usize> {
     if text.contains('?') {
         return None;
@@ -210,6 +140,7 @@ fn understood(text: &str, context: &AdviceContext) -> bool {
                         | "alternative"
                         | "plan"
                         | "changes"
+                        | "change"
                         | "replacements"
                         | "replacement"
                         | "stage"
@@ -231,6 +162,9 @@ fn understood(text: &str, context: &AdviceContext) -> bool {
                         | "замены"
                         | "замену"
                         | "замен"
+                        | "изменения"
+                        | "изменение"
+                        | "изменений"
                         | "этап"
                         | "этапа"
                         | "этапов"
@@ -310,6 +244,8 @@ pub(crate) fn route(
         "plan",
         "план",
         "changes",
+        "change",
+        "изменени",
     ]
     .iter()
     .any(|w| text.contains(w));
@@ -364,9 +300,17 @@ pub(crate) fn route(
         if context.receipts.is_empty() {
             return Ok(TurnResult::answer(if ru {"В этом чате нет рассчитанного варианта. Попроси примерку текущей экипировки."}else{"There is no calculated option in this chat. Ask for a preview of the current gear."}.into()));
         }
-        if clicked.is_none() && (!understood(&text, context) || ambiguous_quantity(&text)) {
+        if clicked.is_none() && !understood(&text, context) {
             return Ok(clarify_count(ru));
         }
+        let parsed = if clicked.is_none() {
+            match selection::parse(&text) {
+                Ok(p) => p,
+                Err(()) => return Ok(clarify_count(ru)),
+            }
+        } else {
+            Default::default()
+        };
         if clicked.is_none()
             && ([
                 "half",
@@ -393,8 +337,8 @@ pub(crate) fn route(
         }
         let (requested, by_stages) = clicked
             .map(|(p, _)| (p.count, p.stages))
-            .unwrap_or_else(|| count(&text));
-        let requested_analysis = analysis_ordinal(&text);
+            .unwrap_or((parsed.count, parsed.stages));
+        let requested_analysis = parsed.analysis;
         if requested_analysis.is_some_and(|n| n == 0 || n > context.receipts.len()) {
             return Ok(TurnResult::answer(
                 if ru {
@@ -410,7 +354,8 @@ pub(crate) fn route(
             .iter()
             .find(|r| words(&text).contains(&r.analysis_id.to_lowercase().as_str()))
             .or_else(|| {
-                analysis_ordinal(&text)
+                parsed
+                    .analysis
                     .and_then(|n| n.checked_sub(1))
                     .and_then(|i| context.receipts.get(i))
             });
@@ -442,11 +387,7 @@ pub(crate) fn route(
         {
             Some(0)
         } else {
-            let tokens = words(&text);
-            tokens
-                .iter()
-                .position(|w| w.starts_with("conversion") || w.starts_with("конверс"))
-                .and_then(|i| tokens[..i].iter().rev().take(2).find_map(|w| number(w)))
+            parsed.conversions
         };
         let mut choices = Vec::new();
         let receipts: Vec<_> = if let Some((_, choice)) = clicked {
@@ -470,7 +411,7 @@ pub(crate) fn route(
                     continue;
                 }
                 if clicked.is_none() {
-                    if let Some(n) = ordinal(&text) {
+                    if let Some(n) = parsed.option {
                         if n != i + 1 {
                             continue;
                         }
