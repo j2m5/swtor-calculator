@@ -865,3 +865,116 @@ fn option_and_analysis_numbers_bind_separately_from_prefix_counts() {
         );
     }
 }
+
+#[test]
+fn identical_augment_followup_reuses_persisted_analysis_without_new_schedule() {
+    let (catalog, character, reports) = fixture();
+    let store = BuildStore::open(":memory:").unwrap();
+    let first = store.begin_turn(None, "Show my four upgrades").unwrap();
+    store
+        .finish_turn(
+            &first,
+            "Calculated upgrades",
+            &serde_json::to_string(&reports).unwrap(),
+            None,
+        )
+        .unwrap();
+    let next = store
+        .begin_turn(Some(&first.chat_id), "Tell me more about that result")
+        .unwrap();
+    let context = BuildContext::restore(&store.turns(&first.chat_id).unwrap(), &next.id);
+    let canonical = context.advice.receipts[0].analysis_id.clone();
+    let mut session = advice::Session::new(&context.advice);
+    let args = json!({"target_rating":318,"quantity":{"exact_replacements":4},"max_purchases":4});
+    let result = session
+        .execute(
+            "plan_augments",
+            &args,
+            &catalog,
+            &character,
+            &context,
+            &chat("Tell me more about that result"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(result["analysis_id"], canonical);
+    assert_eq!(result["offer"]["analysis_id"], canonical);
+    assert_eq!(result["reused"], true);
+    assert_eq!(session.context.receipts.len(), 1);
+    assert!(!session
+        .answer
+        .as_ref()
+        .unwrap()
+        .contains("Replacement plan"));
+    let reused = ToolReport {
+        tool: "plan_augments".into(),
+        arguments: args,
+        result,
+    };
+    let why = session
+        .execute(
+            "explain_gear",
+            &json!({"view":"order","option_id":"option-1"}),
+            &catalog,
+            &character,
+            &context,
+            &chat("Why those slots first?"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(why["analysis_id"], canonical);
+    let text = session.answer.as_ref().unwrap();
+    assert!(!text.contains("Replacement plan"), "{text}");
+    assert!(!text.contains("План замен"), "{text}");
+    store
+        .finish_turn(
+            &next,
+            text,
+            &serde_json::to_string(&vec![reused]).unwrap(),
+            None,
+        )
+        .unwrap();
+    let after = store
+        .begin_turn(
+            Some(&first.chat_id),
+            "Apply option 1, the first two replacements",
+        )
+        .unwrap();
+    let restored = BuildContext::restore(&store.turns(&first.chat_id).unwrap(), &after.id);
+    assert_eq!(restored.advice.receipts.len(), 1);
+    assert_eq!(restored.advice.receipts[0].analysis_id, canonical);
+    // A changed condition still creates a newly calculated alternative.
+    let result = session
+        .execute(
+            "plan_augments",
+            &json!({"target_rating":318,"quantity":{"exact_replacements":2},"max_purchases":2}),
+            &catalog,
+            &character,
+            &context,
+            &chat("Show exactly two upgrades instead"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_ne!(result["offer"]["analysis_id"], canonical);
+    assert_eq!(session.context.receipts.len(), 2);
+    assert!(session
+        .answer
+        .as_ref()
+        .unwrap()
+        .contains("Replacement plan"));
+    let mut fresh = reports[0].arguments.clone();
+    fresh["fresh"] = json!(true);
+    let result = session
+        .execute(
+            "plan_augments",
+            &fresh,
+            &catalog,
+            &character,
+            &context,
+            &chat("Calculate my four upgrades fresh"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_ne!(result["offer"]["analysis_id"], canonical);
+    assert_eq!(session.context.receipts.len(), 3);
+}

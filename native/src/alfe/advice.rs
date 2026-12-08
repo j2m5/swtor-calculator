@@ -19,7 +19,7 @@ pub(super) fn schemas() -> Vec<Value> {
     inputs::schemas()
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AdviceOrigin {
     Equipped,
@@ -418,6 +418,19 @@ impl Session {
                         "Specify a purchase budget, exact replacements or up-to replacements",
                     )?,
                 };
+                if !input.fresh.unwrap_or(false) {
+                    if let Some(receipt)=self.context.receipts.iter().rev().find(|r|
+                        r.version==1 && r.baseline==baseline && r.origin==origin
+                            && matches!(&r.request,AdviceOrder::Augments(previous) if previous==&request)
+                    ) {
+                        super::cancelled(cancel)?;
+                        // This is the already displayed historical calculation,
+                        // not a new plan or a new schedule for this turn.
+                        self.answer=Some(evidence::explain(receipt,&Default::default(),&self.context,catalog,current,russian)?);
+                        return Ok(json!({"source":"calculator","simulation":true,"reused":true,
+                            "analysis_id":receipt.analysis_id,"facts":receipt.facts(catalog),"offer":receipt}));
+                    }
+                }
                 let analysis = plan_augments(catalog, &baseline, &request, cancel)?;
                 (
                     AdviceOrder::Augments(request),
