@@ -18,6 +18,7 @@ pub(super) fn recovered_augment_question(russian: bool) -> &'static str {
     }
 }
 
+#[cfg(test)]
 pub(super) fn assess(catalog: &Catalog, conversation: &[ChatMessage]) -> Decision {
     assess_with_advice(catalog, conversation, false)
 }

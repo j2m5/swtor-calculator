@@ -1093,6 +1093,7 @@ pub(crate) fn run_with_backend_context(
     })
 }
 
+#[cfg(test)]
 fn run_with_backend_inner(
     backend: &mut impl ModelBackend,
     catalog: &Catalog,
