@@ -9,6 +9,51 @@ use swtor_core::{
 };
 
 #[test]
+fn advice_prefix_receipt_reopens_exact_state_commits_once_and_undoes() {
+    use swtor_core::alfe::*;
+    let mut f=Fixture::new();
+    let mut request=BuildRequest::for_discipline("Watchman");
+    request.gcd=Some(GcdTarget::Standard);
+    request.guild=Some(GuildBonus::None);
+    request.stim=Some(Stim::None);
+    request.alacrity_reserve=Some(AlacrityReserve::None);
+    request.augments=Augments::Rating(300);
+    let before=assemble(&f.screen.catalog,&request).unwrap();
+    f.screen.publish_character(&f.window,before.clone());
+    let order=AugmentRequest{advice:AdviceRequest::new(request),target_rating:318,quantity:AugmentQuantity::ExactReplacements(4)};
+    let analysis=plan_augments(&f.screen.catalog,&before,&order,&AtomicBool::new(false)).unwrap();
+    let expected=replay_stages(&f.screen.catalog,&before,&analysis.options[0].option,2).unwrap();
+    let proposal=f.screen.store().unwrap().begin_turn(None,"Show four upgrades").unwrap();
+    let reports=serde_json::json!([{"tool":"plan_augments","arguments":{},"result":{"source":"calculator","simulation":true,"offer":{"version":1,"analysis_id":"analysis-1","origin":"equipped","baseline":before,"request":{"augments":order},"analysis":{"augments":analysis}}}}]);
+    f.screen.store().unwrap().finish_turn(&proposal,"Four upgrades",&reports.to_string(),None).unwrap();
+    let turn=f.screen.store().unwrap().begin_turn(Some(&proposal.chat_id),"Apply option 1, the first two replacements").unwrap();
+    let history=f.screen.store().unwrap().turns(&turn.chat_id).unwrap();
+    let context=runtime::BuildContext::restore(&history,&turn.id);
+    let messages=conversation(&history,&turn.id).unwrap();
+    assert!(messages.iter().all(|m|!m.content.contains("\"offer\"")&&!m.content.contains("\"after\"")));
+    let config=runtime::ProviderConfig{base_url:"http://127.0.0.1:1/v1".into(),model:Some("unused".into()),timeout_ms:100,..Default::default()};
+    let reply=runtime::run_with_context(&config,&f.screen.catalog,&before,&messages,&context,&AtomicBool::new(false),|_|{}).unwrap();
+    assert_eq!(reply.character.as_ref(),Some(&expected),"{}",reply.text);
+    assert!(reply.text.contains("Superior "),"Actual installed augment names are visible: {}",reply.text);
+    let job=Job{turn:turn.clone(),russian:false,revision:f.screen.revision,cancel:Arc::new(AtomicBool::new(false)),events:mpsc::channel().1,progress:String::new()};
+    let duplicate=reply.clone();
+    commit_reply(&mut f.screen,&f.window,&job,reply,false).unwrap();
+    assert_eq!(f.screen.character,expected);
+    let stored=f.stored(&job);
+    assert!(stored.answer.contains("The proposed changes were applied in the calculator."),"{}",stored.answer);
+    let reopened=BuildStore::open(&f.path).unwrap();
+    let stored=reopened.turns(&job.turn.chat_id).unwrap().pop().unwrap();
+    let reports:serde_json::Value=serde_json::from_str(&stored.reports).unwrap();
+    assert_eq!(serde_json::from_value::<Character>(reports[0]["result"]["after"].clone()).unwrap(),expected);
+    let _=commit_reply(&mut f.screen,&f.window,&job,duplicate,false);
+    assert_eq!(f.screen.character,expected);
+    assert!(f.screen.store().unwrap().list().unwrap().is_empty());
+    assert!(f.screen.undo_alfe_change(&f.window,&turn.id).unwrap());
+    assert_eq!(f.screen.character,before);
+    drop(reopened);
+}
+
+#[test]
 fn build_choices_receipt_commits_the_real_local_character_once_and_keeps_state_private() {
     let mut f = Fixture::new();
     let config = runtime::ProviderConfig { base_url: "http://127.0.0.1:1/v1".into(), model: Some("unused".into()), timeout_ms: 100, ..Default::default() };

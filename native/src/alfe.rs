@@ -294,6 +294,12 @@ fn scoped_turn(
             (narrowed.as_slice(), Some(note))
         }
     };
+    if let Some(reply) = advice::route(&context.advice, catalog, character, messages, cancel) {
+        return reply.map(|mut reply| {
+            if let Some(note) = note { add_scope_note(&mut reply, note, messages); }
+            reply
+        });
+    }
     if let Some(reply) = build_dialogue::route(context, catalog, character, messages, cancel) {
         return reply.map(|mut reply| {
             if let Some(note) = note { add_scope_note(&mut reply, note, messages); }
@@ -308,7 +314,7 @@ fn scoped_turn(
     let mut reply = match intent {
         refit_intent::Intent::Other => {
             let local = (!full_order).then(|| {
-                stim_preview::answer(catalog, character, messages, context)
+                (!advice::references_option(messages, &context.advice)).then(||stim_preview::answer(catalog, character, messages, context)).flatten()
                     .or_else(|| (!advice::owned_reference(messages,character)).then(||item_facts::answer(catalog, character, messages)).flatten())
             }).flatten().or_else(|| {
                 note.as_ref()?;

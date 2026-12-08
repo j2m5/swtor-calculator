@@ -133,6 +133,10 @@ fn report_label(name: &str, russian: bool) -> &'static str {
             "Previewing current build changes",
         ),
         "apply_current_refit" => ("Применение замен", "Applying proposed changes"),
+        "analyze_gear" => ("Разбор экипировки", "Analyzing equipped gear"),
+        "plan_augments" => ("План апгрейда аугментов", "Planning augment upgrades"),
+        "explain_gear" => ("Объяснение расчёта", "Explaining calculated advice"),
+        "apply_gear_advice" => ("Применение этапов", "Applying calculated stages"),
         "save_build" => ("Сохранение билда", "Saving build"),
         "clarify" => ("Уточнение запроса", "Clarifying request"),
         _ => ("Проверка результата", "Checking result"),
@@ -152,7 +156,7 @@ fn action_summary(turn: &StoredTurn, russian: bool) -> Option<String> {
             || matches!(
                 r.tool.as_str(),
                 "clarify" | "save_build" | "theorycraft_scope"
-                    | "build_choices_state" | "build_choices_completed"
+                    | "build_choices_state" | "build_choices_completed" | "gear_advice_selection"
             )
         {
             continue;
@@ -504,14 +508,16 @@ impl Panel {
                 std::thread::Builder::new()
                     .name("Alfe".into())
                     .spawn(move || {
-                        let result = runtime::refit_choice(
+                        let legacy_choice = if offer.is_some() || !build_context.has_advice() {
+                            runtime::refit_choice(
                             offer.as_ref(),
                             &catalog,
                             &character,
                             &messages,
                             &worker_cancel,
-                        )
-                        .unwrap_or_else(|| {
+                            )
+                        } else { None };
+                        let result = legacy_choice.unwrap_or_else(|| {
                             ProviderConfig::from_env().and_then(|config| {
                                 runtime::run_with_context(
                                     &config,
@@ -743,7 +749,7 @@ fn commit_reply(
     }
     let refitted = reply.character.is_some()
         && reply.reports.iter().any(|report| {
-            report.tool == "apply_current_refit"
+            matches!(report.tool.as_str(), "apply_current_refit" | "apply_gear_advice")
                 && report.result.get("error").is_none()
                 && report
                     .result
@@ -754,7 +760,7 @@ fn commit_reply(
                     .result
                     .get("facts")
                     .and_then(serde_json::Value::as_array)
-                    .is_some_and(|facts| facts.iter().any(|fact| fact["action"] == "refit"))
+                    .is_some_and(|facts| facts.iter().any(|fact| fact["action"] == "refit" || fact["action"] == "gear_advice"))
         });
     if refitted {
         answer.push_str(if job.russian {

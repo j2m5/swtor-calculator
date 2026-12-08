@@ -35,6 +35,9 @@ pub(crate) struct BuildContext {
     applied: Option<(BuildRequest, Option<serde_json::Value>)>,
 }
 impl BuildContext {
+    pub(crate) fn has_advice(&self) -> bool {
+        !self.advice.receipts.is_empty()
+    }
     pub(crate) fn restore(turns: &[StoredTurn], latest: &str) -> Self {
         let Some(index) = turns.iter().position(|t| t.id == latest) else {
             return Self::default();
@@ -43,6 +46,7 @@ impl BuildContext {
             return Self::default();
         }
         let mut restored = Self::default();
+        restored.advice = super::advice::AdviceContext::restore(turns, latest);
         let mut applied_refit = None;
         for (position, turn) in turns[..index].iter().enumerate().rev() {
             if turn.status != TurnStatus::Done {
@@ -117,6 +121,10 @@ impl BuildContext {
 }
 
 fn successful_refit(reports: &[ToolReport]) -> Option<(BuildRequest, Option<serde_json::Value>)> {
+    if let Some(report) = reports.iter().find(|r| r.tool == "apply_gear_advice" && r.result["simulation"] == false && r.result.get("error").is_none()) {
+        let request = serde_json::from_value::<BuildRequest>(report.arguments["request"].clone()).ok()?;
+        return Some((request,report.result.get("character").cloned()));
+    }
     if reports.iter().any(|r| r.result.get("error").is_some()) {
         return None;
     }

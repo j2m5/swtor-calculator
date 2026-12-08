@@ -11,6 +11,8 @@ mod mixed_augments;
 mod refit;
 #[path = "tests/gear_advice.rs"]
 mod gear_advice;
+#[path = "tests/advice_history.rs"]
+mod advice_history;
 #[path = "tests/role_builds.rs"]
 mod role_builds;
 #[path = "tests/theory_scope.rs"]

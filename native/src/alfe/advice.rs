@@ -4,12 +4,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 use swtor_core::{alfe::*, Catalog, Character};
+#[path = "advice/application.rs"]
+mod application;
 #[path = "advice/evidence.rs"]
 mod evidence;
+#[path = "advice/history.rs"]
+mod history;
 #[path = "advice/inputs.rs"]
 mod inputs;
 #[path = "advice/ordering.rs"]
 mod ordering;
+pub(super) use application::route;
 pub(super) fn schemas() -> Vec<Value> {
     inputs::schemas()
 }
@@ -78,6 +83,11 @@ impl AdviceReceipt {
 #[derive(Clone, Default)]
 pub(crate) struct AdviceContext {
     pub receipts: Vec<AdviceReceipt>,
+    turn_id: Option<String>,
+    focus: Option<(String, String)>,
+    pending: Option<application::Pending>,
+    applied: Option<Character>,
+    applied_order: Option<AdviceRequest>,
 }
 impl AdviceContext {
     pub(crate) fn find(&self, id: Option<&str>) -> Result<&AdviceReceipt, String> {
@@ -192,6 +202,21 @@ pub(super) fn owned_reference(messages: &[ChatMessage], current: &Character) -> 
         .any(|owned| ids.contains(&owned.id))
 }
 
+pub(super) fn references_option(messages: &[ChatMessage], context: &AdviceContext) -> bool {
+    let text = messages
+        .last()
+        .map(|m| m.content.to_lowercase())
+        .unwrap_or_default();
+    !context.receipts.is_empty()
+        && (["option", "alternative", "вариант"]
+            .iter()
+            .any(|w| text.contains(w))
+            || context
+                .receipts
+                .iter()
+                .any(|r| text.contains(&r.analysis_id.to_lowercase())))
+}
+
 pub(super) fn simulation(
     catalog: &Catalog,
     before: &Character,
@@ -230,6 +255,8 @@ pub(super) struct Session {
     pub context: AdviceContext,
     pub answer: Option<String>,
     selected: Vec<String>,
+    computed: std::collections::BTreeSet<String>,
+    schedules: Vec<String>,
 }
 impl Session {
     pub fn new(context: &AdviceContext) -> Self {
@@ -237,6 +264,8 @@ impl Session {
             context: context.clone(),
             answer: None,
             selected: Vec::new(),
+            computed: Default::default(),
+            schedules: Vec::new(),
         }
     }
     pub fn execute(
@@ -266,10 +295,18 @@ impl Session {
             if !self.selected.contains(&text) {
                 self.selected.push(text.clone());
             }
+            if self.computed.contains(&receipt.analysis_id) {
+                let schedule =
+                    evidence::schedule(receipt, selection.option_id.as_deref(), catalog, russian)?;
+                if !schedule.is_empty() && !self.schedules.contains(&schedule) {
+                    self.schedules.push(schedule);
+                }
+            }
             let mut shown = std::collections::BTreeSet::new();
             self.answer = Some(
-                self.selected
+                self.schedules
                     .iter()
+                    .chain(self.selected.iter())
                     .map(|t| {
                         t.lines()
                             .filter(|line| {
@@ -292,9 +329,14 @@ impl Session {
             );
         }
         self.selected.clear();
+        self.schedules.clear();
         let input: inputs::Input = serde_json::from_value(args.clone())
             .map_err(|e| format!("Invalid advice input: {e}"))?;
-        let prior = if input.fresh.unwrap_or(false) {
+        let prior = if input.fresh.unwrap_or(false)
+            || (input.analysis_id.is_none()
+                && input.base_option_id.is_none()
+                && self.context.applied.as_ref() == Some(current))
+        {
             None
         } else if input.analysis_id.is_some() || !self.context.receipts.is_empty() {
             Some(self.context.find(input.analysis_id.as_deref())?)
@@ -340,11 +382,23 @@ impl Session {
         }
         let inherited = prior
             .map(|r| &r.order().request)
+            .or_else(|| {
+                self.context
+                    .applied_order
+                    .as_ref()
+                    .filter(|_| self.context.applied.as_ref() == Some(current))
+                    .map(|o| &o.request)
+            })
             .or_else(|| build.active_request(catalog, &baseline));
         let order = inputs::order(
             &input,
             inherited,
-            prior.map(AdviceReceipt::order),
+            prior.map(AdviceReceipt::order).or_else(|| {
+                self.context
+                    .applied_order
+                    .as_ref()
+                    .filter(|_| self.context.applied.as_ref() == Some(current))
+            }),
             &baseline,
             conversation,
         )?;
@@ -374,23 +428,35 @@ impl Session {
         };
         let receipt = AdviceReceipt {
             version: 1,
-            analysis_id: format!("analysis-{}", self.context.receipts.len() + 1),
+            analysis_id: match &self.context.turn_id {
+                Some(turn) => format!("{turn}/analysis-{}", self.context.receipts.len() + 1),
+                None => format!("analysis-{}", self.context.receipts.len() + 1),
+            },
             origin,
             baseline,
             request,
             analysis,
         };
         let facts = receipt.facts(catalog);
-        self.answer = Some(evidence::explain(
+        let explanation = evidence::explain(
             &receipt,
             &evidence::Selection::default(),
             &self.context,
             catalog,
             current,
             russian,
-        )?);
+        )?;
+        let schedule = evidence::schedule(&receipt, None, catalog, russian)?;
+        self.answer = Some(if schedule.is_empty() {
+            explanation
+        } else {
+            format!("{schedule}\n\n{explanation}")
+        });
         let result = json!({"source":"calculator","simulation":true,"facts":facts,"offer":receipt});
+        self.computed.insert(receipt.analysis_id.clone());
         self.context.receipts.push(receipt);
+        self.context.applied = None;
+        self.context.applied_order = None;
         Ok(result)
     }
 }
