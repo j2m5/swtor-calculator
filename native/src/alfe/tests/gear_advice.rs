@@ -132,7 +132,9 @@ fn new_partial_plan_order_reply_shows_actions_but_later_why_stays_focused() {
         context.receipts.push(receipt);
         let mut later = crate::alfe::advice::Session::new(&context);
         later.execute("explain_gear", &json!({"view":"order","option_id":"option-1"}), &catalog, &character, &Default::default(), &chat(if ru {"Почему такой порядок?"} else {"Why this order?"}), &AtomicBool::new(false)).unwrap();
-        assert!(!later.answer.unwrap().contains(if ru {"Этап 1"} else {"Stage 1"}));
+        let answer = later.answer.unwrap();
+        assert!(!answer.contains(if ru {"Этап 1"} else {"Stage 1"}));
+        assert!(answer.contains(if ru {"Сумка учтена"} else {"The bag was considered"}), "{answer}");
     }
 }
 
@@ -554,12 +556,101 @@ fn live_snapshot_shortcut_does_not_consume_analytical_gear_questions() {
     for prompt in [
         "Why is my Watchman alacrity so high?",
         "Почему у моего Watchman столько алакрити? Хочу больше крита",
+        "My current Watchman has more alacrity than I want. Where does it come from, and could my bag give me more crit? Keep 1.4s GCD, no reserve, no guild buff or stim, balanced priority, and keep accuracy off the raid-mask slot.",
+        "Show my current alacrity and explain where it comes from.",
+        "What is my current accuracy compared with the other option?",
+        "How much critical could my current gear gain?",
+        "My current critical rating seems low. Can my bag help?",
     ] {
         assert!(!crate::alfe::snapshot_question(&chat(prompt)), "{prompt}");
     }
-    assert!(crate::alfe::snapshot_question(&chat(
-        "Покажи характеристики персонажа"
-    )));
+    for prompt in [
+        "Покажи характеристики персонажа",
+        "Show my current stats",
+        "What is my current accuracy? Read only, do not change anything.",
+        "How much alacrity do I have right now?",
+        "Какая у меня сейчас точность?",
+        "Сколько у меня крита?",
+    ] {
+        assert!(crate::alfe::snapshot_question(&chat(prompt)), "{prompt}");
+    }
+}
+
+#[test]
+fn equipped_discussion_menu_uses_existing_proof_but_allows_changed_conditions() {
+    let (catalog, character) = fixture();
+    let mut session = crate::alfe::advice::Session::new(&Default::default());
+    session_call(
+        &mut session,
+        &catalog,
+        &character,
+        "plan_augments",
+        json!({"discipline":"Watchman","gcd":"1.4","target_rating":318,"quantity":{"new_purchases":2}}),
+    );
+    let mut context = crate::alfe::BuildContext::default();
+    context.advice = session.context;
+    struct Menu {
+        explain_only: bool,
+        calls: usize,
+    }
+    impl crate::alfe::ModelBackend for Menu {
+        fn next(&mut self, _: &[Value], tools: &[Value], _: &AtomicBool) -> Result<Value, String> {
+            self.calls += 1;
+            let names: Vec<_> = tools
+                .iter()
+                .filter_map(|s| s["function"]["name"].as_str())
+                .collect();
+            assert!(!names.contains(&"read_character") && !names.contains(&"read_disciplines"));
+            assert!(names.contains(&"explain_gear") && names.contains(&"clarify"));
+            assert_eq!(names.contains(&"analyze_gear"), !self.explain_only);
+            if self.explain_only {
+                assert_eq!(names.len(), 2);
+            }
+            Ok(if self.calls == 1 {
+                call(
+                    "proof",
+                    "explain_gear",
+                    json!({"view":"option","option_id":"option-1"}),
+                )
+            } else {
+                json!({"role":"assistant","content":"Done"})
+            })
+        }
+    }
+    for (prompt, explain_only) in [
+        (
+            "А почему именно эти слоты? То, что в сумке, тоже учтено?",
+            true,
+        ),
+        (
+            "Why these slots? Did you consider what I already own?",
+            true,
+        ),
+        ("What if I allow one paid conversion?", false),
+        (
+            "Why not compare it again if I allow one paid conversion?",
+            false,
+        ),
+    ] {
+        let reply = crate::alfe::run_with_backend_context(
+            &mut Menu {
+                explain_only,
+                calls: 0,
+            },
+            &catalog,
+            &character,
+            &chat(prompt),
+            &context,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert!(
+            reply.reports.iter().all(|r| r.tool == "explain_gear"),
+            "{}",
+            reply.text
+        );
+    }
 }
 
 #[test]

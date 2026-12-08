@@ -259,7 +259,7 @@ pub(super) fn schedule(
             ""
         };
         lines.push(if ru {
-            format!("Этап {}{group}\n\n{}\n\nДополнительно: крит {:+}, алакрити {:+}, точность {:+}. Затраты: {} кредитов.", n+1, changes.join("\n"), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
+            format!("Этап {}{group}\n\n{}\n\nДополнительно: крит {:+}, алакрити {:+}, точность {:+}. Затраты: {} кр.", n+1, changes.join("\n"), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
         } else {
             format!("Stage {}{group}\n\n{}\n\nAdds {:+} critical, {:+} alacrity and {:+} accuracy. Cost: {} credits.", n+1, changes.join("\n"), stage.stats.buffed_critical-previous.buffed_critical, stage.stats.alacrity-previous.alacrity, stage.stats.buffed_accuracy-previous.buffed_accuracy, stage.cost-previous_cost)
         });
@@ -267,7 +267,7 @@ pub(super) fn schedule(
         previous_cost = stage.cost;
     }
     lines.push(if ru {
-        format!("Всего замен: {}. Покупки: {}, из имеющихся экземпляров: {}. Общая стоимость: {} кредитов. Итоговый прирост: крит {:+}, алакрити {:+}, точность {:+}.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
+        format!("Всего замен: {}. Покупки: {}, из имеющихся экземпляров: {}. Общая стоимость: {} кр. Итоговый прирост: крит {:+}, алакрити {:+}, точность {:+}.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
     } else {
         format!("Total replacements: {}. Purchases: {}, owned copies: {}. Total cost: {} credits. Overall gain: {:+} critical, {:+} alacrity and {:+} accuracy.", upgrade.replacements, o.purchases, upgrade.owned_installations, o.cost, o.stats.buffed_critical-analysis.baseline_stats.buffed_critical, o.stats.alacrity-analysis.baseline_stats.alacrity, o.stats.buffed_accuracy-analysis.baseline_stats.buffed_accuracy)
     });
@@ -404,7 +404,23 @@ pub(super) fn explain(
         "stage" | "order" => {
             let (i, o) = option(r, s.option_id.as_deref())?;
             if s.view == "order" {
-                return super::ordering::explain(catalog,r,o,s.slots.as_deref(),ru).map(|text|if r.baseline!=*current {format!("{}\n{text}",if ru {"Это сохранённый расчёт: текущий персонаж изменился."}else{"This is a historical calculation: the current character has changed."})}else{text});
+                let mut text = super::ordering::explain(catalog, r, o, s.slots.as_deref(), ru)?;
+                if let AdviceAnalysis::Augments(a) = &r.analysis {
+                    let v = &a.options[i];
+                    text.push_str(&if ru { format!("\n\nСумка учтена. В этом варианте покупок: {}, установок из имеющихся экземпляров: {}.",o.purchases,v.owned_installations) } else { format!("\n\nThe bag was considered. This option uses {} new purchases and {} installations from owned copies.",o.purchases,v.owned_installations) });
+                }
+                return Ok(if r.baseline != *current {
+                    format!(
+                        "{}\n{text}",
+                        if ru {
+                            "Это сохранённый расчёт: текущий персонаж изменился."
+                        } else {
+                            "This is a historical calculation: the current character has changed."
+                        }
+                    )
+                } else {
+                    text
+                });
             }
             let n = s
                 .stage
@@ -465,7 +481,7 @@ fn describe_option(r: &AdviceReceipt, i: usize, o: &AdviceOption, ru: bool) -> S
     };
     if let AdviceAnalysis::Augments(a) = &r.analysis {
         let v = &a.options[i];
-        text.push_str(&if ru {format!(" Установок {}, из имеющихся экземпляров {}; можно остановиться после такого числа замен: {:?}.",v.replacements,v.owned_installations,v.safe_prefix_replacements)} else {format!(" {} installations, {} from owned copies; valid stopping points after this many replacements: {:?}.",v.replacements,v.owned_installations,v.safe_prefix_replacements)});
+        text.push_str(&if ru {format!(" Сумка учтена. Установок {}, из имеющихся экземпляров {}; можно остановиться после такого числа замен: {:?}.",v.replacements,v.owned_installations,v.safe_prefix_replacements)} else {format!(" The bag was considered. {} installations, {} from owned copies; valid stopping points after this many replacements: {:?}.",v.replacements,v.owned_installations,v.safe_prefix_replacements)});
     }
     if !o.reached {
         text.push_str(&if ru {format!(" Цели не достигнуты: дефицит точности {}, алакрити {}, щита {}. Этот вариант не предлагается к применению.",o.accuracy_shortfall,o.alacrity_shortfall,o.shield_shortfall)} else {format!(" Targets unmet: accuracy shortfall {}, alacrity {}, shield {}. This option is not offered for application.",o.accuracy_shortfall,o.alacrity_shortfall,o.shield_shortfall)});

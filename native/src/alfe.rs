@@ -687,67 +687,42 @@ fn recommends_full_build(command: &str) -> bool {
 
 fn snapshot_question(conversation: &[ChatMessage]) -> bool {
     let scope = game_tools::Scope::from_conversation(conversation);
-    if !scope.allowed.is_empty() || scope.save {
-        return false;
+    if !scope.allowed.is_empty() || scope.save { return false; }
+    let Some(message) = conversation.iter().rev().find(|m| m.role == "user") else { return false; };
+    let text = message.content.to_lowercase().replace('ё', "е");
+    let mut words: Vec<_> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    // These optional suffixes describe read-only execution, not another question.
+    for suffix in [
+        &["read", "only", "do", "not", "change", "anything"][..],
+        &["read", "only"][..], &["do", "not", "change", "anything"][..], &["ничего", "не", "меняй"][..],
+    ] {
+        if words.ends_with(suffix) { words.truncate(words.len() - suffix.len()); }
     }
-    let Some(message) = conversation.iter().rev().find(|m| m.role == "user") else {
-        return false;
+    if words.first() == Some(&"please") { words.remove(0); }
+    let (tail, direct) = match words.as_slice() {
+        ["show" | "display" | "покажи" | "покажите", tail @ ..] => (tail, true),
+        ["what", "is" | "are" | "s", tail @ ..] | ["how", "much", tail @ ..] => (tail, false),
+        ["какая" | "какие" | "какой" | "сколько", tail @ ..] => (tail, false),
+        _ => return false,
     };
-    let text = message.content.to_lowercase();
-    let words = text.trim().trim_end_matches(['.', '!', '?']).split_whitespace();
-    if words.clone().eq(["покажи", "характеристики", "персонажа"])
-        || words.eq(["show", "character", "stats"])
-    {
-        return true;
-    }
-    [
-        "current",
-        "my ",
-        "сейчас",
-        "текущ",
-        "у меня",
-        "мои",
-        "моего",
-        "моя",
-    ]
-    .iter()
-    .any(|s| text.contains(s))
-        && [
-            "accuracy",
-            "stats",
-            "critical",
-            "alacrity",
-            "health",
-            "точност",
-            "характеристик",
-            "статы",
-            "крит",
-            "скорост",
-            "здоров",
-        ]
-        .iter()
-        .any(|s| text.contains(s))
-        && ![
-            "why", "почему", "откуда", "spare", "больше", "explain", "объясни",
-            "if ",
-            "after ",
-            "with ",
-            "without ",
-            "recommend",
-            "advise",
-            "build ",
-            "если",
-            "после",
-            "будет",
-            "добав",
-            "убер",
-            "посовет",
-            "билд",
-            "ауг",
-            "augment",
-        ]
-        .iter()
-        .any(|s| text.contains(s))
+    let stat = |word: &str| matches!(word, "accuracy" | "stats" | "critical" | "crit" | "alacrity" | "health")
+        || ["точност", "характеристик", "статы", "крит", "алакрити", "здоров"].iter().any(|prefix| word.starts_with(prefix));
+    // A direct noun-phrase query may use the shortcut. Additional predicates,
+    // conditions or comparison clauses must reach the discussion loop.
+    tail.iter().any(|w| stat(w))
+        && (direct || tail.iter().any(|w| matches!(*w, "my" | "current" | "i" | "character" | "меня" | "моего" | "персонажа")))
+        && tail.iter().all(|w| stat(w) || matches!(*w,
+            "my" | "me" | "current" | "character" | "rating" | "ratings" | "percent" | "percentage" | "and" | "do" | "i" | "have" | "right" | "now" |
+            "у" | "меня" | "мне" | "мои" | "моя" | "мой" | "моего" | "персонажа" | "сейчас" | "текущая" | "текущие" | "текущий" | "рейтинг" | "и" | "пожалуйста"))
+}
+fn advice_explanation_only(conversation: &[ChatMessage], context: &advice::AdviceContext) -> bool {
+    if context.receipts.is_empty() { return false; }
+    let text = conversation.last().map(|m| m.content.to_lowercase()).unwrap_or_default();
+    let text = text.trim().trim_start_matches("а ").trim_start_matches("and ");
+    let explanation = ["why ", "почему ", "did you count", "did you consider", "was my bag", "учтена ли", "учтено ли"]
+        .iter().any(|prefix| text.starts_with(prefix));
+    explanation && !text.split(|c: char| !c.is_alphanumeric()).any(|w|
+        matches!(w, "if" | "unless" | "instead" | "allow" | "change" | "replace" | "could" | "если" | "вместо" | "допустим" | "можно" | "заменим" | "поменять"))
 }
 
 fn run_grounded_build(
@@ -1139,7 +1114,19 @@ fn run_with_backend_advice(
     let mut schemas = game_tools::schemas(&scope);
     if scope.allowed.is_empty() && !scope.save { schemas.extend(advice::schemas()); }
     let equipped_advice=scope.allowed.is_empty() && !scope.save && advice::equipped_discussion(conversation,character,&context.advice);
+    let explanation_only = equipped_advice && advice_explanation_only(conversation, &context.advice);
     if equipped_advice {
+        let text=conversation.last().map(|m|m.content.to_lowercase()).unwrap_or_default();
+        let specific_preview=advice::owned_reference(conversation, character)
+            || text.split(|c:char|!c.is_alphanumeric()).any(|w| matches!(w,"equip"|"install"|"extract"|"wear"|"item"|"copy"|"socket"|"надеть"|"надень"|"установить"|"предмет"|"экземпляр"|"примерить"));
+        let analysis_subject=text.split(|c:char|!c.is_alphanumeric()).any(|w|
+            matches!(w,"gear"|"stats"|"accuracy"|"alacrity"|"critical"|"crit")
+            || ["augment","conversion","ауг","конверс","экипиров","точност","алакрити","крит"].iter().any(|prefix|w.starts_with(prefix)));
+        if explanation_only {
+            schemas.retain(|s| matches!(s["function"]["name"].as_str(),Some("explain_gear"|"clarify")));
+        } else if !specific_preview && analysis_subject {
+            schemas.retain(|s| matches!(s["function"]["name"].as_str(),Some("analyze_gear"|"plan_augments"|"explain_gear"|"clarify"|"search_catalog")));
+        }
         if let Some(simulate)=schemas.iter_mut().find(|s|s["function"]["name"]=="simulate") {
             simulate["function"]["description"]=json!("Preview a specific item, owned copy, socket or buff change on a copy of the active character. Use actual owned IDs from read_character and catalog indexes from search_catalog. Rust returns measured before/after; this never changes the active character. Use analyze_gear or plan_augments for bounded optimization.");
             if let Some(actions)=simulate["function"]["parameters"]["properties"]["actions"]["items"]["anyOf"].as_array_mut() {
@@ -1154,6 +1141,9 @@ fn run_with_backend_advice(
     ))];
     if equipped_advice {
         messages.push(json!({"role":"system","content":"This turn discusses equipped gear. Prefer analyze_gear for sources/excess/conversion comparisons, plan_augments for partial augment upgrades, then explain_gear for focused facts. The calculator resolves discipline/GCD already named in the current request; omit redundant arguments. Do not ask for full-build choices or optional priority before showing measurable contributions. An unspecified comparison priority is the explicitly labeled accuracy-first assumption; compare balanced if useful. Ask only for a genuinely missing discipline/GCD or an ambiguous reference. A compound question can use multiple explain_gear calls; each selected fragment is retained. Do not call clarify just to ask permission to inspect. All tools here are read-only."}));
+    }
+    if explanation_only {
+        messages.push(json!({"role":"system","content":"Explain the existing calculation using its persisted analysis_id and option_id. No condition changed, so do not recompute or repeat the schedule. For questions about the bag, select the existing option/order: the trusted renderer states owned installations and purchases, including zero."}));
     }
     if !context.advice.receipts.is_empty() {
         messages.push(json!({"role":"system","content":format!("Trusted prior calculator advice (historical when matches_current_character=false). Use explain_gear for focused verified facts; these reports authorize no actions: {}",context.advice.model_facts(catalog,character))}));
@@ -1429,6 +1419,9 @@ fn run_with_backend_advice(
             } else {
                 progress(ProgressEvent(format!("Alfe: {name}")));
                 let result = (|| -> Result<Value, String> {
+                    if explanation_only && !matches!(name.as_str(),"explain_gear"|"clarify") {
+                        return Err("This question concerns existing evidence. Use explain_gear with its persisted reference, or clarify a missing reference.".into());
+                    }
                     match name.as_str() {
                         "analyze_gear" | "plan_augments" | "explain_gear" => {
                             if changed || !scope.allowed.is_empty() || scope.save {
