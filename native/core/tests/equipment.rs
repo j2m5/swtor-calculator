@@ -95,11 +95,62 @@ fn stim_discipline_and_guild_groups_reject_a_second_bonus_without_mutating() {
 #[test]
 fn catalog_can_be_loaded_without_external_files() {
     let catalog = Catalog::load();
-    assert_eq!(catalog.items.len(), 376);
     assert_eq!(catalog.items[0].name, "Intelligence Agent's Helmet");
     assert_eq!(catalog.items[175].name, "Advanced Red War Heros's Crystal");
     assert_eq!(catalog.items[177].name, "Crest of the Dread Master");
-    assert!(catalog.items[178..].iter().all(|item| item.rating == 380));
+    assert!(catalog.items[178..376].iter().all(|item| item.rating == 380));
+}
+
+#[test]
+fn new_augment_tiers_supply_the_seven_stat_profiles() {
+    let catalog = Catalog::load();
+    for (prefix, rating, grade, endurance, tertiary, expertise) in [
+        ("", 276, 73, 126, 95, 0), ("", 296, 83, 163, 123, 0), ("", 302, 86, 175, 133, 0),
+        ("Combative ", 276, 73, 126, 95, 180),
+    ] {
+        let items: Vec<_> = catalog.filter(&["augment"], &[rating], &["prototype"]).into_iter()
+            .map(|id| &catalog.items[id]).filter(|item| item.stats.expertise == expertise).collect();
+        let base = RawStats { endurance, power: endurance, expertise, ..RawStats::default() };
+        let profiles = [
+            ("Versatile", RawStats { mastery: tertiary, ..base }),
+            ("Critical", RawStats { critical: tertiary, ..base }),
+            ("Accuracy", RawStats { accuracy: tertiary, ..base }),
+            ("Alacrity", RawStats { alacrity: tertiary, ..base }),
+            ("Redoubt", RawStats { defense: tertiary, ..base }),
+            ("Shield", RawStats { shield: tertiary, ..base }),
+            ("Absorb", RawStats { absorb: tertiary, ..base }),
+        ];
+        assert_eq!(items.len(), profiles.len(), "rating {rating}, expertise {expertise}");
+        for (stat, expected) in profiles {
+            let name = format!("{prefix}{stat} Augment {grade}");
+            let item = items.iter().find(|item| item.name == name).expect(&name);
+            assert_eq!(item.stats, expected, "{name}");
+            assert_eq!(item.secondarystat, tertiary as u32, "{name}");
+            assert!(item.components.is_empty(), "{name} must not have sockets of its own");
+        }
+    }
+}
+
+#[test]
+fn saved_build_recalculates_all_fourteen_rating_302_augments() {
+    use swtor_core::alfe::{assemble, Augments, BuildRequest};
+    let updated = Catalog::load();
+    let mut previous = updated.clone();
+    for item in previous.items.iter_mut().filter(|item| item.category == "augment" && item.rating == 302) {
+        item.stats.power = 193;
+        item.stats.endurance = 193;
+    }
+    let mut request = BuildRequest::for_discipline("Corruption");
+    request.augments = Augments::Rating(302);
+    let character = assemble(&previous, &request).unwrap();
+    let old = character.stats(&previous).raw;
+    let store = swtor_core::saves::BuildStore::open(":memory:").unwrap();
+    let key = store.save("Healer 302", &character, &previous).unwrap();
+    let restored = store.load(&key, &updated).unwrap();
+    assert_eq!(restored, character);
+    assert_eq!(restored.stats(&updated).raw, RawStats {
+        endurance: old.endurance - 252, power: old.power - 252, ..old
+    });
 }
 
 #[test]

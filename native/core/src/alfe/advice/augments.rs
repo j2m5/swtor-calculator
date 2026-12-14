@@ -97,7 +97,7 @@ pub fn plan_augments(
         .iter()
         .enumerate()
         .filter(|(_, item)| {
-            item.category == "augment"
+            item.is_pve_augment()
                 && item.rating == request.target_rating
                 && !item.is_archived()
         })

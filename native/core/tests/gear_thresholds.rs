@@ -86,16 +86,16 @@ fn entity_ready_vengeance_respects_both_rating_floors_and_sources() {
     );
     assert!(stats.alacrity >= 2182, "alacrity {}", stats.alacrity);
     // Independent count enumeration: five legal intrinsic sources of 918,
-    // thirteen legal accuracy augment hosts of 108, optional 264 from a stim.
+    // thirteen legal rating-276 accuracy augments of 95, optional 264 from a stim.
     let minimum = (0..=5)
         .flat_map(|pieces| {
             (0..=13)
-                .flat_map(move |augments| [0, 264].map(|stim| pieces * 918 + augments * 108 + stim))
+                .flat_map(move |augments| [0, 264].map(|stim| pieces * 918 + augments * 95 + stim))
         })
         .filter(|accuracy| *accuracy >= 2862)
         .min()
         .unwrap();
-    assert_eq!(minimum, 2862);
+    assert_eq!(minimum, 2881);
     assert_eq!(stats.buffed_accuracy, minimum);
     assert!(character.buffs.stim_mastery);
     assert_eq!(stats.buffed_accuracy - stats.accuracy, 0);
@@ -141,6 +141,7 @@ fn explicit_versatile_stim_reaches_the_closest_unstimulated_accuracy_floor() {
     let catalog = Catalog::load();
     let mut request = BuildRequest::for_discipline("Vengeance");
     request.entity_helmet = Some(true);
+    request.augments = Augments::Rating(286);
     request.stim = Some(Stim::Versatile);
     let character = assemble(&catalog, &request).unwrap();
     let stats = character.stats(&catalog);

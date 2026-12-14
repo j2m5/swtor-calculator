@@ -4,7 +4,7 @@ export { ArtworkSampler, ArtworkRegion } from "artwork.slint";
 import { BrowserBoldText, CreditAmount, ReadingText } from "typography.slint";
 import { GameTouchArea } from "cursors.slint";
 import { InventoryHelp } from "inventory-help.slint";
-import { BlueScrollBar, GameButton, ListView } from "controls.slint";
+import { BlueScrollBar, GameButton, GameTextInput, ListView } from "controls.slint";
 import { Page, PageNavigation } from "navigation.slint";
 export { Page } from "navigation.slint";
 import { DashboardPage } from "dashboard.slint";
@@ -184,7 +184,7 @@ export component CalculatorWindow inherits Window {
                 }
                 Rectangle {
                     x: 7px; width: parent.width - 14px; height: parent.height; clip: true;
-                    name-input := TextInput {
+                    name-input := GameTextInput {
                         private property <length> scroll-x;
                         x: -clamp(self.scroll-x, 0px, max(0px, self.width + self.text-cursor-width - parent.width));
                         width: max(parent.width - self.text-cursor-width, self.preferred-width); height: parent.height;
@@ -194,13 +194,6 @@ export component CalculatorWindow inherits Window {
                         enabled: root.open-filter == "" && Dialogs.kind == DialogKind.none && !AlfeController.opened && !ItemEditorController.opened && !root.update-expanded;
                         cursor-position-changed(pos) => { self.scroll-x = clamp(self.scroll-x, pos.x - parent.width + self.text-cursor-width, pos.x); }
                         edited => { root.shop-offset = 0px; root.tooltip-visible = false; root.shop-search-edited(self.text); }
-                        key-pressed(event) => {
-                            if event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt && !event.modifiers.shift {
-                                if event.text == "м" || event.text == "М" { self.paste(); return accept; }
-                                if event.text == "ф" || event.text == "Ф" { self.select-all(); return accept; }
-                            }
-                            return reject;
-                        }
                     }
                 }
             }
@@ -268,7 +261,7 @@ export component CalculatorWindow inherits Window {
         BrowserBoldText { x: 597px; y: 414px; width: 222px; height: 25px; text: "Force/Tech"; color: #d4d1cb; font-size: root.reading-font-size; }
         for stat[index] in root.stat-rows: ReadingText {
             x: stat.group == "Ratings" || stat.group == "Defense" ? 350px : 597px;
-            y: stat.group == "Ratings" ? 295px + index * 28px : stat.group == "Defense" ? 584px + (index - 9) * 25px : stat.group == "Ranged/Melee" ? 295px + (index - 13) * 27px : 444px + (index - 17) * 28px;
+            y: stat.group == "Ratings" ? (stat.label == "Expertise" ? 520px : 295px + index * (root.stat-rows.length > 24 ? 25px : 28px)) : stat.group == "Defense" ? 584px + (index - 9) * 25px : stat.group == "Ranged/Melee" ? 295px + (index - 13) * 27px : 444px + (index - 17) * 28px;
             width: 240px; height: 25px;
             text: stat.label + ": " + stat.value; color: #d4d1cb; font-size: root.reading-font-size;
         }
@@ -367,7 +360,7 @@ export component CalculatorWindow inherits Window {
             GameTouchArea { interactive-cursor: false; clicked => { root.open-filter = ""; } }
             Rectangle {
                 x: 15px; y: 224px; width: 270px;
-                height: root.open-filter == "category" ? 310px : root.open-filter == "quality" ? 100px : 41px;
+                height: root.open-filter == "category" ? 310px : root.open-filter == "quality" ? 100px : 9px + floor((root.rating-filters.length + 1) / 2) * 32px;
                 background: #052534; border-width: 1px; border-color: #2893b7; border-radius: 3px;
                 for option[index] in (root.open-filter == "category" ? root.type-filters : root.open-filter == "quality" ? root.quality-filters : root.rating-filters): GameButton {
                     x: 7px + Math.mod(index, 2) * 130px; y: 7px + floor(index / 2) * 32px;

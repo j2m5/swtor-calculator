@@ -106,7 +106,12 @@ function Invoke-BuildChoicesAcceptance {
     $script:snapshots.build_choices_initial = $question
     Assert-BuildGearUnchanged $baseline $question 'unanswered augment question'
     $augments = @($question.pages.alfe.messages | Where-Object choices_active)[0]
-    if (@($augments.options) -cnotcontains '318 (86)') { throw 'Build choices must ask for catalog augment tier 318 before equipping.' }
+    if (@($augments.options) -cnotcontains '296 (83)') { throw 'Missing rating-296 Augment 83 choice.' }
+    $null = Click-BuildChoice 'Другие рейтинги'
+    $more = Get-ActiveBuildQuestion
+    Assert-BuildGearUnchanged $baseline $more 'augment rating pagination'
+    $remaining = @($more.pages.alfe.messages | Where-Object choices_active)[0]
+    if (@($remaining.options) -cnotcontains 'Без аугов') { throw 'Missing option to build without augments.' }
     $null = Click-BuildChoice '318 (86)'
     $gcd = Get-ActiveBuildQuestion
     Assert-BuildGearUnchanged $baseline $gcd 'augment choice'
@@ -140,7 +145,7 @@ function Invoke-BuildChoicesAcceptance {
     Save-AlfeCase 'build-choices-comparison'
     # Scroll to the old first question and physically click its disabled label.
     Invoke-PointerClick $window 1363 163
-    $old = Get-ChoiceRegion '318 (86)' $false
+    $old = Get-ChoiceRegion '296 (83)' $false
     $beforeStale = Read-AlfeInspection
     Invoke-PointerClick $window $old[0] $old[1]
     $afterStale = Read-AlfeInspection

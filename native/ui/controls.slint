@@ -1,6 +1,28 @@
 import { GameTouchArea } from "cursors.slint";
 import { ReadingText } from "typography.slint";
 
+// Slint handles Latin shortcuts itself. Winit maps Command to Control on macOS.
+export component GameTextInput inherits TextInput {
+    key-pressed(event) => {
+        if !event.modifiers.control || event.modifiers.alt || event.modifiers.shift || event.modifiers.meta {
+            return reject;
+        }
+        if event.text == "ф" || event.text == "Ф" || event.text == "\u{1}" {
+            self.select-all();
+            return accept;
+        }
+        if event.text == "с" || event.text == "С" || event.text == "\u{3}" {
+            self.copy();
+            return accept;
+        }
+        if !self.read-only && (event.text == "м" || event.text == "М") {
+            self.paste();
+            return accept;
+        }
+        return reject;
+    }
+}
+
 // A custom ListView is recognized by the Slint compiler and only materializes
 // visible rows. Its viewport is a native Flickable; the thumb is drawn separately.
 export component ListView inherits Flickable {

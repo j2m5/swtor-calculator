@@ -50,7 +50,50 @@ fn selected_options_and_shop_share_original_ids_after_multiple_selections() {
     assert!(active.iter().all(|&id| !catalog.items[id].name.starts_with("Rakata ")));
     assert!(active.iter().any(|&id| catalog.items[id].name == "Advanced Accuracy Augment 74"));
     assert!(active.iter().any(|&id| catalog.items[id].name == "Crest of the Dread Master"));
-    assert_eq!(active.len(), 270);
+    assert_eq!(active.len() + 106, catalog.items.len());
+}
+
+#[test]
+fn rating_filter_exposes_all_active_augment_ratings_once_and_filters_original_ids() {
+    let catalog = Catalog::load();
+    let mut filters = Filters::default();
+    let options = filters.options("rating");
+    let values: Vec<_> = options.iter().map(|row| row.value.to_string()).collect();
+    assert_eq!(&values[..2], ["340", "380"]);
+    let mut expected = vec![340, 380];
+    let mut augment_ratings: Vec<_> = catalog.items.iter()
+        .filter(|item| item.category == "augment" && !item.is_archived())
+        .map(|item| item.rating).collect();
+    augment_ratings.sort_unstable();
+    augment_ratings.dedup();
+    for rating in augment_ratings {
+        if !expected.contains(&rating) { expected.push(rating); }
+    }
+    assert_eq!(values, expected.iter().map(u32::to_string).collect::<Vec<_>>());
+    assert!(!values.iter().any(|value| value == "344"));
+    for rating in [276, 286, 296, 300, 302, 310, 318] {
+        filters.toggle("rating", &rating.to_string());
+        let visible = filters.visible(&catalog);
+        assert!(!visible.is_empty());
+        assert!(visible.iter().all(|&id| catalog.items[id].rating == rating));
+        assert!(filters.options("rating").iter().any(|row| row.value.as_str() == rating.to_string() && row.selected));
+        filters.toggle("rating", &rating.to_string());
+    }
+    filters.toggle("rating", "344");
+    assert!(filters.ratings.is_empty());
+}
+
+#[test]
+fn rating_filter_includes_new_catalog_augment_tiers_and_deduplicates_shared_ratings() {
+    let mut catalog = Catalog::load();
+    let mut next_tier = catalog.items.iter().find(|item| item.is_pvp_augment()).unwrap().clone();
+    next_tier.rating = 278;
+    catalog.items.push(next_tier.clone());
+    catalog.items.push(next_tier);
+    let mut filters = Filters::for_catalog(&catalog);
+    assert_eq!(filters.options("rating").iter().filter(|row| row.value == "278").count(), 1);
+    filters.toggle("rating", "278");
+    assert_eq!(filters.visible(&catalog), [catalog.items.len() - 2, catalog.items.len() - 1]);
 }
 
 #[test]
@@ -89,6 +132,16 @@ fn name_filter_matches_item_labels_and_aliases_with_other_filters() {
     filters = Filters::default();
     filters.name = "Rakata".into();
     assert!(names(&filters).is_empty());
+    filters.toggle("category", "augment");
+    filters.toggle("quality", "prototype");
+    for (grade, rating) in [("73", 276), ("83", 296)] {
+        filters.name = format!("augment {grade}").into();
+        let visible = filters.visible(&catalog);
+        assert_eq!(visible.iter().filter(|&&id| catalog.items[id].is_pve_augment()).count(), 7);
+        assert!(visible.iter().all(|&id| catalog.items[id].rating == rating));
+    }
+    filters.name = "combative critical augment 73".into();
+    assert_eq!(names(&filters), ["Combative Critical Augment 73"]);
 }
 
 #[test]
@@ -131,4 +184,17 @@ fn displayed_stats_preserve_group_order_rounding_and_units() {
     assert_eq!(value("Ranged/Melee", "Accuracy"), "101.00%");
     assert_eq!(value("Force/Tech", "Energy regen rate"), "5.00");
     assert_eq!(value("Defense", "Health"), "122591");
+}
+
+#[test]
+fn positive_expertise_is_displayed_as_a_raw_rating_without_changing_existing_rows() {
+    let mut value = serde_json::to_value(Character::default().stats(&Catalog::load())).unwrap();
+    value["expertise"] = serde_json::json!(260);
+    let stats: Stats = serde_json::from_value(value).unwrap();
+    let rows = stat_rows(&stats);
+    assert_eq!(rows.len(), 25);
+    let row = rows.iter().find(|r| r.label == "Expertise").unwrap();
+    assert_eq!(row.group, "Ratings");
+    assert_eq!(row.value, "260");
+    assert_eq!(rows[9].label, "Health");
 }

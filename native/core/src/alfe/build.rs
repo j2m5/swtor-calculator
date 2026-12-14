@@ -111,6 +111,9 @@ struct State {
 }
 
 pub(super) fn role_item(item: &Item, role: Role) -> bool {
+    if item.is_pvp_augment() {
+        return false;
+    }
     let s = item.stats;
     match role {
         // Shield Tech's configured Mandalorian Armaments effect has a Critical
@@ -386,7 +389,7 @@ fn steps(
                         catalog
                             .items
                             .iter()
-                            .filter(|item| !item.is_archived() && item.category == "augment")
+                            .filter(|item| !item.is_archived() && item.is_pve_augment())
                             .map(|item| item.rating)
                             .min()
                             .ok_or("No augments in catalog")?,
@@ -689,7 +692,7 @@ fn add_stats(raw: RawStats, item: RawStats) -> Result<RawStats, String> {
     macro_rules! sum { ($($field:ident),*) => { Ok(RawStats {
         $($field: raw.$field.checked_add(item.$field).ok_or("Stat overflow")?,)*
     }) }; }
-    sum!(mastery, endurance, power, ft_power, accuracy, alacrity, critical, shield, absorb, defense)
+    sum!(mastery, endurance, power, ft_power, accuracy, alacrity, critical, shield, absorb, defense, expertise)
 }
 
 /// Redistribute the selected augments without changing any aggregate stat or

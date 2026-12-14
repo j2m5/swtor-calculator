@@ -22,6 +22,14 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn is_pve_augment(&self) -> bool {
+        self.category == "augment" && self.stats.expertise == 0
+    }
+
+    pub fn is_pvp_augment(&self) -> bool {
+        self.category == "augment" && self.stats.expertise > 0
+    }
+
     pub fn kalikoran_family(&self) -> Option<&str> {
         if self.rating != 380 {
             return None;

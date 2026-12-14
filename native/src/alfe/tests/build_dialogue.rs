@@ -94,6 +94,37 @@ impl Drop for Dialogue {
 }
 
 #[test]
+fn augment_catalog_questions_list_both_pools_without_equipping_pvp_gear() {
+    let catalog = Catalog::load();
+    for (prompt, russian) in [
+        ("Какие рейтинги аугов есть в калькуляторе?", true),
+        ("Which augment ratings are available?", false),
+    ] {
+        let mut d = Dialogue::new();
+        let result = d.text(prompt, &catalog);
+        let pve = result.text.lines().find(|line| line.contains("PvE")).unwrap();
+        let pvp = result.text.lines().find(|line| line.contains("Expertise")).unwrap();
+        for choice in ["276 (73)", "286 (74)", "296 (83)", "300 (77)", "302 (86)", "310 (86)", "318 (86)"] {
+            assert!(pve.contains(choice), "{prompt}: {pve}");
+        }
+        assert!(pvp.contains("276") && pvp.contains("PvP"), "{pvp}");
+        assert!(result.character.is_none());
+        let order = if russian { "Собери пвп билд на сорка с экспертизой" } else { "Build Watchman for PvP" };
+        let result = d.text(order, &catalog);
+        assert!(result.character.is_none());
+        assert!(result.text.contains("PvE") && result.text.contains("Expertise"), "{}", result.text);
+        let pvp_only = if russian { "Какие PvP-аугменты доступны?" } else { "Which PvP augments are available?" };
+        let result = d.text(pvp_only, &catalog);
+        assert!(result.text.contains("276") && !result.text.contains("296"), "{}", result.text);
+        d.text(if russian { "Собери Watchman" } else { "Build Watchman" }, &catalog);
+        let result = d.text(if russian { "276 ауги с экспертизой" } else { "276 PvP augments" }, &catalog);
+        assert!(result.character.is_none());
+        assert!(result.text.contains("Expertise"), "{}", result.text);
+        assert!(d.model.seen.is_empty());
+    }
+}
+
+#[test]
 fn gcd_choice_restores_after_restart_and_the_zeal_option_supplies_both_choices() {
     let catalog = Catalog::load();
     for (prompt, expected, choice, stim_question) in [
@@ -295,6 +326,7 @@ fn build_choices_runtime_watchman_restart_comparison_and_final_click_are_local()
     let mut d = Dialogue::new();
     let original = d.current.clone();
     d.text("Собери Watchman, ГКД 1,4", &catalog);
+    d.choose("Другие рейтинги", &catalog);
     d.choose("318", &catalog);
     d.choose("Fortune", &catalog);
     // Reopen the real SQLite database while waiting for the stim answer.
@@ -333,6 +365,7 @@ fn build_choices_runtime_preview_rebuild_and_changed_character_are_safe() {
     let catalog = Catalog::load();
     let mut d = Dialogue::new();
     d.text("Build Watchman, GCD 1.4, just preview", &catalog);
+    d.choose("More ratings", &catalog);
     d.choose("318", &catalog);
     d.choose("Fortune", &catalog);
     d.choose("Red", &catalog);
@@ -363,6 +396,7 @@ fn build_choices_runtime_preview_rebuild_and_changed_character_are_safe() {
 
     let mut d = Dialogue::new();
     d.text("Собери Watchman, ГКД 1,4", &catalog);
+    d.choose("Другие рейтинги", &catalog);
     d.choose("318", &catalog);
     d.choose("Fortune", &catalog);
     d.choose("Красный", &catalog);
@@ -398,11 +432,9 @@ fn build_choices_runtime_starts_with_catalog_augments_before_contacting_model() 
     assert!(model.seen.is_empty());
     let choices = result.reports.iter().find(|r| r.tool == "clarify").unwrap();
     assert_eq!(choices.result["question"], result.text);
-    assert!(choices.result["options"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|v| v.as_str().unwrap().contains("318")));
+    assert_eq!(choices.result["options"], json!([
+        "276 (73)", "286 (74)", "296 (83)", "300 (77)", "302 (86)", "Другие рейтинги"
+    ]));
     assert!(result
         .reports
         .iter()
@@ -757,6 +789,7 @@ fn build_choices_runtime_unknown_lock_can_be_withdrawn_before_comparison() {
     let catalog = Catalog::load();
     let mut d = Dialogue::new();
     d.text("Build Watchman, GCD 1.4, for Hateful Entity, keep my helmet unchanged", &catalog);
+    d.choose("More ratings", &catalog);
     d.choose("318", &catalog);
     d.choose("Fortune", &catalog);
     d.choose("Red", &catalog);

@@ -160,7 +160,7 @@ fn build_choices_catalog_tiers_are_supplied_not_hardcoded() {
     let tiers = crate::alfe::ratings::augment_tiers(&catalog);
     assert_eq!(
         tiers,
-        vec![(286, 74), (300, 77), (302, 86), (310, 86), (318, 86)]
+        vec![(276, 73), (286, 74), (296, 83), (300, 77), (302, 86), (310, 86), (318, 86)]
     );
     let mut synthetic = catalog.clone();
     synthetic

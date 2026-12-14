@@ -10,6 +10,9 @@ pub struct RawStats {
     pub shield: i64,
     pub absorb: i64,
     pub defense: i64,
+    /// Raw PvP rating; no percentage conversion is assumed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub expertise: i64,
 }
 impl RawStats {
     pub(crate) fn parse(text: &str) -> Self {
@@ -34,6 +37,7 @@ impl RawStats {
                 "Shield Rating" => &mut result.shield,
                 "Absorption Rating" => &mut result.absorb,
                 "Defense Rating" => &mut result.defense,
+                "Expertise" | "Expertise Rating" => &mut result.expertise,
                 _ => panic!("unknown checked-in catalog stat: {name}"),
             };
             *destination += value;
@@ -53,6 +57,7 @@ impl std::ops::AddAssign for RawStats {
         self.shield += rhs.shield;
         self.absorb += rhs.absorb;
         self.defense += rhs.defense;
+        self.expertise += rhs.expertise;
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -184,6 +189,9 @@ pub struct Stats {
     pub shield: i64,
     pub absorb: i64,
     pub defense: i64,
+    /// Raw PvP rating; no percentage conversion is assumed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub expertise: i64,
     pub buffed_mastery: i64,
     pub buffed_endurance: i64,
     pub buffed_power: i64,
@@ -317,6 +325,7 @@ impl Stats {
             shield: raw.shield,
             absorb: raw.absorb,
             defense: raw.defense,
+            expertise: raw.expertise,
             buffed_mastery: mastery,
             buffed_endurance: endurance,
             buffed_power: power,
@@ -352,4 +361,55 @@ impl Stats {
             energy_regen: 5.0 * (1.0 + alacrity_percent / 100.0),
         }
     }
+}
+
+#[cfg(test)]
+mod expertise_tests {
+    use super::*;
+    #[test]
+    fn installed_augment_expertise_flows_into_item_and_character_totals() {
+        use crate::{saves::BuildStore, Catalog, Character};
+        let catalog = Catalog::load();
+        let id = |name| catalog.items.iter().position(|item| item.name == name).unwrap();
+        let mut character = Character::default();
+        let bag = character.buy(&catalog, id("Intelligence Agent's Helmet")).unwrap();
+        character.equip(&catalog, bag).unwrap();
+        let shell = character.equipment[0].unwrap();
+        let bag = character.buy(&catalog, id("Combative Critical Augment 73")).unwrap();
+        let modification = character.inventory[bag].unwrap();
+        let socket = character.install_modification(&catalog, shell, bag, modification).unwrap();
+        assert_eq!(character.item_stats(&catalog, shell).expertise, 180);
+        assert_eq!(character.stats(&catalog).expertise, 180);
+        let store = BuildStore::open(":memory:").unwrap();
+        let key = store.save("Combative 73", &character, &catalog).unwrap();
+        let mut character = store.load(&key, &catalog).unwrap();
+        assert_eq!(character.stats(&catalog).expertise, 180);
+        character.extract_modification(&catalog, shell, socket).unwrap();
+        assert_eq!(character.stats(&catalog).expertise, 0);
+    }
+
+    #[test]
+    fn expertise_is_parsed_accumulated_and_retained_in_character_stats() {
+        let mut raw = RawStats::parse("Expertise:260");
+        raw += RawStats::parse("Expertise:130,Power:42");
+        let result = serde_json::to_value(Stats::calculate(raw, &Buffs::default())).unwrap();
+        assert_eq!(result["expertise"], 390);
+        assert_eq!(result["raw"]["expertise"], 390);
+        assert_eq!(result["power"], 42);
+    }
+
+    #[test]
+    fn old_stats_round_trip_without_adding_zero_expertise() {
+        let raw = serde_json::to_value(RawStats::default()).unwrap();
+        assert!(raw.get("expertise").is_none());
+        let old_raw: RawStats = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value(old_raw).unwrap(), raw);
+        let stats = serde_json::to_value(Stats::calculate(old_raw, &Buffs::default())).unwrap();
+        assert!(stats.get("expertise").is_none());
+        let old_stats: Stats = serde_json::from_value(stats.clone()).unwrap();
+        assert_eq!(serde_json::to_value(old_stats).unwrap(), stats);
+    }
+}
+fn is_zero(value: &i64) -> bool {
+    *value == 0
 }

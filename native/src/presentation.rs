@@ -38,13 +38,11 @@ const CATEGORIES: &[&str] = &[
     "crystal",
 ];
 const QUALITIES: &[&str] = &["prototype", "artifact", "legendary", "moddable"];
-const RATINGS: &[&str] = &["340", "380"];
 
 fn choices(group: &str) -> &'static [&'static str] {
     match group {
         "category" => CATEGORIES,
         "quality" => QUALITIES,
-        "rating" => RATINGS,
         _ => &[],
     }
 }
@@ -57,12 +55,19 @@ fn capitalized(s: &str) -> String {
         .unwrap_or_default()
 }
 
-#[derive(Default)]
 struct Filters {
     name: slint::SharedString,
     categories: Vec<&'static str>,
     qualities: Vec<&'static str>,
     ratings: Vec<u32>,
+    rating_choices: Vec<u32>,
+}
+
+#[cfg(test)]
+impl Default for Filters {
+    fn default() -> Self {
+        Self::for_catalog(&Catalog::load())
+    }
 }
 
 fn toggle_value<T: PartialEq>(selected: &mut Vec<T>, value: T) {
@@ -74,22 +79,64 @@ fn toggle_value<T: PartialEq>(selected: &mut Vec<T>, value: T) {
 }
 
 impl Filters {
+    fn for_catalog(catalog: &Catalog) -> Self {
+        let mut augment_ratings: Vec<_> = catalog
+            .items
+            .iter()
+            .filter(|item| item.category == "augment" && !item.is_archived())
+            .map(|item| item.rating)
+            .collect();
+        augment_ratings.sort_unstable();
+        augment_ratings.dedup();
+        let mut rating_choices = vec![340, 380];
+        for rating in augment_ratings {
+            if !rating_choices.contains(&rating) {
+                rating_choices.push(rating);
+            }
+        }
+        Self {
+            name: Default::default(),
+            categories: Vec::new(),
+            qualities: Vec::new(),
+            ratings: Vec::new(),
+            rating_choices,
+        }
+    }
+
     fn toggle(&mut self, group: &str, value: &str) {
+        if group == "rating" {
+            if let Ok(rating) = value.parse::<u32>() {
+                if self.rating_choices.contains(&rating) {
+                    toggle_value(&mut self.ratings, rating);
+                }
+            }
+            return;
+        }
         let Some(&known) = choices(group).iter().find(|v| **v == value) else {
             return;
         };
         match group {
             "category" => toggle_value(&mut self.categories, known),
             "quality" => toggle_value(&mut self.qualities, known),
-            "rating" => toggle_value(
-                &mut self.ratings,
-                known.parse().expect("numeric rating option"),
-            ),
             _ => {}
         }
     }
 
     fn options(&self, group: &str) -> Vec<FilterOption> {
+        if group == "rating" {
+            return self
+                .rating_choices
+                .iter()
+                .map(|rating| {
+                    let value: slint::SharedString = rating.to_string().into();
+                    FilterOption {
+                        label: value.clone(),
+                        value,
+                        selected: self.ratings.contains(rating),
+                    }
+                })
+                .collect();
+        }
         choices(group)
             .iter()
             .map(|&value| FilterOption {
@@ -98,7 +145,6 @@ impl Filters {
                 selected: match group {
                     "category" => self.categories.contains(&value),
                     "quality" => self.qualities.contains(&value),
-                    "rating" => value.parse().is_ok_and(|r| self.ratings.contains(&r)),
                     _ => false,
                 },
             })
@@ -192,6 +238,7 @@ fn stat_rows(stats: &Stats) -> Vec<StatRow> {
         ("Force/Tech", "Alacrity", percent(stats.alacrity_percent)),
     ]
     .into_iter()
+    .chain((stats.expertise > 0).then(|| ("Ratings", "Expertise", stats.expertise.to_string())))
     .map(|(group, label, value)| StatRow {
         group: group.into(),
         label: label.into(),
@@ -367,12 +414,13 @@ impl Screen {
         window.set_balance(character.balance.to_string().into());
         let vendor = VendorComments::load();
         window.set_vendor_comment(vendor.greeting().into());
+        let filters = Filters::for_catalog(&catalog);
         let screen = Self {
             catalog,
             character,
             vendor,
             items,
-            filters: Filters::default(),
+            filters,
             bag,
             gear,
             buffs,
@@ -575,7 +623,7 @@ pub fn attach(window: &CalculatorWindow) {
     window.on_reset_filters(move || {
         if let Some(window) = app.upgrade() {
             let mut screen = screen.borrow_mut();
-            screen.filters = Filters::default();
+            screen.filters = Filters::for_catalog(&screen.catalog);
             screen.show_shop(&window);
         }
     });

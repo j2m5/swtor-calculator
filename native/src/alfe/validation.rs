@@ -348,7 +348,7 @@ impl OrderValidation {
             let lowest = catalog
                 .items
                 .iter()
-                .filter(|i| i.category == "augment")
+                .filter(|i| !i.is_archived() && i.is_pve_augment())
                 .map(|i| i.rating)
                 .min();
             if request.augments != Augments::Lowest

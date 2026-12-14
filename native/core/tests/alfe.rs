@@ -1,6 +1,31 @@
 use swtor_core::{alfe::*, Catalog, Character};
 
 #[test]
+fn pve_builds_ignore_expertise_augments_at_shared_and_exclusive_ratings() {
+    let mut catalog = Catalog::load();
+    let mut pvp = catalog.items.iter().find(|i| i.name == "Advanced Critical Augment 74").unwrap().clone();
+    pvp.stats = swtor_core::RawStats { mastery: 9999, power: 9999, expertise: 200, ..Default::default() };
+    pvp.rating = 1;
+    pvp.name = "PvP test augment".into();
+    catalog.items.push(pvp.clone());
+    pvp.rating = 286;
+    catalog.items.push(pvp);
+    for discipline in ["Vengeance", "Corruption", "Darkness"] {
+        let mut order = BuildRequest::for_discipline(discipline);
+        order.slots = Some(vec![2]);
+        for policy in [Augments::Lowest, Augments::Rating(286)] {
+            order.augments = policy;
+            let built = assemble(&catalog, &order).unwrap();
+            let parent = built.equipment[2].unwrap();
+            let installed = built.modifications[&parent.id][0].unwrap();
+            assert_ne!(catalog.items[installed.item].name, "PvP test augment", "{discipline} {policy:?}");
+        }
+        order.augments = Augments::Rating(1);
+        assert!(assemble(&catalog, &order).is_err());
+    }
+}
+
+#[test]
 fn explicit_no_stim() {
     let catalog = Catalog::load();
     let legacy: BuildRequest = serde_json::from_str(r#"{"discipline":"Vengeance"}"#).unwrap();
@@ -692,7 +717,8 @@ fn complete_build_for_vengeance() {
             .flatten()
             .find(|o| catalog.items[o.item].category == "augment")
             .unwrap();
-        assert_eq!(catalog.items[augment.item].rating, 286);
+        assert_eq!(catalog.items[augment.item].rating, 276);
+        assert!(catalog.items[augment.item].is_pve_augment());
     }
     assert!(c.buffs.guild_critical && !c.buffs.discipline_accuracy);
     assert!(c.buffs.stim_accuracy || c.buffs.stim_mastery);

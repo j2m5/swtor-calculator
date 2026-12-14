@@ -276,6 +276,9 @@ fn scoped_turn(
     {
         return Err("Conversation is too long; start a new chat.".into());
     }
+    if let Some(answer) = topic::augment_catalog_topic(catalog, conversation, context.has_pending()) {
+        return Ok(TurnResult::answer(answer));
+    }
     let mut narrowed;
     if context.has_pending() || context.restores_rebuild(&conversation.last().unwrap().content) {
         if let Some(reply) = build_dialogue::route(context, catalog, character, conversation, cancel) {
@@ -1986,6 +1989,9 @@ fn factual_summary(catalog: &Catalog, character: &Character, russian: bool) -> S
         labels[2],stats.buffed_critical,stats.critical_chance_percent,labels[3],stats.critical_multiplier_percent,
         labels[4],stats.health,labels[5],stats.buffed_mastery,labels[6],stats.buffed_endurance,labels[7],stats.buffed_power,
         labels[8],stats.buffed_defense,stats.defense_percent,labels[9],stats.shield,stats.shield_percent,labels[10],stats.absorb,stats.absorb_percent));
+    if stats.expertise > 0 {
+        text.push_str(&format!("\nExpertise: {}.", stats.expertise));
+    }
     let buffs = serde_json::to_value(&character.buffs).unwrap_or_default();
     if let Some(buffs) = buffs.as_object() {
         text.push_str(&format!(

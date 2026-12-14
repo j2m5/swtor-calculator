@@ -123,7 +123,7 @@ fn slots(text: &str) -> Vec<usize> {
     result
 }
 
-fn fields(s: RawStats) -> [(&'static str, i64); 10] {
+fn fields(s: RawStats) -> [(&'static str, i64); 11] {
     [
         ("Mastery", s.mastery),
         ("Endurance", s.endurance),
@@ -135,6 +135,7 @@ fn fields(s: RawStats) -> [(&'static str, i64); 10] {
         ("Shield Rating", s.shield),
         ("Absorption Rating", s.absorb),
         ("Defense Rating", s.defense),
+        ("Expertise", s.expertise),
     ]
 }
 
@@ -150,6 +151,7 @@ fn difference(new: RawStats, old: RawStats) -> RawStats {
         shield: new.shield - old.shield,
         absorb: new.absorb - old.absorb,
         defense: new.defense - old.defense,
+        expertise: new.expertise - old.expertise,
     }
 }
 
@@ -756,6 +758,15 @@ mod tests {
     use serde_json::json;
     use swtor_core::{Item, OwnedItem, RawStats};
 
+    #[test]
+    fn item_facts_expertise_is_raw_and_included_in_deltas() {
+        let raw: RawStats = serde_json::from_value(json!({
+            "mastery":0,"endurance":0,"power":0,"ft_power":0,"accuracy":0,
+            "alacrity":0,"critical":0,"shield":0,"absorb":0,"defense":0,"expertise":260
+        })).unwrap();
+        assert_eq!(raw_text(raw, false), "Expertise: +260");
+        assert_eq!(raw_text(difference(raw, RawStats::default()), false), "Expertise: +260");
+    }
     fn catalog() -> Catalog {
         let item = |name: &str, category: &str, stats: RawStats| {
             let mut item: Item = serde_json::from_value(json!({

@@ -108,6 +108,41 @@ pub(super) fn assess_with_advice(catalog: &Catalog, conversation: &[ChatMessage]
     Decision::Answer(scope_note(russian).into())
 }
 
+/// Catalog questions are read-only. A PvP order must not fall through to the PvE builder.
+pub(super) fn augment_catalog_topic(catalog: &Catalog, messages: &[ChatMessage], pending_build: bool) -> Option<String> {
+    let prompt = &messages.last()?.content;
+    let text = prompt.to_lowercase().replace('ё', "е");
+    let tokens = words(&text);
+    let pvp = tokens.iter().enumerate().any(|(i, word)| {
+        (matches!(*word, "pvp" | "пвп" | "expertise" | "combative") || word.starts_with("экспертиз"))
+            && !tokens[..i].last().is_some_and(|w| matches!(*w, "без" | "не" | "without" | "not" | "no"))
+    });
+    let order = any(&tokens, &["build", "rebuild", "assemble", "собери", "соберите", "собрать", "пересобери", "пересобрать"], &[]);
+    let inspection = any(&tokens, &["stats", "equipped", "характеристики", "compare"], &["сравн"])
+        || (any(&tokens, &["show", "покажи"], &[]) && any(&tokens, &["my", "мой", "моего", "current"], &["текущ"]));
+    let asks_for_list = any(&tokens, &["what", "which", "list", "show", "какие", "каковы", "покажи", "список", "перечисли"], &[]);
+    let mentions_augments = any(&tokens, &["aug", "augs"], &["augment", "ауг"]);
+    let asks_for_tiers = any(&tokens, &["tiers", "grades", "ratings", "available", "доступны", "есть"], &["рейтинг", "грейд"]);
+    let personal = any(&tokens, &["my", "equipped", "installed", "bag", "inventory", "меня", "мои", "надеты"], &["сумк", "инвентар", "установлен"]);
+    let specific = tokens.iter().any(|w| w.chars().any(|c| c.is_ascii_digit()))
+        || any(&tokens, &["better", "best", "why", "лучше", "лучший", "какой", "выбрать", "подойдут"], &["сравн", "замен", "посовет"]);
+    let list = asks_for_list && mentions_augments && (asks_for_tiers || pvp) && !personal && !specific && !order;
+    let pvp_request = pvp && !inspection && (order || (pending_build && !asks_for_list && mentions_augments));
+    if !(list || pvp_request) || foreign_game(&text) || outside(&text) || unmodeled(&text)
+        || !matches!(super::save::current_build(prompt), Ok(None)) {
+        return None;
+    }
+    let russian = super::language::russian(messages);
+    if list {
+        return Some(super::ratings::catalog_overview(catalog, russian, pvp));
+    }
+    Some(if russian {
+        "Альфе собирает PvE-билды. Для PvP выбери у торговца аугменты Combative с Expertise и установи их вручную."
+    } else {
+        "Alfe assembles PvE builds. For PvP, choose Combative augments with Expertise at the vendor and install them manually."
+    }.into())
+}
+
 /// Recover a bounded reference to the immediately preceding gear exchange.
 /// This asks for missing input; it never replays an earlier action request.
 fn recover_gear_followup(

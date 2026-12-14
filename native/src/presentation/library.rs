@@ -44,7 +44,7 @@ impl Screen {
         window.set_page(page);
         match page {
             Page::Home => {
-                self.filters = Filters::default();
+                self.filters = Filters::for_catalog(&self.catalog);
                 self.show_shop(window);
                 window.set_vendor_comment(self.vendor.greeting().into());
             }
@@ -93,7 +93,7 @@ impl Screen {
     fn restore(&mut self, window: &CalculatorWindow, character: Character) {
         self.publish_character(window, character);
         if window.get_page() == Page::Home {
-            self.filters = Filters::default();
+            self.filters = Filters::for_catalog(&self.catalog);
             self.show_shop(window);
             window.set_vendor_comment(self.vendor.greeting().into());
             window.invoke_reset_home_view();

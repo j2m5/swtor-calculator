@@ -48,6 +48,84 @@ fn modified_key(window: &Window, modifier: Key, letter: &str) {
 }
 
 #[test]
+fn saved_key_copies_and_pastes_into_load_dialog_in_both_layouts() {
+    use crate::{DialogKind, Dialogs, Page, SavedBuild};
+
+    let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clipboard = Rc::new(RefCell::new(String::new()));
+    slint::platform::set_platform(Box::new(ChatPlatform {
+        window: adapter.clone(),
+        clipboard: clipboard.clone(),
+        clipboard_reads: Default::default(),
+    }))
+    .unwrap();
+    let ui = CalculatorWindow::new().unwrap();
+    let key = "82db47902ca04bb0b3473e96cf2d457f";
+    ui.set_saved_builds(
+        Rc::new(VecModel::from(vec![SavedBuild {
+            name: "Хил".into(),
+            key: key.into(),
+        }]))
+        .into(),
+    );
+    ui.set_page(Page::Builds);
+    ui.show().unwrap();
+    adapter.set_size(PhysicalSize::new(1500, 745));
+    let mut pixels = vec![Rgb8Pixel::default(); 1500 * 745];
+    let mut draw = || {
+        adapter.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1500);
+        });
+    };
+    let click = |x, y| {
+        let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        ui.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let dialog = ui.global::<Dialogs>();
+    for (select_all, copy, paste) in [("a", "c", "v"), ("ф", "с", "м"), ("Ф", "С", "М")] {
+        draw();
+        click(713.0, 260.0);
+        clipboard.replace("previous".into());
+        shortcut(ui.window(), select_all);
+        shortcut(ui.window(), paste);
+        shortcut(ui.window(), copy);
+        assert_eq!(
+            clipboard.borrow().as_str(),
+            key,
+            "copy saved key with Ctrl+{copy}"
+        );
+
+        dialog.invoke_open(DialogKind::Load, "old".into(), "".into());
+        draw();
+        shortcut(ui.window(), select_all);
+        shortcut(ui.window(), paste);
+        assert_eq!(
+            dialog.get_value().as_str(),
+            key,
+            "paste key with Ctrl+{paste}"
+        );
+        clipboard.borrow_mut().clear();
+        shortcut(ui.window(), select_all);
+        shortcut(ui.window(), copy);
+        assert_eq!(clipboard.borrow().as_str(), key, "copy from load dialog");
+        dialog.invoke_close();
+        draw();
+    }
+
+    ui.set_page(Page::Home);
+    ui.set_shop_search("Крит 296".into());
+    draw();
+    click(90.0, 237.0);
+    shortcut(ui.window(), "ф");
+    shortcut(ui.window(), "с");
+    assert_eq!(clipboard.borrow().as_str(), "Крит 296", "copy shop search");
+}
+
+#[test]
 fn composer_pastes_multiline_clipboard_at_selection_with_layout_and_command_shortcuts() {
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let clipboard = Rc::new(RefCell::new("Синий стим\nEndurance +264".to_owned()));
@@ -153,6 +231,14 @@ fn composer_pastes_multiline_clipboard_at_selection_with_layout_and_command_shor
             slint::SharedString::from(Key::RightArrow).as_str(),
         );
     }
+    let previous = clipboard.borrow().clone();
+    shortcut(ui.window(), "с");
+    assert_eq!(
+        clipboard.borrow().as_str(),
+        "RIGHT",
+        "copy only the selection"
+    );
+    clipboard.replace(previous);
     shortcut(ui.window(), "м");
     assert_eq!(
         chat.get_draft().as_str(),

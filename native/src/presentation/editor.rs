@@ -17,6 +17,12 @@ fn ensure_modifiable(catalog: &Catalog, owned: OwnedItem) -> Result<(), String> 
 mod tests {
     use super::*;
     #[test]
+    fn raw_item_detail_includes_expertise() {
+        let stats = swtor_core::RawStats { expertise: 260, ..Default::default() };
+        assert_eq!(raw_lines(stats), ["Expertise: +260"]);
+    }
+
+    #[test]
     fn socket_summary_shows_every_augment_value_in_catalog_order() {
         let catalog = Catalog::load();
         let augment = catalog
@@ -66,6 +72,7 @@ fn raw_lines(stats: swtor_core::RawStats) -> Vec<String> {
         ("Shield Rating", stats.shield),
         ("Absorption Rating", stats.absorb),
         ("Defense Rating", stats.defense),
+        ("Expertise", stats.expertise),
     ]
     .into_iter()
     .filter(|(_, value)| *value != 0)

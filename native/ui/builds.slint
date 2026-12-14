@@ -1,6 +1,6 @@
 import { ReadingText, BrowserBoldText } from "typography.slint";
 import { GameTouchArea } from "cursors.slint";
-import { BlueScrollBar, GameButton, ListView } from "controls.slint";
+import { BlueScrollBar, GameButton, GameTextInput, ListView } from "controls.slint";
 
 export struct SavedBuild { key: string, name: string }
 export enum DialogKind { none, save, load, delete-build, reset-character, delete-item, delete-chat }
@@ -58,7 +58,7 @@ export component BuildsPage inherits Rectangle {
                 scroll-event(event) => { root.offset = clamp(root.offset - event.delta-y, 0px, max(0px, root.entries.length * root.row-height - list.height)); return accept; }
             }
             ReadingText { x: 14px; width: 401px; height: parent.height; text: entry.name; wrap: word-wrap; overflow: elide; vertical-alignment: center; font-size: 15px; color: #d4d1cb; }
-            TextInput {
+            GameTextInput {
                 x: 436px; width: 261px; height: parent.height;
                 text: entry.key; read-only: true; single-line: true;
                 vertical-alignment: center; font-size: 14px; color: #c3ced4;
@@ -101,7 +101,7 @@ export component ActionDialog inherits Rectangle {
             Rectangle {
                 visible: root.needs-input;
                 x: 24px; y: 97px; width: 462px; height: 39px; background: #04121c; border-color: entry.has-focus ? #64b9d5 : #326276; border-width: 1px;
-                entry := TextInput { x: 8px; width: parent.width - 16px; height: parent.height; single-line: true; vertical-alignment: center; font-size: 16px; color: #f0f0ed; text <=> Dialogs.value; accepted => { Dialogs.submit(); } }
+                entry := GameTextInput { x: 8px; width: parent.width - 16px; height: parent.height; single-line: true; vertical-alignment: center; font-size: 16px; color: #f0f0ed; text <=> Dialogs.value; accepted => { Dialogs.submit(); } }
             }
             ReadingText { x: 24px; y: 143px; width: 462px; height: 44px; wrap: word-wrap; text: Dialogs.error; font-size: 14px; color: #ffba97; }
             GameButton { x: 24px; y: 194px; width: 156px; height: 34px; label: root.action; activated => { Dialogs.submit(); } }

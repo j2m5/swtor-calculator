@@ -598,7 +598,7 @@ fn series_qualifier(tokens: &[&str]) -> Option<(u32, usize)> {
 
 pub(super) fn augment_tiers(catalog: &Catalog) -> Vec<(u32, u32)> {
     let mut tiers: Vec<_> = catalog.items.iter()
-        .filter(|item| item.category == "augment")
+        .filter(|item| !item.is_archived() && item.is_pve_augment())
         .filter_map(|item| {
             let (_, suffix) = item.name.rsplit_once("Augment ")?;
             Some((item.rating, suffix.parse().ok()?))
@@ -606,6 +606,29 @@ pub(super) fn augment_tiers(catalog: &Catalog) -> Vec<(u32, u32)> {
     tiers.sort_unstable();
     tiers.dedup();
     tiers
+}
+
+pub(super) fn catalog_overview(catalog: &Catalog, russian: bool, pvp_only: bool) -> String {
+    let pve = augment_tiers(catalog).into_iter()
+        .map(|(rating, series)| format!("{rating} ({series})"))
+        .collect::<Vec<_>>().join(", ");
+    let pvp = catalog.items.iter().filter(|item| !item.is_archived() && item.is_pvp_augment())
+        .map(|item| item.rating).collect::<std::collections::BTreeSet<_>>()
+        .into_iter().map(|rating| rating.to_string()).collect::<Vec<_>>().join(", ");
+    let pve_line = if russian {
+        format!("PvE (рейтинг и серия) — {pve}.")
+    } else {
+        format!("PvE (rating and series) — {pve}.")
+    };
+    if pvp.is_empty() {
+        return pve_line;
+    }
+    let pvp_line = if russian {
+        format!("PvP — {pvp}. Аугменты Combative с Expertise можно купить у торговца и установить вручную.")
+    } else {
+        format!("PvP — {pvp}. Combative augments with Expertise are available at the vendor for manual installation.")
+    };
+    if pvp_only { pvp_line } else { format!("{pve_line}\n{pvp_line}") }
 }
 
 fn series_rating(series: u32, explicit: Option<u32>) -> Result<u32, String> {

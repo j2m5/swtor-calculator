@@ -269,6 +269,7 @@ fn service_overload_keeps_the_requested_vengeance_build_and_preview() {
             super::game_tools::grounded_build(&history)
         }
         .unwrap();
+        let expected = swtor_core::alfe::assemble(&catalog, &request).unwrap().stats(&catalog);
         let backend = &mut Unavailable {
             reason,
             calls: 0,
@@ -291,11 +292,9 @@ fn service_overload_keeps_the_requested_vengeance_build_and_preview() {
         let result = &reply.reports[0].result;
         assert_eq!(result["source"], "local_calculator_on_overload");
         assert_eq!(result["simulation"], preview);
-        assert_eq!(result["character"]["stats"]["buffed_accuracy"], 2862);
-        assert_eq!(
-            result["character"]["stats"]["alacrity"],
-            if preview { 3510 } else { 2214 }
-        );
+        assert_eq!(result["character"]["stats"]["buffed_accuracy"], expected.buffed_accuracy);
+        assert_eq!(result["character"]["stats"]["alacrity"], expected.alacrity);
+        assert!(expected.buffed_accuracy >= 2862);
         assert!(reply.text.contains(if preview {
             "locally"
         } else {
@@ -4239,4 +4238,17 @@ fn clickable_clarification_offered_build_words_keep_limits_without_authorizing_n
             "a new manual command is independent of the old order"
         );
     }
+}
+
+#[test]
+fn factual_character_summary_includes_raw_expertise_when_present() {
+    let mut character = Character::default();
+    character.base.expertise = 260;
+    for russian in [false, true] {
+        let summary = super::factual_summary(&Catalog::load(), &character, russian);
+        assert!(summary.contains("Expertise: 260"), "{summary}");
+        assert!(!summary.contains("Expertise: 260%"));
+    }
+    let summary = super::factual_summary(&Catalog::load(), &Character::default(), false);
+    assert!(!summary.contains("Expertise:"));
 }

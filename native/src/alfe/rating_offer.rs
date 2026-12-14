@@ -106,7 +106,8 @@ pub(super) fn proposed(catalog: &Catalog, request: &BuildRequest, russian: bool)
                 return None;
             }
             if component == "augment" {
-                if matches!(request.augments, Augments::Rating(r) if r != modification.rating) {
+                if modification.is_pvp_augment()
+                    || matches!(request.augments, Augments::Rating(r) if r != modification.rating) {
                     return None;
                 }
             } else {

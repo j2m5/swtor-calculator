@@ -59,6 +59,15 @@ fn fixture() -> (Catalog, Character, AugmentRequest) {
 }
 
 #[test]
+fn pve_upgrade_plans_reject_a_tier_with_only_expertise_augments() {
+    let (mut catalog, current, request) = fixture();
+    catalog.items.iter_mut().filter(|item| item.rating == request.target_rating)
+        .for_each(|item| item.stats.expertise = 200);
+    let result = plan_augments(&catalog, &current, &request, &AtomicBool::new(false));
+    assert!(result.unwrap_err().contains("rating is not available"));
+}
+
+#[test]
 fn four_catalog_upgrades_replay_two_and_four_with_real_deltas() {
     let (catalog, c, request) = fixture();
     let report = plan_augments(&catalog, &c, &request, &AtomicBool::new(false)).unwrap();

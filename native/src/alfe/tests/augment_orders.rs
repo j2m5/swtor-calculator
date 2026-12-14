@@ -17,6 +17,7 @@ fn assert_equipped_grade(catalog: &Catalog, player: &Character, series: u32, rat
         let augment = &catalog.items[installed.item];
         assert_eq!(augment.category, "augment");
         assert_eq!(augment.rating, rating, "{}", augment.name);
+        assert_eq!(augment.stats.expertise, 0, "{}", augment.name);
         assert!(augment.name.ends_with(&suffix), "{}", augment.name);
     }
 }
@@ -205,6 +206,9 @@ fn augment_shorthand_respects_ratings_exclusions_defaults_and_word_boundaries() 
     use swtor_core::alfe::Augments;
     for (text, expected) in [
         ("Собери билд для Fury под 318 ауги", Augments::Rating(318)),
+        ("Собери билд для Fury с 73-ми аугами", Augments::Rating(276)),
+        ("Собери билд для Fury под 296-е ауги", Augments::Rating(296)),
+        ("Собери билд для Fury с 83-ми аугами", Augments::Rating(296)),
         (
             "Собери билд для Fury с 86-ми аугами 310 рейтинга",
             Augments::Rating(310),
@@ -215,6 +219,7 @@ fn augment_shorthand_respects_ratings_exclusions_defaults_and_word_boundaries() 
             Augments::Lowest,
         ),
         ("Build Fury with 77 augs", Augments::Rating(300)),
+        ("Build Fury with 83 augs", Augments::Rating(296)),
         ("Build Fury without augs", Augments::None),
     ] {
         let request = grounded_build(&chat(text)).expect(text);
@@ -345,7 +350,7 @@ fn failed_augment_install_reports_the_equipped_ratings_and_the_empty_bag() {
     let searched_item = catalog.items.iter()
         .position(|item| item.name == "Superior Accuracy Augment 86").unwrap();
     for (prompt, augments, expected, bag_message) in [
-        ("новые ауги не появились в вещах, вставь их", Augments::Lowest, "286 × 14", "сумке"),
+        ("новые ауги не появились в вещах, вставь их", Augments::Lowest, "276 × 14", "сумке"),
         ("Install the new augs", Augments::Rating(318), "318 × 14", "inventory"),
     ] {
         let mut history = last_augmented_build();
@@ -369,13 +374,13 @@ fn failed_augment_install_reports_the_equipped_ratings_and_the_empty_bag() {
 }
 
 #[test]
-fn every_catalog_augment_grade_equips_by_rating_and_series() {
+fn every_pve_augment_grade_equips_by_rating_and_series() {
     let catalog = Catalog::load();
     let mut grades = BTreeMap::<u32, BTreeSet<u32>>::new();
     for item in catalog
         .items
         .iter()
-        .filter(|item| item.category == "augment")
+        .filter(|item| item.category == "augment" && item.stats.expertise == 0)
     {
         let series = item
             .name
